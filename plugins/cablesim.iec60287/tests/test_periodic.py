@@ -71,3 +71,32 @@ def test_initial_resistance_ratio_does_not_scale_reference_load_heat():
     }
     result = calculate(value)
     assert result["peak_temperature_rise_k"] == 100.0
+
+
+def test_periodic_non_integral_response_horizon_keeps_steady_plateau_events():
+    value = {
+        "schema_version": "cablesim.iec60853-periodic/1",
+        "circuit_id": "circuit/test",
+        "scope": "thermally_isolated_circuit",
+        "reference_current_a": 100.0,
+        "initial_current_a": 0.0,
+        "initial_to_reference_resistance_ratio": 1.0,
+        "steady_joule_rise_k": 100.0,
+        "rated_response": [
+            {"time_s": 0.0, "rise_k": 0.0},
+            {"time_s": 30.0, "rise_k": 100.0},
+        ],
+        "load_cycle": [
+            {"duration_s": 10.0, "current_a": 100.0},
+            {"duration_s": 10.0, "current_a": 0.0},
+        ],
+        "response_source": "analytical linear-ramp step-response fixture",
+        "source": "independent periodic superposition check with 30 s response horizon and 20 s cycle",
+    }
+    result = calculate(value)
+    # In periodic steady state, the 10 s high / 10 s zero waveform reaches
+    # 2/3 of the steady rise at the high-to-zero transition. Older events
+    # beyond the response horizon must remain at the steady plateau so that
+    # complete historical cycles cancel instead of leaving a false negative.
+    assert abs(result["peak_temperature_rise_k"] - (200.0 / 3.0)) < 1e-6
+    assert abs(result["peak_time_in_cycle_s"] - 10.0) < 1e-9
