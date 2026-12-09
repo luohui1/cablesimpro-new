@@ -39,9 +39,12 @@ export function CableGlyph({ shape, x, y, scale, conductor }: { shape: CableShap
   if (radius < 7) {
     return <g>
       <circle cx={x} cy={y} r={radius} fill={FILL.sheath} stroke={EDGE} strokeWidth={0.75} />
-      {[...cores.values()].map(rings => rings.map(ring => ring.profile
-        ? <path key={ring.id} d={ringPath(ring, x, y, scale)} fill={colour(ring)} />
-        : <circle key={ring.id} cx={x + ring.cx * scale} cy={y - ring.cz * scale} r={Math.max(1.2, ring.outer * scale)} fill={colour(ring)} />))}
+      {[...cores.values()].map(rings => {
+        const ring = rings[0];
+        return ring.profile
+          ? <path key={ring.id} d={ringPath(ring, x, y, scale)} fill={colour(ring)} />
+          : <circle key={ring.id} cx={x + ring.cx * scale} cy={y - ring.cz * scale} r={Math.max(1.2, ring.outer * scale)} fill={colour(ring)} />;
+      })}
     </g>;
   }
 
