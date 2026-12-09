@@ -11,6 +11,7 @@ def test_periodic_constant_load_reaches_supplied_steady_rise():
         "initial_to_reference_resistance_ratio": 1.0,
         "steady_joule_rise_k": 100.0,
         "rated_response": [
+            {"time_s": 0.0, "rise_k": 0.0},
             {"time_s": 10.0, "rise_k": 50.0},
             {"time_s": 20.0, "rise_k": 100.0},
         ],
