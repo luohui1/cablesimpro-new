@@ -217,13 +217,46 @@ export function ratingOperations(studio: Studio): Operation[] {
         const curve = computed.result?.cycle_temperature_curve;
         const period = computed.result?.period_s;
         const boundaryGap = computed.result?.cycle_boundary_difference_k;
-        if (!computed.result || !Number.isFinite(computed.result.peak_temperature_rise_k)
-            || !Array.isArray(curve) || curve.length < 2 || !Number.isFinite(period) || period <= 0
-            || !Number.isFinite(boundaryGap) || curve[0]?.time_s !== 0 || curve[curve.length - 1]?.time_s !== period
+        const segmentPeaks = computed.result?.segment_peaks;
+        const expectedPeriod = params.load_cycle.reduce((sum, row) => sum + row.duration_s, 0);
+        const temperatureTolerance = 1e-7 * Math.max(params.steady_joule_rise_k, 1);
+        const curvePeak = Array.isArray(curve) && curve.length
+          ? Math.max(...curve.map((row: any) => row?.temperature_rise_k)) : Number.NaN;
+        const measuredBoundaryGap = Array.isArray(curve) && curve.length >= 2
+          ? Math.abs(curve[0]?.temperature_rise_k - curve[curve.length - 1]?.temperature_rise_k) : Number.NaN;
+        let segmentOffset = 0;
+        const segmentPeaksValid = Array.isArray(segmentPeaks) && segmentPeaks.length === params.load_cycle.length
+          && segmentPeaks.every((row: any, index: number) => {
+            const expected = params.load_cycle[index];
+            const start = segmentOffset;
+            segmentOffset += expected.duration_s;
+            return row?.segment === index + 1
+              && row?.duration_s === expected.duration_s
+              && row?.current_a === expected.current_a
+              && Number.isFinite(row?.peak_time_in_cycle_s)
+              && row.peak_time_in_cycle_s >= start - 1e-9
+              && row.peak_time_in_cycle_s <= segmentOffset + 1e-9
+              && Number.isFinite(row?.temperature_rise_k)
+              && row.temperature_rise_k >= 0
+              && row.temperature_rise_k <= curvePeak + temperatureTolerance;
+          });
+        if (!computed.result || computed.result.periodic_steady_state !== true
+            || computed.result.engineering_approval !== false
+            || !Number.isInteger(computed.result.converged_cycles) || computed.result.converged_cycles < 1
+            || !Number.isFinite(computed.result.peak_temperature_rise_k)
+            || !Number.isFinite(computed.result.peak_time_in_cycle_s)
+            || computed.result.peak_time_in_cycle_s < 0 || computed.result.peak_time_in_cycle_s > expectedPeriod
+            || !Number.isFinite(period) || period <= 0 || Math.abs(period - expectedPeriod) > 1e-9 * Math.max(period, 1)
+            || !Array.isArray(curve) || curve.length < 2 || curve[0]?.time_s !== 0 || curve[curve.length - 1]?.time_s !== period
             || curve.some((row: any, index: number) => !Number.isFinite(row?.time_s)
-              || !Number.isFinite(row?.temperature_rise_k) || index > 0 && row.time_s <= curve[index - 1].time_s)
-            || boundaryGap < 0 || boundaryGap > 1e-7 * Math.max(params.steady_joule_rise_k, 1)) {
-          throw new StudioError({ code: 'PERIODIC_ARTIFACT_MISSING', message: '插件未返回闭合、有限且完整的周期温升—时间工件；未保存结果。' }, 500);
+              || !Number.isFinite(row?.temperature_rise_k) || row.temperature_rise_k < 0
+              || index > 0 && row.time_s <= curve[index - 1].time_s)
+            || !Number.isFinite(curvePeak)
+            || Math.abs(curvePeak - computed.result.peak_temperature_rise_k) > temperatureTolerance
+            || !Number.isFinite(boundaryGap) || boundaryGap < 0
+            || !Number.isFinite(measuredBoundaryGap) || Math.abs(boundaryGap - measuredBoundaryGap) > temperatureTolerance
+            || boundaryGap > temperatureTolerance || !segmentPeaksValid) {
+          throw new StudioError({ code: 'PERIODIC_ARTIFACT_INVALID', message: '插件周期工件的时间曲线、峰值、周期闭合或分段极值不一致；未保存结果。' }, 500);
         }
         return savePeriodicRating(studio.home, {
           schema: 'cablesim.studio.periodic-rating-run/1',
