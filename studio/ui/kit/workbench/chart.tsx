@@ -10,14 +10,14 @@ export interface Axis { key: string; label: string; unit: string; format?: (valu
 const TICK = { fontSize: 13, fill: 'var(--text-secondary)' };
 
 const dash = (value: number) => String(value);
-const num = (row: object, key: string) => { const value = (row as Record<string, unknown>)[key]; return typeof value === 'number' ? value : null; };
+const num = (row: object, key: string) => { const value = (row as Record<string, unknown>)[key]; return typeof value === 'number' && Number.isFinite(value) ? value : null; };
 
 /**
  * Rows may carry more than the two numbers (a point's status, its error). A point the method gave no value for keeps its
  * place: the line breaks there, its tick stays, a dashed line marks it 拒算, and the tooltip gives the method's words
  * (`reasonKey`: the field of the row that holds them).
  */
-export function CurveChart<Row extends object>({ data, x, y, at, limit, reasonKey, className }: {
+export function CurveChart<Row extends object>({ data, x, y, at, limit, reasonKey, sampled = false, className }: {
   data: Row[];
   x: Axis;
   y: Axis;
@@ -26,11 +26,14 @@ export function CurveChart<Row extends object>({ data, x, y, at, limit, reasonKe
   /** A level the result is compared with (the saved load): a dashed horizontal line. */
   limit?: { value: number; label: string };
   reasonKey?: string;
+  /** Show discrete measured/modelled samples, and use a readable numerical axis rather than labelling every sample. */
+  sampled?: boolean;
   className?: string;
 }) {
   const fx = x.format ?? dash;
   const fy = y.format ?? dash;
-  const shown = data.filter(row => num(row, x.key) !== null);
+  const supplied = data.filter(row => num(row, x.key) !== null);
+  const shown = sampled ? supplied.sort((a, b) => num(a, x.key)! - num(b, x.key)!) : supplied;
   const refused = shown.filter(row => num(row, y.key) === null);
   const reason = (row: object) => reasonKey ? (row as Record<string, unknown>)[reasonKey] as string | undefined : undefined;
   const point = at && shown.find(row => num(row, x.key) === at.value && num(row, y.key) !== null);
@@ -39,17 +42,17 @@ export function CurveChart<Row extends object>({ data, x, y, at, limit, reasonKe
     <ChartContainer config={config} className="aspect-auto size-full text-sm">
       <LineChart data={shown} margin={{ top: 16, right: 24, bottom: 28, left: 8 }}>
         <CartesianGrid vertical={false} />
-        <XAxis dataKey={x.key} type="number" domain={["dataMin", "dataMax"]} tick={TICK} tickFormatter={fx} axisLine={false} tickLine={false} tickMargin={8}
-          ticks={shown.map(row => num(row, x.key) as number)} label={{ value: `${x.label}（${x.unit}）`, position: 'insideBottom', offset: -20, fontSize: 13, fill: 'var(--text-secondary)' }} />
+        <XAxis dataKey={x.key} type="number" domain={["dataMin", "dataMax"]} tick={TICK} tickFormatter={value => fx(value)} axisLine={false} tickLine={false} tickMargin={8}
+          tickCount={6} ticks={sampled ? undefined : shown.map(row => num(row, x.key) as number)} label={{ value: `${x.label}（${x.unit}）`, position: 'insideBottom', offset: -20, fontSize: 13, fill: 'var(--text-secondary)' }} />
         <YAxis tick={TICK} axisLine={false} tickLine={false} tickMargin={8} width={56} domain={['auto', 'auto']}
-          label={{ value: y.unit, position: 'insideTopLeft', offset: 0, dy: -12, fontSize: 13, fill: 'var(--text-secondary)' }} />
+          label={{ value: sampled ? `${y.label}（${y.unit}）` : y.unit, position: 'insideTopLeft', offset: 0, dy: -12, fontSize: 13, fill: 'var(--text-secondary)' }} />
         {limit && <ReferenceLine y={limit.value} ifOverflow="extendDomain" stroke="var(--attention)" strokeDasharray="4 4"
           label={{ value: limit.label, position: 'insideBottomLeft', fontSize: 13, fill: 'var(--attention)' }} />}
-        {refused.map(row => <ReferenceLine key={`refused-${num(row, x.key)}`} x={num(row, x.key) as number} stroke="var(--error)" strokeDasharray="2 3"
+        {refused.map((row, index) => <ReferenceLine key={`refused-${num(row, x.key)}-${index}`} x={num(row, x.key) as number} stroke="var(--error)" strokeDasharray="2 3"
           label={{ value: '拒算', position: 'insideTop', fontSize: 13, fill: 'var(--error)' }} />)}
         {at && <ReferenceLine x={at.value} ifOverflow="extendDomain" stroke="var(--copper)" strokeDasharray="2 3"
           label={{ value: at.label, position: 'insideTopLeft', fontSize: 13, fill: 'var(--copper)' }} />}
-        <ChartTooltip cursor={{ stroke: 'var(--control-border)' }} content={({ active, payload }) => {
+        <ChartTooltip filterNull={false} cursor={{ stroke: 'var(--control-border)' }} content={({ active, payload }) => {
           if (!active || !payload?.length) return null;
           const row = payload[0].payload as Row;
           return <div className="flex flex-col gap-1 rounded-lg border border-line bg-surface px-3 py-2 text-sm shadow-menu">
@@ -59,7 +62,7 @@ export function CurveChart<Row extends object>({ data, x, y, at, limit, reasonKe
               : <span className="font-semibold text-ink tabular-nums">{y.label} {fy(num(row, y.key) as number)} {y.unit}</span>}
           </div>;
         }} />
-        <Line type="monotone" connectNulls={false} dataKey={y.key} stroke={`var(--color-${y.key})`} strokeWidth={2} dot={{ r: 3, fill: 'var(--panel)', stroke: 'var(--text)', strokeWidth: 1.5 }}
+        <Line type={sampled ? "linear" : "monotone"} connectNulls={false} dataKey={y.key} stroke={`var(--color-${y.key})`} strokeWidth={2} dot={{ r: 3, fill: 'var(--panel)', stroke: 'var(--text)', strokeWidth: 1.5 }}
           activeDot={{ r: 5, fill: 'var(--text)' }} isAnimationActive={false} />
         {at && point && <ReferenceDot ifOverflow="extendDomain" x={at.value} y={num(point, y.key) as number} r={5} fill="var(--copper)" stroke="var(--panel)" strokeWidth={2} />}
       </LineChart>

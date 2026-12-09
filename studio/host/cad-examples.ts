@@ -74,7 +74,9 @@ async function buildBundled(studio: Studio, preset: BundledPreset): Promise<Desi
 async function buildFixedGeometry(
   studio: Studio, entry: { payload: unknown }, example: CadDesignExample, contentSha: string, provenance: DesignCad['provenance'],
 ): Promise<DesignCad> {
-  const geometry = await studio.core.call<Pick<DesignCad, 'model' | 'method' | 'environment' | 'artifact_sha256' | 'warnings'>>('product.geometry', { entry });
+  const geometry = await studio.core.call<Pick<DesignCad, 'model' | 'method' | 'environment' | 'artifact_sha256' | 'warnings' | 'presentation_meshes'>>('product.geometry', {
+    entry, reference_detail: true,
+  });
   const { model } = geometry;
   let solid_count = 0;
   const counts = { conductor_strands: 0, screen_wires: 0, armour_wires: 0 };

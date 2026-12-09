@@ -7,12 +7,23 @@ from . import CoreError, runner
 _building = Lock()
 
 
-def build(entry):
+def build(entry, reference_detail=False):
     payload = entry['payload']
     cable = payload['cable_type']
     document = {'schema_version': 'cablesim.domain/1', 'materials': payload['materials'],
                 'cable_types': [cable], 'circuits': [], 'sections': []}
-    return _build(document, 'product')
+    result = _build(document, 'product')
+    if reference_detail:
+        from .cad_detail import refine_prismatic_layers
+        try:
+            result['presentation_meshes'] = refine_prismatic_layers(result['model'])
+        except CoreError as error:
+            result['warnings'] = [*result['warnings'], {'code': error.code, 'message': error.message}]
+        except (RuntimeError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+            result['warnings'] = [*result['warnings'], {
+                'code': 'CAD_DETAIL_UNAVAILABLE', 'message': '无法生成精细显示网格，已保留插件原显示网格和 STEP。',
+            }]
+    return result
 
 
 def build_design_example():

@@ -10,11 +10,12 @@ type Finish = {
 
 const copper: Finish = { srgb: [.97, .77, .65], metal: 1, rough: .21, scale: [36, 33, 2.5], bump: .0022, variation: .045, brushing: .48 };
 const aluminium: Finish = { srgb: [.92, .93, .94], metal: .99, rough: .26, scale: [33, 32, 2.8], bump: .0019, variation: .050, brushing: .49 };
+const lead: Finish = { srgb: [.62, .64, .67], metal: .82, rough: .47, scale: [18, 18, 5], bump: .0009, variation: .025 };
 const steel: Finish = { srgb: [.69, .71, .73], metal: .99, rough: .29, scale: [24, 24, 3], bump: .0025, variation: .058, brushing: .4 };
 const neutralMetal: Finish = { srgb: [.71, .73, .76], metal: .98, rough: .30, scale: [20, 18, 4], bump: .0023, variation: .050, brushing: .35 };
 const xlpe: Finish = { srgb: [.88, .85, .79], metal: 0, rough: .39, scale: [15, 18, 10], bump: .0034, variation: .08 };
-const pe: Finish = { srgb: [.19, .2, .21], metal: 0, rough: .48, scale: [12, 17, 9], bump: .0037, variation: .09 };
-const pvc: Finish = { srgb: [.15, .16, .18], metal: 0, rough: .58, scale: [12, 15, 13], bump: .005, variation: .095 };
+const pe: Finish = { srgb: [.19, .2, .21], metal: 0, rough: .48, scale: [12, 17, 9], bump: .0013, variation: .043 };
+const pvc: Finish = { srgb: [.15, .16, .18], metal: 0, rough: .58, scale: [12, 15, 13], bump: .0016, variation: .045 };
 const semicon: Finish = { srgb: [.19, .19, .195], metal: 0, rough: .64, scale: [16, 16, 15], bump: .004, variation: .08 };
 const packing: Finish = { srgb: [.72, .71, .66], metal: 0, rough: .67, scale: [12, 12, 14], bump: .006, variation: .105 };
 
@@ -23,13 +24,14 @@ function finishFor(layer: Identity, label?: string): Finish {
   if (/copper|铜|(?:^|[^a-z])cu(?:$|[^a-z])/.test(name)) return copper;
   if (/alumin|铝|(?:^|[^a-z])al(?:$|[^a-z])/.test(name)) return aluminium;
   if (/steel|钢|galv/.test(name)) return steel;
+  if (/lead|铅|(?:^|[^a-z])pb(?:$|[^a-z])/.test(name)) return lead;
   if (/xlpe|cross.linked|交联聚乙烯/.test(name)) return xlpe;
   if (/pvc|聚氯乙烯/.test(name)) return pvc;
   if (/semicon|半导电|(?:^|[^a-z])semi(?:$|[^a-z])/.test(name)) return semicon;
   if (/polyethylene|聚乙烯|(?:^|[^a-z])(?:pe|hdpe|ldpe|mdpe)(?:$|[^a-z])/.test(name)) return pe;
   if (layer.role === 'insulation') return xlpe; // Generic off-white insulating finish, not a material assertion.
   if (layer.role === 'conductor_screen' || layer.role === 'insulation_screen') return semicon;
-  if (layer.role === 'conductor' || layer.role === 'metallic_screen' || layer.role === 'armour') return neutralMetal;
+  if (layer.role === 'conductor' || layer.role === 'metallic_screen' || layer.role === 'metallic_sheath' || layer.role === 'armour') return neutralMetal;
   if (layer.role === 'oversheath' || layer.role === 'bedding') return pvc;
   return packing;
 }

@@ -68,3 +68,53 @@ def refine_copper_screen(model):
             'instances': candidates[0]['instances'],
         }],
     }}
+
+
+def refine_prismatic_layers(model):
+    """Retessellate exact, single-solid layers from the native BRep. No new analytic shape is constructed."""
+    import cadquery as cq
+    from OCP.BRepTools import BRepTools
+    from math import isfinite
+
+    detail = {}
+    deflection = .012  # mm; the default sealed display mesh uses .08 mm
+    angle = .09  # radians; default .35
+    identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]
+    for row in model['layers']:
+        native = row.get('display_mesh', {})
+        prototypes = native.get('prototypes', [])
+        if row.get('solid_count') != 1 or len(prototypes) != 1 or prototypes[0]['instances'] != [identity]:
+            continue  # tape/wire compounds retain the sealed plugin's topology and instances
+        if not row.get('brep_text'):
+            raise CoreError('CAD_DETAIL_UNAVAILABLE', '缺少精细视图的原始 BRep。')
+        solids = cq.Shape.importBrep(BytesIO(row['brep_text'].encode('utf-8'))).Solids()
+        if len(solids) != 1 or not solids[0].isValid() or solids[0].Volume() <= 0:
+            raise CoreError('CAD_DETAIL_INVALID', '无法核对精细视图的原生实体。')
+        solid = solids[0]
+        BRepTools.Clean_s(solid.wrapped)  # strip inherited caches on the imported copy, not on the saved BRep
+        exact_bound = solid.BoundingBox()
+        points, faces = solid.tessellate(deflection, angle)
+        if not points or not faces:
+            raise CoreError('CAD_DETAIL_MESH_INCOMPLETE', '精细显示网格没有完整的面。')
+        if len(faces) <= prototypes[0]['triangle_count']:
+            continue  # an exactly planar layer does not need extra facets
+        nodes = [point.toTuple() for point in points]
+        observed = [value for axis in zip(*nodes) for value in (min(axis), max(axis))]
+        exact = [exact_bound.xmin, exact_bound.xmax, exact_bound.ymin, exact_bound.ymax, exact_bound.zmin, exact_bound.zmax]
+        if not all(isfinite(value) and abs(value - expected) <= .06 for value, expected in zip(observed, exact)):
+            raise CoreError('CAD_DETAIL_INVALID', '精细显示网格与原生外形边界不一致，保留插件原网格。')
+        vertices = array('f', (coordinate for point in nodes for coordinate in point))
+        indices = array('I', (index for face in faces for index in face))
+        if sys.byteorder != 'little':
+            vertices.byteswap()
+            indices.byteswap()
+        detail[row['entity']] = {
+            'schema': native['schema'], 'unit': native['unit'], 'byte_order': 'little',
+            'deflection_mm': deflection, 'angular_deflection_rad': angle,
+            'prototypes': [{
+                'positions_f32': b64encode(vertices.tobytes()).decode('ascii'),
+                'triangles_u32': b64encode(indices.tobytes()).decode('ascii'),
+                'node_count': len(nodes), 'triangle_count': len(faces), 'instances': [identity],
+            }],
+        }
+    return detail

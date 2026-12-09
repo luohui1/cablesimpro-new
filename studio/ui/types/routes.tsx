@@ -20,7 +20,11 @@ const seriesSearch = (search: Record<string, unknown>): { spec?: string; version
 });
 
 export function typeRoutes<Parent extends AnyRoute>(parent: Parent) {
-  const library = createRoute({ getParentRoute: () => parent, path: '/library', component: LibraryScreen });
+  const library = createRoute({
+    getParentRoute: () => parent, path: '/library',
+    validateSearch: (search: Record<string, unknown>): { cad?: true } => search.cad === true || search.cad === 'true' ? { cad: true } : {},
+    component: LibraryScreen,
+  });
   const creating = createRoute({ getParentRoute: () => parent, path: '/library/new', validateSearch: newSearch, component: CreateScreen });
   const importing = createRoute({ getParentRoute: () => parent, path: '/library/import', component: ImportScreen });
   const series = createRoute({ getParentRoute: () => parent, path: '/library/$seriesId', validateSearch: seriesSearch, component: SeriesScreen });

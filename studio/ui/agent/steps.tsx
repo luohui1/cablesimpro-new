@@ -28,6 +28,24 @@ function repeatedOpens(parts: readonly unknown[]): Set<string> {
   return repeated;
 }
 
+/** A request to show a saved run as a chart/table replaces the default result for that run in this reply. */
+function repeatedRuns(parts: readonly unknown[]): Set<string> {
+  const rendered = new Set<string>();
+  const repeated = new Set<string>();
+  const runs = parts.flatMap(part => {
+    const step = (part as { result?: ChatStep }).result;
+    return step?.type === 'step' && step.status === 'done' && step.card?.kind === 'run' ? [{ id: step.id, card: step.card }] : [];
+  });
+  const chosen = new Set(runs.filter(({ card }) => card.presentation).map(({ card }) => `${card.project}/${card.run}`));
+  for (const { id, card } of runs) {
+    const run = `${card.project}/${card.run}`;
+    const key = `${run}/${card.presentation ?? 'overview'}`;
+    if ((!card.presentation && chosen.has(run)) || rendered.has(key)) repeated.add(id);
+    else rendered.add(key);
+  }
+  return repeated;
+}
+
 export function StepGroup({ indices }: { indices: readonly number[] }) {
   const parts = useAuiState(state => state.message.parts);
   const steps = indices.flatMap(index => {
@@ -35,7 +53,7 @@ export function StepGroup({ indices }: { indices: readonly number[] }) {
     return result?.type === 'step' ? [result] : [];
   });
   if (!steps.length) return null;
-  const repeated = repeatedOpens(parts);
+  const repeated = new Set([...repeatedOpens(parts), ...repeatedRuns(parts)]);
   return <>
     <section aria-label="工具执行" className="rounded-2xl border border-line bg-canvas px-2 py-2 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
       <StepTrace steps={steps.map(toStep)} defaultOpen={steps.some(step => step.status === 'running')} />

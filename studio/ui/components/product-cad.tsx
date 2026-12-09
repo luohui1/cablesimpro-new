@@ -159,12 +159,18 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       // In inspection the HDR softboxes own the specular highlights; direct light only lifts shadow details.
       scene.add(new THREE.HemisphereLight('#ffffff', '#8a99ab', navigation ? .85 : 2.5));
       const light = new THREE.DirectionalLight('#ffffff', navigation ? 1.25 : 3); light.position.set(250, 250, 400); scene.add(light);
+      if (navigation) {
+        // Keep section faces readable in the inspection view without bleaching the cylindrical side highlights.
+        const fill = new THREE.DirectionalLight(0xffffff, .42);
+        fill.position.set(-240, -145, 300);
+        scene.add(fill);
+      }
       const object = new THREE.Group(); scene.add(object);
       const sectionFaces = new THREE.Group(); scene.add(sectionFaces);
       const visibleBounds = new THREE.Box3();
       const length = data.model.length_m * 1000;
-      const renderedLayers: { entity: string; assembly: THREE.Group; bounds: THREE.Box3; batches: { mesh: THREE.InstancedMesh; count: number }[]; role: string; fraction: number; plane: THREE.Plane; material: THREE.MeshStandardMaterial; section?: THREE.MeshBasicMaterial }[] = [];
-      const sectionJobs: { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4; z: number; material: THREE.MeshBasicMaterial }[] = [];
+      const renderedLayers: { entity: string; assembly: THREE.Group; bounds: THREE.Box3; batches: { mesh: THREE.InstancedMesh; count: number }[]; role: string; fraction: number; plane: THREE.Plane; material: THREE.MeshStandardMaterial; section?: THREE.MeshStandardMaterial }[] = [];
+      const sectionJobs: { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4; z: number; material: THREE.MeshStandardMaterial }[] = [];
       for (const layer of data.model.layers) {
         const mesh = data.presentation_meshes?.[layer.entity] ?? layer.display_mesh;
         if (mesh?.schema !== 'cablesim.display-mesh/1' || mesh.unit !== 'mm' || mesh.byte_order !== 'little') throw new Error('此层未提供可用的 OCCT 显示网格；未生成替代形状。');
@@ -175,7 +181,7 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
           : new THREE.MeshStandardMaterial({ color: MATERIAL_COLORS[layer.role] ?? '#8a9bb0', roughness: .65, clippingPlanes: [plane] });
         // Desktop-sized interactive CAD only: keep previews cheap and do not change the CAD artifact.
         const section = navigation && fraction > 0 && fraction < 1
-          ? new THREE.MeshBasicMaterial({ color: material.color.clone() }) : undefined;
+          ? new THREE.MeshStandardMaterial({ color: material.color.clone(), roughness: .78, metalness: .05, envMapIntensity: .38 }) : undefined;
         const assembly = new THREE.Group();
         object.add(assembly);
         const batches: { mesh: THREE.InstancedMesh; count: number }[] = [];
@@ -213,6 +219,7 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       let focusBounds = visibleBounds;
       let focusEntity: string | undefined;
       let focusClose = false;
+      let focusSingle = false;
       if (!Number.isFinite(span) || span <= 0) throw new Error('CAD 实体范围无效。');
       const perspective = new THREE.PerspectiveCamera(35, 1, span / 1000, span * 20);
       const orthographic = new THREE.OrthographicCamera(-1, 1, 1, -1, span / 1000, span * 20);
@@ -292,19 +299,28 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       display.current = (cut, role, entity, single, close) => {
         const matching = entity ? renderedLayers.find(layer => layer.entity === entity) : undefined;
         const inspect = matching?.entity;
-        const focusChanged = inspect !== focusEntity || close !== focusClose;
+        const strand = single ? matching?.batches.at(-1)?.mesh : undefined;
+        const focusChanged = inspect !== focusEntity || close !== focusClose || Boolean(strand) !== focusSingle;
         focusEntity = inspect;
         focusClose = close;
+        focusSingle = Boolean(strand);
         if (focusChanged) {
           focusBounds = (matching?.bounds ?? visibleBounds).clone();
+          if (strand) {
+            // Fit the displayed strand's own vertices, not the bounding box of the hidden concentric layers.
+            const matrix = new THREE.Matrix4();
+            strand.getMatrixAt(0, matrix);
+            strand.geometry.computeBoundingBox();
+            if (strand.geometry.boundingBox) focusBounds.copy(strand.geometry.boundingBox).applyMatrix4(matrix);
+          }
           if (close) focusBounds.min.z = Math.max(focusBounds.min.z, focusBounds.max.z - Math.max(12, (focusBounds.max.z - focusBounds.min.z) * .35));
         }
         for (const layer of renderedLayers) {
           layer.assembly.visible = !inspect || layer.entity === inspect;
           // Only reuse one existing instanced outer strand. Never generate lines or change STEP.
-          const strand = single && layer.entity === inspect ? layer.batches.at(-1)?.mesh : undefined;
-          for (const child of layer.assembly.children) child.visible = !strand || child === strand;
-          for (const batch of layer.batches) batch.mesh.count = batch.mesh === strand ? 1 : batch.count;
+          const chosen = layer.entity === inspect ? strand : undefined;
+          for (const child of layer.assembly.children) child.visible = !chosen || child === chosen;
+          for (const batch of layer.batches) batch.mesh.count = batch.mesh === chosen ? 1 : batch.count;
           const muted = Boolean(!inspect && role && layer.role !== role);
           // The isolated wire has no neighbouring coplanar shell, so inspect both sides of its original tessellation.
           const side = layer.entity === inspect ? THREE.DoubleSide : THREE.FrontSide;
@@ -347,8 +363,11 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
         const bounds = focusBounds;
         const centre = bounds.getCenter(new THREE.Vector3());
         const preset = requested ?? (!orbit ? currentView.current : undefined);
+        // Inspection sees more of the genuine layer end faces. A single helical strand instead gets more lateral view for pitch.
+        const oblique = navigation ? (focusSingle ? new THREE.Vector3(1.08, .61, .83) : new THREE.Vector3(.91, .61, 1.24))
+          : new THREE.Vector3(1.16, .82, .92);
         const direction = preset === 'end' ? new THREE.Vector3(0, 0, 1) : preset === 'front' ? new THREE.Vector3(0, 1, 0)
-          : preset === 'side' ? new THREE.Vector3(1, 0, 0) : preset === 'iso' ? new THREE.Vector3(1.16, .82, .92).normalize()
+          : preset === 'side' ? new THREE.Vector3(1, 0, 0) : preset === 'iso' ? oblique.normalize()
             : camera.position.clone().sub(orbit?.target ?? centre).normalize();
         if (preset) {
           camera = preset === 'iso' ? perspective : orthographic;

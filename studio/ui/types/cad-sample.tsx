@@ -1,6 +1,7 @@
 // Keep the CAD-only historical example outside the thermal product catalogue.
 import { lazy, Suspense, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import type { CadDesignExample, CadLayer, DesignCad } from '@shared/cad';
 import { compact } from '@shared/format';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -10,6 +11,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Icon, Spinner } from '@/kit/icon';
 import { CanvasFrame } from '@/kit/workbench/canvas';
@@ -29,8 +31,16 @@ async function loadExamples(signal: AbortSignal): Promise<CadDesignExample[]> {
   return items;
 }
 
+const libraryRoute = getRouteApi('/library');
+
 export function CadSampleEntry() {
-  return <Dialog>
+  const { cad } = libraryRoute.useSearch();
+  const navigate = useNavigate();
+  const [manual, setManual] = useState(false);
+  return <Dialog open={Boolean(cad) || manual} onOpenChange={next => {
+    setManual(next);
+    if (!next && cad) void navigate({ to: '/library', search: {}, replace: true });
+  }}>
     <section className="mx-auto mb-3 w-full max-w-2xl" aria-label="独立设计样例">
       <DialogTrigger render={<Item variant="outline" size="sm" className="h-auto w-full flex-nowrap justify-start whitespace-normal p-2 text-left" render={<Button variant="ghost" />} />}>
         <ItemMedia variant="tile"><Icon name="tool/view-3d" /></ItemMedia>
@@ -139,9 +149,17 @@ const ROLE_NAMES = { conductor: '导体', metallic_screen: '屏蔽层', binder: 
 const labelOf = (layer: CadLayer): string => layer.label || ROLE_NAMES[layer.role] || layer.role;
 const mm = (value?: number | null) => typeof value === 'number' && Number.isFinite(value) ? `${compact(value * 1000)} mm` : undefined;
 
+type SpecimenView = 'peel' | 'assembly' | 'layer';
+
+const VIEW_MODES = {
+  peel: { name: '阶梯剖切', description: '沿电缆轴向逐层让开，查看真实实体的长度和结构' },
+  assembly: { name: '完整装配', description: '关闭显示裁剪，查看完整的原始装配' },
+  layer: { name: '单层检视', description: '只显示所选的原始 CAD 部件' },
+} as const;
+
 function CadSampleBody({ example }: { example: CadDesignExample }) {
-  const [cutaway, setCutaway] = useState(true);
-  const [part, setPart] = useState('all');
+  const [mode, setMode] = useState<SpecimenView>('peel');
+  const [part, setPart] = useState<string>();
   const [detail, setDetail] = useState(false);
   const [oneWire, setOneWire] = useState(false);
   const query = useQuery({
@@ -149,7 +167,17 @@ function CadSampleBody({ example }: { example: CadDesignExample }) {
     enabled: false, staleTime: Infinity, gcTime: 5 * 60_000, retry: false,
   });
   const data = query.data;
-  const picked = data?.model.layers.find(layer => layer.entity === part);
+  const layers = data?.model.layers ?? [];
+  const picked = mode === 'layer' ? layers.find(layer => layer.entity === part)
+    ?? layers.find(layer => layer.role === 'conductor') ?? layers[0] : undefined;
+  const cutaway = mode === 'peel';
+  const selectMode = (values: string[]) => {
+    const next = values[0];
+    if (next !== 'peel' && next !== 'assembly' && next !== 'layer') return;
+    setMode(next);
+    setOneWire(false);
+    setDetail(false);
+  };
   const canInspectWire = picked?.display_mesh.prototypes.some(prototype => prototype.instances.length > 1)
     && (picked.construction?.form === 'stranded_round' || picked.construction?.form === 'wires');
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -180,17 +208,19 @@ function CadSampleBody({ example }: { example: CadDesignExample }) {
       : <CanvasFrame className="min-h-0" status={<span className="truncate">
         {picked
           ? `${oneWire && canInspectWire ? '原模型单股' : labelOf(picked)}${picked.representation ? ` · ${picked.representation}` : ''}`
-          : `Ø ${compact(data.model.outer_diameter_m * 1000)} mm · L ${compact(data.model.length_m * 1000)} mm · ${data.solid_count} 个实体`}
-      </span>} tools={<div aria-label="样件检视" role="group" className="flex items-center gap-1 rounded-lg border border-line bg-surface p-1 shadow-menu">
-        <Select value={part} items={[{ value: 'all', label: '全部装配' }, ...data.model.layers.map(layer => ({ value: layer.entity, label: labelOf(layer) }))]}
+          : `${VIEW_MODES[mode].name} · Ø ${compact(data.model.outer_diameter_m * 1000)} mm · 名义长 ${compact(data.model.length_m * 1000)} mm`}
+      </span>} tools={<div aria-label="样件检视" role="group" className="flex flex-wrap items-center gap-1 rounded-lg border border-line bg-surface p-1 shadow-menu">
+        <ToggleGroup aria-label="实体显示模式" value={[mode]} onValueChange={selectMode}>
+          {(Object.entries(VIEW_MODES) as [SpecimenView, (typeof VIEW_MODES)[SpecimenView]][]).map(([key, view]) =>
+            <ToggleGroupItem key={key} value={key} size="sm" title={view.description}>{view.name}</ToggleGroupItem>)}
+        </ToggleGroup>
+        {picked && <Select value={picked.entity} items={layers.map(layer => ({ value: layer.entity, label: labelOf(layer) }))}
           onValueChange={value => { if (value) { setPart(value); setOneWire(false); setDetail(false); } }}>
           <SelectTrigger size="sm" aria-label="检视电缆层"><SelectValue /></SelectTrigger>
           <SelectContent align="start">
-            <SelectItem value="all">全部装配</SelectItem>
-            {data.model.layers.map(layer => <SelectItem key={layer.entity} value={layer.entity}>{labelOf(layer)}</SelectItem>)}
+            {layers.map(layer => <SelectItem key={layer.entity} value={layer.entity}>{labelOf(layer)}</SelectItem>)}
           </SelectContent>
-        </Select>
-        {!picked && <Button aria-pressed={cutaway} size="sm" variant="ghost" onClick={() => setCutaway(current => !current)}>显示剖切</Button>}
+        </Select>}
         {picked && <Button aria-pressed={detail} size="sm" variant="ghost" onClick={() => setDetail(current => !current)}>端部特写</Button>}
         {canInspectWire && <Button aria-pressed={oneWire} size="sm" variant="ghost" onClick={() => setOneWire(current => !current)}>只看一股</Button>}
       </div>}>
@@ -203,11 +233,15 @@ function CadSampleBody({ example }: { example: CadDesignExample }) {
 
 function SpecimenSource({ example, data, picked }: { example: CadDesignExample; data?: DesignCad; picked?: CadLayer }) {
   const info = picked?.construction;
+  const nominalTapeThickness = info && 'nominal_tape_thickness' in info && typeof info.nominal_tape_thickness === 'number'
+    ? info.nominal_tape_thickness : undefined;
   const features = [
     typeof info?.wire_count === 'number' && info.wire_count > 0 ? `单丝 ${info.wire_count}` : undefined,
     mm(info?.wire_diameter) && `丝径 ${mm(info?.wire_diameter)}`,
     mm(info?.lay_length) && `节距 ${mm(info?.lay_length)}`,
     mm(info?.tape_width) && `带宽 ${mm(info?.tape_width)}`,
+    mm(nominalTapeThickness) && `名义单带厚度 ${mm(nominalTapeThickness)}`,
+    mm(info?.thickness) && `设计层厚 ${mm(info?.thickness)}`,
     info?.lay_direction === 'left' ? '左向' : info?.lay_direction === 'right' ? '右向' : undefined,
   ].filter((feature): feature is string => Boolean(feature));
   return <Sheet>

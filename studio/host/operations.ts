@@ -17,6 +17,7 @@ import { attachTypeCards } from './type-cards.ts';
 import { typeOperations } from './type-operations.ts';
 import { ratingOperations } from './rating-operations.ts';
 import { designCadOperation } from './cad-examples.ts';
+import { visualizationOperations } from './agent-visualization.ts';
 
 /** Who runs an operation. For the agent, task_id is the conversation and signal ends a long wait when the person stops it. */
 export interface Context { by: 'human' | 'agent'; task_id?: string; signal?: AbortSignal; assertScope?: () => void }
@@ -60,7 +61,17 @@ export interface Operation {
 
 const project = str({ description: '工程标识，例如 p-1a2b3c4d' });
 const DEFAULT_MODEL = 'system.yjq02-110kv-800';
-const KIND_OPEN: Record<string, string> = { library: '型号库', import: '导入页', series: '系列', spec: '规格', project: '工程', run: '运行记录' };
+const WORKBENCH_INDEX = {
+  library: { label: '型号库', href: '/library' },
+  import: { label: '导入结构表', href: '/library/import' },
+  runs: { label: '运行记录', href: '/runs' },
+  deliveries: { label: '交付文件', href: '/deliveries' },
+  methods: { label: '计算方法', href: '/methods' },
+  cad: { label: 'CAD 设计样例（型号库）', href: '/library?cad=true' },
+} as const;
+const KIND_OPEN: Record<string, string> = { series: '系列', spec: '规格', project: '工程', run: '运行记录' };
+const projectRunHref = (projectId: string, runId: string) => `/p/${projectId}?run=${runId}`;
+const projectReportHref = (projectId: string, runId: string) => `/api/projects/${projectId}/reports/${runId}`;
 const SWEEP_VARIABLES = ['soil_thermal_resistivity', 'ambient_temperature_c', 'depth_m', 'spacing_m', 'current_a'] as const;
 
 function runTitle(record: { kind: string; summary?: RunRecord['summary']; sweep?: RunRecord['sweep']; selection?: RunRecord['selection'] }): string {
@@ -100,7 +111,7 @@ export class Studio {
     this.home = store.home;
     this.user = user;
     this.events.setMaxListeners(100);
-    for (const operation of [...this.#define(), ...productOperations(this), ...typeOperations(this)]) this.operations.set(operation.id, operation);
+    for (const operation of [...this.#define(), ...productOperations(this), ...typeOperations(this), ...visualizationOperations(this)]) this.operations.set(operation.id, operation);
     attachTypeCards(this);
     // The agent's writes wait for a person; one that cannot be described must never reach it.
     for (const operation of this.agentOperations()) {
@@ -538,6 +549,32 @@ export class Studio {
             candidates, target_current_a: params.target_current_a });
           return this.#saveRun(params.project, parts, record, context);
         }, brief: briefRun, card: runCard, notes: runNotes },
+      { id: 'run.list', tool: 'list_runs', title: '列出工程运行记录', kind: 'read',
+        description: '列出指定工程已保存的校核、扫描或选型；显示记录标识、证据分档、是否匹配当前输入和工作台位置。只读，不重新计算；查详情用 get_run。',
+        parameters: obj({ project, kind: opt(oneOf(['rating', 'sweep', 'selection'])), limit: opt(int({ minimum: 1, maximum: 20 })), offset: opt(int({ minimum: 0 })) }),
+        execute: async (params: { project: string; kind?: RunRecord['kind']; limit?: number; offset?: number }) => {
+          const current = inputsDigest(store.parts(params.project));
+          const matches = store.runs(params.project).filter(record => !params.kind || record.kind === params.kind);
+          const start = params.offset ?? 0;
+          const end = start + (params.limit ?? 10);
+          return { total: matches.length, next_offset: end < matches.length ? end : null, rows: matches.slice(start, end).map(record => ({
+            run: record.id, sequence: record.sequence, title: record.title, kind: record.kind, status: record.status, created: record.created,
+            tier: record.tier, current_inputs: record.inputs_sha256 === current, href: projectRunHref(params.project, record.id), has_report: Boolean(record.report),
+          })) };
+        } },
+      { id: 'delivery.list', tool: 'list_project_deliveries', title: '列出工程计算书', kind: 'read',
+        description: '列出指定工程已存在的计算书，不生成或打开外部文件。型号规格书另用 list_documents。返回内部下载入口以及原运行的工作台位置。',
+        parameters: obj({ project, limit: opt(int({ minimum: 1, maximum: 20 })), offset: opt(int({ minimum: 0 })) }),
+        execute: async (params: { project: string; limit?: number; offset?: number }) => {
+          store.meta(params.project);
+          const matches = store.runs(params.project).filter(record => record.report);
+          const start = params.offset ?? 0;
+          const end = start + (params.limit ?? 10);
+          return { total: matches.length, next_offset: end < matches.length ? end : null, rows: matches.slice(start, end).map(record => ({
+            run: record.id, sequence: record.sequence, title: record.title, status: record.status,
+            url: projectReportHref(params.project, record.id), href: projectRunHref(params.project, record.id),
+          })) };
+        } },
       { id: 'run.get', tool: 'get_run', title: '读取运行记录', kind: 'read',
         description: '读取一条运行记录的结果摘要：允许电流、各电缆温度、损耗、热阻，或扫描点、选型候选表。',
         parameters: obj({ project, run: str({ description: '运行记录标识，例如 run-1a2b3c4d' }) }),
@@ -575,15 +612,15 @@ export class Studio {
           const record = store.run(params.project, params.run);
           const path = store.saveReport(params.project, record.id, renderReport(record));
           this.emit({ type: 'project', project_id: params.project });
-          return { run: record.id, path, url: `/api/projects/${params.project}/reports/${record.id}` };
+          return { run: record.id, path, url: projectReportHref(params.project, record.id) };
         }, brief: (result: { run: string; url: string }) => ({ run: result.run, saved: true, url: result.url }),
         card: (params: { project: string }, result: { run: string; url: string }): CardRef => ({ kind: 'file', url: result.url, type: 'html',
           title: `计算书 · ${store.run(params.project, result.run).title}`, href: `/p/${params.project}?run=${result.run}` }),
         notes: () => ['计算书已保存，可打印，浏览器里可另存为 PDF'] },
       { id: 'workbench.open', tool: 'open_in_workbench', title: '在工作台打开', kind: 'read',
-        description: '让工程师在工作台里看一个对象：型号库、结构表导入、一个系列、一个规格（可指定版本）、一个工程或一条运行记录。对象必须已经存在。结果会显示成一个“在工作台打开”按钮。',
+        description: '让工程师在工作台打开固定页面（型号库、导入、运行记录索引、交付文件、计算方法、CAD 样例入口）或存在的对象（系列、规格、工程、运行记录）。工程对话只支持本工程或其运行，以及型号库、计算方法和 CAD 样例入口。结果是可点击按钮；不接受任意地址。',
         parameters: obj({
-          target: opt(oneOf(['library', 'import', 'series', 'spec', 'project', 'run'], { description: 'library 型号库；import 导入结构表；series 系列；spec 规格；project 工程；run 运行记录。可省略：按给出的 run、spec、series、project 推断' })),
+          target: opt(oneOf(['library', 'import', 'runs', 'deliveries', 'methods', 'cad', 'series', 'spec', 'project', 'run'], { description: '固定页面：library、import、runs、deliveries、methods、cad；对象：series、spec、project、run。可省略：按给出的 run、spec、series、project 推断' })),
           series: opt(str()), spec: opt(str()), version: opt(int({ minimum: 1 })), project: opt(str()), run: opt(str()),
         }),
         execute: async (params: { target?: string; series?: string; spec?: string; version?: number; project?: string; run?: string }) => {
@@ -593,8 +630,7 @@ export class Studio {
             if (!value) throw new StudioError({ code: 'INPUT_INVALID', message: `打开${KIND_OPEN[target]}需要 ${name}。`, path: `/${name}` });
             return value;
           };
-          if (target === 'library') return { label: '型号库', href: '/library' };
-          if (target === 'import') return { label: '导入结构表', href: '/library/import' };
+          if (Object.hasOwn(WORKBENCH_INDEX, target)) return WORKBENCH_INDEX[target as keyof typeof WORKBENCH_INDEX];
           if (target === 'series') {
             const view = library.seriesView(need(params.series, 'series'));
             return { label: `系列 ${view.series.name}`, href: `/library/${view.series.id}` };
@@ -608,7 +644,7 @@ export class Studio {
             return { label: `工程 ${meta.name}`, href: `/p/${meta.id}` };
           }
           const record = store.run(need(params.project, 'project'), need(params.run, 'run'));
-          return { label: `运行记录 ${record.sequence} · ${record.title}`, href: `/p/${record.project.id}?run=${record.id}` };
+          return { label: `运行记录 ${record.sequence} · ${record.title}`, href: projectRunHref(record.project.id, record.id) };
         },
         brief: (result: { label: string }) => ({ opened: result.label, shown_as: '工作台按钮' }),
         card: (_params: unknown, result: { label: string; href: string }): CardRef => ({ kind: 'open', label: result.label, href: result.href }) },

@@ -1,10 +1,10 @@
 // A run of the calculation in the conversation, read from the host's run record: a rating as the kit's rating card, a sweep or a
-// selection as a table, a method that refused in the method's own words. Every number is the record's; nothing is made here.
+// selection through stored-result visuals, a refusal in the method’s own words. Nothing is recomputed here.
+import { lazy, Suspense } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import type { CardRef, RunRecord } from '@shared/types';
 import { compact, fixed, PHASE_NAMES } from '@shared/format';
 import { reportFailure } from '@/components/notice';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { CardAction, CardFrame, CardLoading, OpenInWorkbench, RatingCard, RefusalCard } from '@/kit/chat/cards';
 import { Disclosure } from '@/kit/disclosure';
 import { Metric } from '@/kit/metric';
@@ -16,6 +16,9 @@ import { SectionThumb } from './section-thumb';
 
 type RunRef = Extract<CardRef, { kind: 'run' }>;
 
+const SweepStudy = lazy(() => import('./study-visuals').then(module => ({ default: module.SweepStudy })));
+const SelectionStudy = lazy(() => import('./study-visuals').then(module => ({ default: module.SelectionStudy })));
+
 export function RunResult({ card }: { card: RunRef }) {
   const run = useRun(card.project, card.run);
   const open = useOpen();
@@ -23,9 +26,10 @@ export function RunResult({ card }: { card: RunRef }) {
   if (run.error) return <RefusalCard kind="error" title="载流量结果" reason={`读不出这条运行记录：${run.error.message}`} actions={<OpenInWorkbench onClick={() => open(card.href)} />} />;
   const record = run.data;
   return <div className="flex min-w-0 flex-col gap-2">
-    {record.kind === 'sweep' ? <SweepResult record={record} href={card.href} />
-      : record.kind === 'selection' ? <SelectionResult record={record} href={card.href} />
-      : <RatingResult record={record} card={card} />}
+    {record.kind === 'rating' ? <RatingResult record={record} card={card} />
+      : <Suspense fallback={<CardLoading icon="calc/ampacity" title={record.title} />}>
+        {record.kind === 'sweep' ? <SweepStudy record={record} href={card.href} presentation={card.presentation} /> : <SelectionStudy record={record} href={card.href} presentation={card.presentation} />}
+      </Suspense>}
     <RunEvidence record={record} />
   </div>;
 }
@@ -86,39 +90,4 @@ function RunEvidence({ record }: { record: RunRecord }) {
       <p className="m-0 break-all text-xs text-ink-2">输入 SHA-256：{record.inputs_sha256}</p>
     </div>
   </Disclosure>;
-}
-
-function SweepResult({ record, href }: { record: RunRecord; href: string }) {
-  const open = useOpen();
-  const sweep = record.sweep!;
-  return <CardFrame icon="calc/sweep" title={record.title} actions={<OpenInWorkbench onClick={() => open(href)} />} data-card="sweep">
-    <Table>
-      <TableHeader><TableRow><TableHead>{sweep.label}（{sweep.unit}）</TableHead><TableHead numeric>允许电流 A</TableHead></TableRow></TableHeader>
-      <TableBody>{sweep.points.map(point => <TableRow key={point.case_id}>
-        <TableCell className="tabular-nums">{compact(point.value)}</TableCell>
-        <TableCell numeric>{point.ampacity_a === null || point.ampacity_a === undefined ? <span className="text-attention-ink">{point.error?.message ?? '没有算出'}</span> : fixed(point.ampacity_a)}</TableCell>
-      </TableRow>)}</TableBody>
-    </Table>
-  </CardFrame>;
-}
-
-function SelectionResult({ record, href }: { record: RunRecord; href: string }) {
-  const open = useOpen();
-  const selection = record.selection!;
-  return <CardFrame icon="calc/selection" title={record.title} actions={<OpenInWorkbench onClick={() => open(href)} />} data-card="selection">
-    <div className="flex flex-col gap-3">
-      <p className="m-0 text-sm text-ink">{selection.reason ?? (selection.chosen ? '按目标电流选出满足要求的最小截面。' : '候选里没有满足目标电流的型号。')}</p>
-      <Table>
-        <TableHeader><TableRow>
-          <TableHead>型号</TableHead><TableHead numeric>截面 mm²</TableHead><TableHead numeric>允许电流 A</TableHead><TableHead numeric>满足 {compact(selection.target_current_a)} A</TableHead>
-        </TableRow></TableHeader>
-        <TableBody>{selection.candidates.map(row => <TableRow key={row.case_id} data-state={row.model_id === selection.chosen ? 'selected' : undefined}>
-          <TableCell className={row.model_id === selection.chosen ? 'font-medium' : undefined}>{row.name}</TableCell>
-          <TableCell numeric>{compact(row.area_mm2)}</TableCell>
-          <TableCell numeric>{row.ampacity_a === null || row.ampacity_a === undefined ? '—' : fixed(row.ampacity_a)}</TableCell>
-          <TableCell numeric>{row.meets_target === null || row.meets_target === undefined ? '—' : row.meets_target ? '是' : '否'}</TableCell>
-        </TableRow>)}</TableBody>
-      </Table>
-    </div>
-  </CardFrame>;
 }
