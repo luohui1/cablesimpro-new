@@ -55,7 +55,7 @@ def _response(points, steady, time_s):
     if time_s <= 0:
         return 0.0
     if time_s >= points[-1].time_s:
-        return points[-1].rise_k
+        return steady
     lo, hi = 0, len(points) - 1
     while hi - lo > 1:
         mid = (lo + hi) // 2
@@ -73,8 +73,7 @@ def calculate(value):
     period = sum(row.duration_s for row in p.load_cycle)
     q_initial = (p.initial_current_a / p.reference_current_a) ** 2 * p.initial_to_reference_resistance_ratio
     currents = [row.current_a for row in p.load_cycle]
-    q = [current * current / (p.reference_current_a ** 2) * p.initial_to_reference_resistance_ratio
-         for current in currents]
+    q = [current * current / (p.reference_current_a ** 2) for current in currents]
     offsets, cursor = [], 0.0
     for row in p.load_cycle:
         offsets.append(cursor)
