@@ -52,6 +52,7 @@ export type RunActivityEntry = {
 type RunActivityProps = {
   status: RunActivityStatus;
   statusLabel: string;
+  leading?: ReactNode;
   /** Formatted from persisted tool timing, not a synthetic timer. */
   durationLabel?: ReactNode;
   entries: readonly RunActivityEntry[];
@@ -64,7 +65,7 @@ type RunActivityProps = {
 };
 
 export function RunActivity({
-  status, statusLabel, durationLabel, entries, open, onOpenChange, attention, children, className,
+  status, statusLabel, leading, durationLabel, entries, open, onOpenChange, attention, children, className,
 }: RunActivityProps) {
   // Studio's running statusLabel already names the latest real tool: the upstream second
   // collapsed activity line is deliberately omitted so we do not say it twice.
@@ -78,8 +79,9 @@ export function RunActivity({
           'group/trigger flex min-h-7 max-w-full items-center gap-2 rounded-nav px-1 text-start text-sm outline-none hover:bg-subtle hover:text-ink focus-visible:ring-3 focus-visible:ring-ring',
           status === 'requires-action' && 'text-agent', (status === 'error' || status === 'incomplete') && 'text-error',
         )}>
-          <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 transition-transform duration-fast group-aria-expanded/trigger:rotate-90 motion-reduce:transition-none" />
+          {leading}
           {summary}
+          <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-ink-3 transition-transform duration-fast group-aria-expanded/trigger:rotate-90 motion-reduce:transition-none" />
         </CollapsibleTrigger>
         <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-height duration-std data-[ending-style]:h-0 data-[starting-style]:h-0 motion-reduce:transition-none">
           <ol className="my-0 ms-3 flex min-w-0 list-none flex-col gap-2 border-s border-line ps-3 pt-2 pb-1 text-sm wrap-anywhere">
@@ -87,7 +89,7 @@ export function RunActivity({
           </ol>
         </CollapsibleContent>
       </Collapsible>
-      : <p className="m-0 py-1 text-sm">{summary}</p>}
+      : <div className="flex items-center gap-2 py-1 text-sm">{leading}{summary}</div>}
     <span role="status" aria-atomic="true" className="sr-only">
       {statusLabel}{status !== 'running' && durationLabel != null && <> {durationLabel}</>}
     </span>

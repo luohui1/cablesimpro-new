@@ -1,91 +1,8 @@
-// Agent execution events only: the native host owns each status, diagnostic and duration.
+// The chat adapter deduplicates result cards; the tool display is independent of assistant-ui.
 import { useAuiState } from '@assistant-ui/react';
-import { useState } from 'react';
-import type { ChatStep, StepStatus } from '@shared/types';
-import {
-  TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle,
-} from '@/components/ui/trace';
-import { Icon } from '@/kit/icon';
+import type { ChatStep } from '@shared/types';
 import { StepCards } from './cards';
-import { RunActivity, type RunActivityStatus } from '@/components/ui/stream-activity';
-
-const status = {
-  running: 'running', waiting_review: 'waiting', done: undefined, failed: 'error', rejected: 'error', interrupted: 'pending',
-} as const satisfies Record<StepStatus, 'running' | 'waiting' | 'error' | 'pending' | undefined>;
-
-const stateLabel: Record<StepStatus, string> = {
-  running: '进行中', waiting_review: '待审阅', done: '完成', failed: '未完成', rejected: '已拒绝', interrupted: '已中止',
-};
-
-const stepIcon = (state: StepStatus) => <Icon name={{
-  running: 'status/pending', done: 'action/check', waiting_review: 'agent/proposal', failed: 'status/error', rejected: 'agent/reject', interrupted: 'action/minus',
-}[state]} />;
-
-const hasTiming = (value?: number): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
-
-function timing(ms?: number) {
-  if (!hasTiming(ms)) return '';
-  return ms < 1000 ? `${Math.round(ms)} 毫秒` : `${(ms / 1000).toFixed(ms >= 10_000 ? 0 : 1)} 秒`;
-}
-
-// Accepted proposals keep their failure reason on the real approval card instead of repeating it here.
-const reasonOf = (step: ChatStep) => step.proposal?.status === 'accepted' ? undefined : step.reason;
-
-function TraceStep({ step }: { step: ChatStep }) {
-  const elapsed = timing(step.duration_ms);
-  const reason = reasonOf(step);
-  const notes = step.notes ?? [];
-  const head = <TraceLine status={step.status === 'running' ? undefined : status[step.status]}>
-    <TraceIcon>{stepIcon(step.status)}</TraceIcon>
-    <TraceTitle title={[step.label, step.target].filter(Boolean).join(' · ')}>
-      <span className="font-medium">{step.label}</span>{step.target && <span className="ml-2">{step.target}</span>}
-    </TraceTitle>
-    <TraceDescription>{stateLabel[step.status]}{elapsed && ` · ${elapsed}`}</TraceDescription>
-  </TraceLine>;
-  if (!reason && !notes.length) return <div data-step={step.status}>{head}</div>;
-  return <TraceCollapsible defaultOpen={Boolean(reason)} data-step={step.status}>
-    <TraceCollapsibleTrigger>{head}</TraceCollapsibleTrigger>
-    <TraceCollapsibleContent>
-      {reason && <p className="m-0 text-sm text-error">{reason}</p>}
-      {!!notes.length && <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm">
-        {notes.map((note, index) => <li key={index}>{note}</li>)}
-      </ul>}
-    </TraceCollapsibleContent>
-  </TraceCollapsible>;
-}
-
-function traceSummary(steps: ChatStep[]): { state: StepStatus; title: string; detail?: string; reason?: string } {
-  const waiting = steps.find(step => step.status === 'waiting_review');
-  if (waiting) return { state: waiting.status, title: `等你审阅：${waiting.label}` };
-  const running = steps.find(step => step.status === 'running');
-  if (running) return { state: running.status, title: /^(正在|已|未|等待|待|准备)/.test(running.label) ? running.label : `正在${running.label}` };
-  const last = steps.at(-1)!;
-  if (last.status === 'interrupted') return { state: last.status, title: '已中止', detail: timing(last.duration_ms), reason: reasonOf(last) };
-  if (last.status === 'failed' || last.status === 'rejected') {
-    return { state: last.status, title: `${last.label}${last.status === 'failed' ? '没有完成' : '被拒绝'}`,
-      detail: timing(last.duration_ms), reason: reasonOf(last) };
-  }
-  const done = steps.filter(step => step.status === 'done').length;
-  const skipped = steps.length - done;
-  const elapsed = steps.every(step => hasTiming(step.duration_ms)) ? timing(steps.reduce((sum, step) => sum + (step.duration_ms ?? 0), 0)) : '';
-  return { state: 'done', title: skipped ? `完成 ${done} 步，${skipped} 步未完成` : `完成 ${done} 步`,
-    detail: elapsed && (steps.length > 1 ? `步骤合计 ${elapsed}` : elapsed) };
-}
-
-const activityStatus: Record<StepStatus, RunActivityStatus> = {
-  running: 'running', waiting_review: 'requires-action', done: 'complete', failed: 'error', rejected: 'incomplete', interrupted: 'cancelled',
-};
-
-function ExecutionTrace({ steps }: { steps: ChatStep[] }) {
-  const [open, setOpen] = useState(false);
-  const line = traceSummary(steps);
-  return <section aria-label="工具执行" data-steps={steps.length} className="min-w-0">
-    <RunActivity status={activityStatus[line.state]} statusLabel={line.title} durationLabel={line.detail || undefined}
-      open={open} onOpenChange={setOpen}
-      entries={steps.map(step => ({ id: step.id, kind: 'tool', content: <TraceStep step={step} /> }))}
-      attention={!open && line.reason && <p className="m-0 mt-1 ps-6 text-sm text-error">{line.reason}</p>} />
-  </section>;
-}
+import { ToolActivity } from './tool-activity';
 
 /** The steps whose button to the workbench only repeats a way there the answer already offered: a change that was made offers its object,
  *  a result card carries its own button, and the agent opening that same object right after offers it again. */
@@ -129,7 +46,7 @@ export function StepGroup({ indices }: { indices: readonly number[] }) {
   if (!steps.length) return null;
   const repeated = new Set([...repeatedOpens(parts), ...repeatedRuns(parts)]);
   return <>
-    <ExecutionTrace steps={steps} />
+    <ToolActivity steps={steps} />
     {steps.map(step => <StepCards key={step.id} step={repeated.has(step.id) ? { ...step, card: undefined } : step} />)}
   </>;
 }
