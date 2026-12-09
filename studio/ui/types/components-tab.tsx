@@ -73,6 +73,7 @@ export function ComponentsTab({ view }: Props) {
   const [draftDimensions, setDraftDimensions] = useState<Record<string, string>>({});
   const [draftManufacturing, setDraftManufacturing] = useState<Record<string, string>>({});
   const [draftMaterialRef, setDraftMaterialRef] = useState('');
+  const [draftLayDirection, setDraftLayDirection] = useState('');
   const [publishNote, setPublishNote] = useState('根据组件装配修订');
   const assemblyQuery = useQuery({
     queryKey: assemblyKey,
@@ -120,6 +121,7 @@ export function ComponentsTab({ view }: Props) {
         .map(([key, value]) => [key, Number(value) / dimensionScale(key)]));
       const manufacturing = Object.fromEntries(Object.entries(draftManufacturing).filter(([, value]) => value.trim() !== '')
         .map(([key, value]) => [key, Number(value)]));
+      if (draftLayDirection && draftLayDirection !== selected.manufacturing.lay_direction) manufacturing.lay_direction = draftLayDirection;
       return api.op<ComponentAssembly>('components.assembly.update', { spec, version, expected_assembly_sha256: assembly.assembly_sha256,
         updates: [{ instance_id: selected.instance_id, ...(draftMaterialRef !== selected.material_ref ? { material_ref: draftMaterialRef } : {}),
           ...(Object.keys(dimensions_m).length ? { dimensions_m } : {}), ...(Object.keys(manufacturing).length ? { manufacturing } : {}) }] });
@@ -142,11 +144,13 @@ export function ComponentsTab({ view }: Props) {
   const geometry = geometryQuery.data?.assembly_sha256 === assemblyQuery.data?.assembly_sha256 ? geometryQuery.data : null;
   const selectedLayer = geometry?.model.layers.find(layer => layer.component_instance_id === selectedInstance);
   const draftChanged = Boolean(selected && (draftMaterialRef !== selected.material_ref
+    || draftLayDirection !== (typeof selected.manufacturing.lay_direction === 'string' ? selected.manufacturing.lay_direction : '')
     || Object.entries(draftDimensions).some(([key, value]) => value.trim() !== '' && Number(value) / dimensionScale(key) !== selected.dimensions_m[key])
     || Object.entries(draftManufacturing).some(([key, value]) => value.trim() !== '' && Number(value) !== Number(selected.manufacturing[key]))));
   useEffect(() => {
-    if (!selected) { setDraftDimensions({}); setDraftManufacturing({}); setDraftMaterialRef(''); return; }
+    if (!selected) { setDraftDimensions({}); setDraftManufacturing({}); setDraftMaterialRef(''); setDraftLayDirection(''); return; }
     setDraftMaterialRef(selected.material_ref);
+    setDraftLayDirection(typeof selected.manufacturing.lay_direction === 'string' ? selected.manufacturing.lay_direction : '');
     setDraftDimensions(Object.fromEntries(Object.entries(selected.dimensions_m).map(([key, value]) => [key, String(value * dimensionScale(key))])));
     setDraftManufacturing(Object.fromEntries(Object.entries(selected.manufacturing).filter(([key, value]) => editableManufacturing.has(key) && typeof value === 'number')
       .map(([key, value]) => [key, String(value)])));
@@ -205,6 +209,7 @@ export function ComponentsTab({ view }: Props) {
               <Badge variant="outline">v{instance.component_version}</Badge>
             </span>
             <span className="text-xs text-ink-2">{material?.label ?? instance.material_ref} · {definition ? capabilityNames[definition.geometry_capability] : '定义未找到'}</span>
+            <span className="text-xs text-ink-2">核验：{definition?.verification ?? '定义未找到'} · 来源：{assembly.source_reference.slice(0, 100)}</span>
             {dimensionsText(instance) && <span className="text-xs text-ink-2">{dimensionsText(instance)}</span>}
             {manufacturingText(instance) && <span className="text-xs text-ink-2">{manufacturingText(instance)}</span>}
             {definition?.notes?.length ? <span className="text-xs text-warning">{definition.notes.join('；')}</span> : null}
@@ -220,6 +225,12 @@ export function ComponentsTab({ view }: Props) {
             <SelectContent>{view.entry.payload.materials.map(material => <SelectItem key={material.id} value={material.id}>{material.label} · {material.id}</SelectItem>)}</SelectContent>
           </Select>
         </label>
+        {selected.manufacturing.lay_direction !== undefined && <label className="grid max-w-md gap-1 text-xs text-ink-2"><span>绞合方向</span>
+          <Select value={draftLayDirection} onValueChange={value => setDraftLayDirection(value ?? '')}>
+            <SelectTrigger className="w-full"><SelectValue placeholder="选择方向" /></SelectTrigger>
+            <SelectContent><SelectItem value="right">右向</SelectItem><SelectItem value="left">左向</SelectItem></SelectContent>
+          </Select>
+        </label>}
         {Object.keys(draftDimensions).length > 0 && <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
           {Object.entries(draftDimensions).map(([key, value]) => <label key={key} className="grid gap-1 text-xs text-ink-2">
             <span>{dimensionNames[key] ?? key} · {key === 'nominal_area' ? 'mm²' : 'mm'}</span>
