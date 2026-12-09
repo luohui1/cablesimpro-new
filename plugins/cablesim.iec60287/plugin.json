@@ -693,37 +693,6 @@
                 "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
               }
             },
-            "overload_current_a": {
-              "anyOf": [
-                {
-                  "exclusiveMinimum": 0,
-                  "type": "number"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "title": "应急过负荷电流",
-              "description": "应急期间的恒定均方根电流，不自动批准过负荷运行。",
-              "x-unit": {
-                "si": "A",
-                "display": "A",
-                "scale": 1,
-                "offset": 0
-              },
-              "x-group": "physics",
-              "x-order": 8,
-              "x-level": "advanced",
-              "x-default-basis": {
-                "kind": "engineering",
-                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
-              },
-              "x-range-basis": {
-                "kind": "engineering",
-                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
-              }
-            },
             "response_source": {
               "minLength": 1,
               "title": "热响应来源",
