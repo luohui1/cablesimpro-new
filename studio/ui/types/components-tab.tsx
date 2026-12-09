@@ -1,0 +1,167 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import type { ComponentAssembly, ComponentCatalog, ComponentGeometry, ComponentInstance } from '@shared/component-types';
+import type { SpecView } from '@shared/types';
+import { ROLE_NAMES } from '@shared/format';
+import { buildCableDxf } from '@shared/component-dxf';
+import { CadViewport, download } from '@/components/product-cad';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { api } from '@/state/api';
+import { queryClient } from '@/state/queries';
+
+interface Props { view: SpecView }
+const capabilityNames: Record<string, string> = {
+  solid_round: '圆形实体/包络', concentric_layer: '同心连续层', profile_offset: '轮廓偏置',
+  helical_wire: '螺旋线/丝', helical_tape: '螺旋带', two_tape: '双带结构',
+  explicit_profile: '显式轮廓', not_implemented: '尚未实现',
+};
+const dimensionNames: Record<string, string> = {
+  diameter: '外径', nominal_area: '标称截面积', thickness: '厚度', corrugation_depth: '波纹深度',
+  corrugation_pitch: '波纹节距', wire_diameter: '单丝直径', lay_length: '绞合节距',
+  tape_width: '带宽', nominal_tape_thickness: '带材厚度',
+};
+function dimensionsText(instance: ComponentInstance): string {
+  return Object.entries(instance.dimensions_m).map(([key, value]) => key === 'nominal_area'
+    ? (dimensionNames[key] ?? key) + ' ' + (value * 1e6).toFixed(2) + ' mm²'
+    : (dimensionNames[key] ?? key) + ' ' + (value * 1000).toFixed(3) + ' mm').join(' · ');
+}
+function manufacturingText(instance: ComponentInstance): string {
+  const keys = ['form', 'wire_count', 'lay_direction', 'tape_application', 'tape_count', 'overlap', 'lay_factor'];
+  return Object.entries(instance.manufacturing).filter(([key]) => keys.includes(key))
+    .map(([key, value]) => key + ': ' + String(value)).join(' · ');
+}
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : '操作失败，请查看服务端日志。';
+}
+
+export function ComponentsTab({ view }: Props) {
+  const spec = view.spec.id;
+  const version = view.version.number;
+  const assemblyKey = ['components', 'assembly', spec, version] as const;
+  const geometryKey = ['components', 'geometry', spec, version] as const;
+  const [selectedInstance, setSelectedInstance] = useState<string | null>(null);
+  const [isolated, setIsolated] = useState(false);
+  const [cutaway, setCutaway] = useState(true);
+  const assemblyQuery = useQuery({
+    queryKey: assemblyKey,
+    queryFn: () => api.op<ComponentAssembly | null>('components.assembly.get', { spec, version }),
+    staleTime: Infinity,
+  });
+  const catalogQuery = useQuery({
+    queryKey: ['components', 'catalog'],
+    queryFn: () => api.op<ComponentCatalog>('components.catalog', {}),
+    staleTime: Infinity,
+  });
+  const geometryQuery = useQuery({
+    queryKey: geometryKey,
+    queryFn: () => api.op<ComponentGeometry | null>('components.geometry.get', { spec, version }),
+    enabled: Boolean(assemblyQuery.data),
+    staleTime: Infinity,
+  });
+  const importMutation = useMutation({
+    mutationFn: () => api.op<ComponentAssembly>('components.assembly.import', { spec, version }),
+    onSuccess: assembly => {
+      queryClient.setQueryData(assemblyKey, assembly);
+      void queryClient.invalidateQueries({ queryKey: ['components', 'catalog'] });
+    },
+  });
+  const geometryMutation = useMutation({
+    mutationFn: (force: boolean) => api.op<ComponentGeometry>('components.geometry', { spec, version, force }),
+    onSuccess: geometry => queryClient.setQueryData(geometryKey, geometry),
+  });
+  const assembly = assemblyQuery.data ?? null;
+  const definitions = catalogQuery.data?.definitions ?? [];
+  const definitionByKey = useMemo(() => new Map(definitions.map(item => [item.component_id + '@' + item.version, item])), [definitions]);
+  const unsupported = assembly?.instances.filter(instance => definitionByKey.get(instance.component_id + '@' + instance.component_version)?.geometry_capability === 'not_implemented') ?? [];
+  const selected = assembly?.instances.find(instance => instance.instance_id === selectedInstance) ?? null;
+  const geometry = geometryQuery.data ?? null;
+  const selectedLayer = geometry?.model.layers.find(layer => layer.component_instance_id === selectedInstance);
+  const dxf = useMemo(() => {
+    try { return { text: buildCableDxf(view.entry.payload.cable_type, view.entry.payload.materials, view.spec.name), error: null as string | null }; }
+    catch (error) { return { text: null as string | null, error: errorText(error) }; }
+  }, [view.entry.payload.cable_type, view.entry.payload.materials, view.spec.name]);
+  const fileBase = (view.spec.key + '_v' + version).replace(/[^A-Za-z0-9._-]/g, '_');
+  const importError = importMutation.error ? errorText(importMutation.error) : null;
+  const geometryError = geometryMutation.error ? errorText(geometryMutation.error) : null;
+
+  if (assemblyQuery.isLoading) return <div className="p-4 text-sm text-ink-2">正在读取组件快照…</div>;
+  if (assemblyQuery.error) return <Alert variant="destructive" className="m-4"><AlertTitle>组件库读取失败</AlertTitle><AlertDescription>{errorText(assemblyQuery.error)}</AlertDescription></Alert>;
+
+  return <div className="flex min-h-0 flex-col gap-3 p-4">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0">
+        <div className="flex items-center gap-2"><h3 className="text-sm font-semibold">结构组件库</h3><Badge variant="outline">型号 v{version}</Badge></div>
+        <p className="mt-1 text-xs text-ink-2">每个组件锁定定义版本、材料引用、尺寸、制造参数与来源；不修改已发布型号。</p>
+      </div>
+      {!assembly && <Button size="sm" onClick={() => importMutation.mutate()} disabled={importMutation.isPending}>
+        {importMutation.isPending ? '正在建立快照…' : '从当前型号建立组件快照'}
+      </Button>}
+    </div>
+    {importError && <Alert variant="destructive"><AlertTitle>组件快照建立失败</AlertTitle><AlertDescription>{importError}</AlertDescription></Alert>}
+    {!assembly ? <div className="rounded-lg border border-dashed border-line p-5 text-center">
+      <p className="text-sm font-medium">此型号版本尚无组件快照</p>
+      <p className="mt-1 text-xs text-ink-2">建立后会将现有导体、各绝缘/屏蔽层、公共层和材料映射为不可变组件实例，并保留原始型号内容摘要。</p>
+    </div> : <>
+      <div className="grid grid-cols-3 gap-2">
+        <div className="rounded-md border border-line p-2"><div className="text-lg font-semibold tabular-nums">{assembly.instances.length}</div><div className="text-xs text-ink-2">组件实例</div></div>
+        <div className="rounded-md border border-line p-2"><div className="text-lg font-semibold tabular-nums">{definitions.length}</div><div className="text-xs text-ink-2">已注册定义</div></div>
+        <div className="rounded-md border border-line p-2"><div className="text-lg font-semibold tabular-nums">r{assembly.revision}</div><div className="text-xs text-ink-2">装配修订</div></div>
+      </div>
+      {unsupported.length > 0 && <Alert variant="destructive">
+        <AlertTitle>部分结构尚无真实 CAD 几何</AlertTitle>
+        <AlertDescription>{unsupported.map(item => ROLE_NAMES[item.semantic_role] ?? item.semantic_role).join('、')} 已保留为语义组件，但 CAD 生成会拒绝这些结构，不会用圆筒或包络冒充实体。</AlertDescription>
+      </Alert>}
+      <div className="flex items-center justify-between gap-2"><h4 className="text-sm font-semibold">装配结构树</h4><Badge variant="secondary">{assembly.construction}</Badge></div>
+      <div className="divide-y divide-line rounded-lg border border-line">
+        {assembly.instances.map(instance => {
+          const definition = definitionByKey.get(instance.component_id + '@' + instance.component_version);
+          const material = view.entry.payload.materials.find(item => item.id === instance.material_ref);
+          const active = selectedInstance === instance.instance_id;
+          return <button key={instance.instance_id} type="button" onClick={() => { setSelectedInstance(instance.instance_id); setIsolated(false); }}
+            className={'flex w-full flex-col gap-1 px-3 py-2 text-left transition-colors ' + (active ? 'bg-accent/60' : 'hover:bg-muted/50')}>
+            <span className="flex min-w-0 items-center justify-between gap-2">
+              <span className="truncate text-sm font-medium">{instance.target === 'core' ? instance.core_id + ' · ' : '公共层 · '}{ROLE_NAMES[instance.semantic_role] ?? instance.semantic_role}</span>
+              <Badge variant="outline">v{instance.component_version}</Badge>
+            </span>
+            <span className="text-xs text-ink-2">{material?.label ?? instance.material_ref} · {definition ? capabilityNames[definition.geometry_capability] : '定义未找到'}</span>
+            {dimensionsText(instance) && <span className="text-xs text-ink-2">{dimensionsText(instance)}</span>}
+            {manufacturingText(instance) && <span className="text-xs text-ink-2">{manufacturingText(instance)}</span>}
+            {definition?.notes?.length ? <span className="text-xs text-warning">{definition.notes.join('；')}</span> : null}
+          </button>;
+        })}
+      </div>
+      <details className="rounded-md border border-line px-3 py-2 text-xs">
+        <summary className="cursor-pointer font-medium">来源与不可变摘要</summary>
+        <p className="mt-2 break-words text-ink-2">{assembly.source_reference}</p>
+        <p className="mt-1 break-all font-mono text-[10px] text-ink-3">{assembly.source_content_sha256}</p>
+        <p className="mt-1 break-all font-mono text-[10px] text-ink-3">Assembly SHA-256 · {assembly.assembly_sha256}</p>
+      </details>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" onClick={() => geometryMutation.mutate(false)} disabled={geometryMutation.isPending || unsupported.length > 0 || catalogQuery.isLoading}>
+          {geometryMutation.isPending ? '正在生成 CAD…' : geometry ? '读取/生成 CAD' : '生成组件 CAD'}
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => geometryMutation.mutate(true)} disabled={geometryMutation.isPending || unsupported.length > 0 || catalogQuery.isLoading}>重新生成</Button>
+        <Button size="sm" variant="outline" onClick={() => dxf.text && download(dxf.text, fileBase + '_section.dxf', 'application/dxf')} disabled={!dxf.text} title={dxf.error ?? '导出毫米单位 DXF 断面边界'}>导出 DXF</Button>
+        <Button size="sm" variant="outline" onClick={() => geometry && download(geometry.model.step_text, fileBase + '.step', 'model/step')} disabled={!geometry}>导出 STEP</Button>
+      </div>
+      {dxf.error && <p className="text-xs text-ink-2">DXF 限制：{dxf.error}</p>}
+      {geometryError && <Alert variant="destructive"><AlertTitle>CAD 生成失败</AlertTitle><AlertDescription>{geometryError}</AlertDescription></Alert>}
+      {geometry && <>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">组件关联三维实体</h4>
+          <div className="flex items-center gap-1"><Button size="sm" variant="ghost" onClick={() => setCutaway(value => !value)}>{cutaway ? '关闭剖切' : '开启剖切'}</Button>
+            <Button size="sm" variant="ghost" disabled={!selectedLayer} onClick={() => setIsolated(value => !value)}>{isolated ? '恢复全部' : '隔离选中'}</Button></div>
+        </div>
+        <div className="relative h-72 overflow-hidden rounded-lg border border-line bg-canvas">
+          <CadViewport className="absolute inset-0" data={geometry} navigation cutaway={cutaway}
+            selected={selected?.semantic_role ?? ''} isolatedEntity={isolated ? selectedLayer?.entity : undefined} />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-2">
+          <span>{geometry.model.layers.length} 个 BRep 实体层 · 插件 {geometry.method.plugin_version} · 方法 {geometry.method.method_version}</span>
+          <span>STEP 与显示网格来自同一 CAD 工件</span>
+        </div>
+      </>}
+    </>}
+  </div>;
+}
