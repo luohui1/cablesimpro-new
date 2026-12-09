@@ -286,7 +286,7 @@ export function PeriodicRatingPage() {
   if (history.isPending) return <RatingFrame creating><EmptyState icon="status/pending" title="正在读取周期计算记录" description="读取本机保存的 IEC 60853 周期温升工件。" /></RatingFrame>;
   return <RatingFrame creating>
     <PageHeader trail={[{ label: '载流量工程', onClick: () => void navigate({ to: '/workbench', search: { list: true } }) }]}
-      title="周期负荷温升" actions={<Badge variant="attention">IEC 60853 · 响应曲线子集</Badge>} />
+      title="周期负荷温升" actions={<><Badge variant="attention">IEC 60853 · 响应曲线子集</Badge><Button type="button" variant="outline" size="sm" onClick={() => void navigate({ to: '/emergency-rating' })}>应急负荷校核</Button></>} />
     <div className="min-h-0 flex-1 overflow-auto px-4 pb-8 sm:px-6">
       <div className="mx-auto grid w-full max-w-6xl gap-6 py-4 xl:grid-cols-[minmax(0,1fr)_minmax(380px,0.85fr)]">
         <form className="grid min-w-0 content-start gap-5" onSubmit={event => { event.preventDefault(); mutation.mutate(); }}>
