@@ -110,7 +110,10 @@ export function ComponentsTab({ view }: Props) {
   const assembly = assemblyQuery.data ?? null;
   const definitions = catalogQuery.data?.definitions ?? [];
   const definitionByKey = useMemo(() => new Map(definitions.map(item => [item.component_id + '@' + item.version, item])), [definitions]);
-  const unsupported = assembly?.instances.filter(instance => definitionByKey.get(instance.component_id + '@' + instance.component_version)?.geometry_capability === 'not_implemented') ?? [];
+  const unsupported = assembly?.instances.filter(instance => definitionByKey.get(instance.component_id + '@' + instance.component_version)?.geometry_capability === 'not_implemented'
+    || (instance.semantic_role === 'conductor' && !['solid_round', 'stranded_round', 'sectoral'].includes(String(instance.manufacturing.form)))
+    || (instance.manufacturing.form === 'tape' && (instance.manufacturing.tape_application !== 'single_gap' && instance.manufacturing.tape_application !== 'two_tape_gap'
+      || Number(instance.manufacturing.overlap ?? 0) > 0))) ?? [];
   const selected = assembly?.instances.find(instance => instance.instance_id === selectedInstance) ?? null;
   const geometry = geometryQuery.data?.assembly_sha256 === assemblyQuery.data?.assembly_sha256 ? geometryQuery.data : null;
   const selectedLayer = geometry?.model.layers.find(layer => layer.component_instance_id === selectedInstance);

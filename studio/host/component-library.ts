@@ -343,7 +343,10 @@ function readGeometry(studio: Studio, assemblySha: string): ComponentGeometry | 
   if (!/^[a-f0-9]{64}\.json$/.test(row.file_name)) fail('COMPONENT_CAD_PATH_INVALID', '组件 CAD 文件名无效。', 409);
   const directory = geometryDirectory(studio, assemblySha);
   safeDirectory(directory);
-  const record = JSON.parse(readFileSync(join(directory, row.file_name), 'utf-8')) as ComponentGeometry;
+  const path = join(directory, row.file_name);
+  const info = lstatSync(path);
+  if (!info.isFile() || info.isSymbolicLink() || info.size > 512 * 1024 * 1024) fail('COMPONENT_CAD_PATH_INVALID', '组件 CAD 工件不是受信任的普通文件或超过大小限制。', 409);
+  const record = JSON.parse(readFileSync(path, 'utf-8')) as ComponentGeometry;
   const { artifact_sha256: artifact, ...base } = record;
   if (artifact !== row.artifact_sha256 || record.assembly_sha256 !== assemblySha || digest(base) !== artifact) {
     fail('COMPONENT_CAD_CORRUPT', '已保存的组件 CAD 工件摘要不匹配；未显示替代模型。', 409);

@@ -3,22 +3,28 @@ import { test } from 'node:test';
 import { buildCableDxf } from '../shared/component-dxf.ts';
 import type { CableType, Material } from '../shared/types.ts';
 
-const materials: Material[] = [{ id: 'material/cu', label: '铜', category: 'conductor' },
-  { id: 'material/xlpe', label: 'XLPE', category: 'insulation' }];
+const materials: Material[] = [
+  { id: 'material/cu', label: '铜', category: 'conductor' },
+  { id: 'material/xlpe', label: 'XLPE', category: 'insulation' },
+];
 const cable = (form: string): CableType => ({
   id: 'cable_type/test', label: '测试电缆', construction: 'single_core',
   rating: { u0: 6000, max_conductor_temperature: { normal: 363.15 } },
-  cores: [{ id: 'core/1', x: 0, z: 0, conductor: { material: 'material/cu', form, nominal_area: 240e-6, diameter: .018 },
-    layers: [{ role: 'insulation', material: 'material/xlpe', thickness: .0034, form: 'smooth' }] }], common_layers: [],
+  cores: [{
+    id: 'core/1', x: 0, z: 0,
+    conductor: { material: 'material/cu', form, nominal_area: 240e-6, diameter: .018 },
+    layers: [{ role: 'insulation', material: 'material/xlpe', thickness: .0034, form: 'smooth' }],
+  }],
+  common_layers: [],
 });
 
 test('DXF exports mm-unit concentric boundaries on semantic layers', () => {
   const text = buildCableDxf(cable('solid_round'), materials);
-  assert.match(text, /\\$INSUNITS/);
-  assert.match(text, /CORE_01_CONDUCTOR/);
-  assert.match(text, /CORE_01_INSULATION/);
+  assert.ok(text.includes('$INSUNITS'));
+  assert.ok(text.includes('CORE_01_CONDUCTOR'));
+  assert.ok(text.includes('CORE_01_INSULATION'));
   assert.equal((text.match(/CIRCLE/g) ?? []).length, 2);
-  assert.match(text, /\\n0\\nEOF\\n$/);
+  assert.ok(text.endsWith('\n0\nEOF\n'));
 });
 
 test('DXF refuses strand geometry rather than exporting a circular envelope', () => {
