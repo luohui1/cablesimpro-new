@@ -504,7 +504,8 @@ export function PeriodicRatingPage() {
         throw new Error('FEM 工件的参考电流、初始电流、电阻比或稳态温升超出周期方法适用范围。');
       }
       const rated = points as { time_s: number; rise_k: number }[];
-      if (rated.some((point, index) => point.time_s <= 0 || point.rise_k <= 0
+      if (rated.some((point, index) => !Number.isFinite(point.time_s) || !Number.isFinite(point.rise_k)
+          || point.time_s <= 0 || point.rise_k <= 0
           || (index > 0 && (point.time_s <= rated[index - 1].time_s || point.rise_k < rated[index - 1].rise_k))
           || point.rise_k > steady)) {
         throw new Error('FEM 阶跃响应节点无效：时间必须递增、温升不得下降且不得超过稳态温升。');
