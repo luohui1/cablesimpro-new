@@ -20,13 +20,14 @@ export interface Layer {
   thickness: number;
   form?: string | null;
   corrugation_depth?: number | null;
+  corrugation_pitch?: number | null;
 }
 
 export interface Core {
   id: string;
   x: number;
   z: number;
-  conductor: { material: string; form: string; nominal_area: number; diameter: number; r20?: number | null };
+  conductor: { material: string; form: string; nominal_area: number; diameter: number; r20?: number | null; sector_angle_deg?: number; sector_rotation_deg?: number };
   layers: Layer[];
 }
 
@@ -434,7 +435,7 @@ export interface SeriesDeclaration {
   origin?: 'factory' | 'public' | 'demo';
   armour_material?: string;
 }
-export interface StructureValue { key: string; label: string; unit: string; value: number; origin: 'table' | 'series' | 'standard'; basis?: string;
+export interface StructureValue { key: string; label: string; unit: string; value: number; origin: 'table' | 'series' | 'standard' | 'component'; basis?: string;
   revision?: { previous: number; by: string; at: string; note: string } }
 export interface Closure { declared_mm: number; listed_mm: number; residual_mm: number; tolerance_mm: number; placed_in: string | null }
 export interface Derivation { kind: 'plugin' | 'stated' | 'bundled'; note: string; plugin_id?: string; plugin_version?: string; locked_reference?: boolean }

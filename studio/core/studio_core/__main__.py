@@ -42,6 +42,19 @@ def _designation(text):
     return {**parts, 'description': designation.describe(parts), 'name': designation.name(parts)}
 
 
+def _validate_component_product(payload):
+    from cablesim_sdk.domain import CableType
+    from pydantic import ValidationError
+
+    try:
+        CableType.model_validate(payload['cable_type'])
+    except ValidationError as error:
+        first = error.errors(include_url=False)[0]
+        path = '/cable_type/' + '/'.join(str(item) for item in first['loc'])
+        raise CoreError('COMPONENT_PRODUCT_INVALID', first['msg'], path) from error
+    return {'valid': True}
+
+
 def _sample(name, path):
     """A public catalogue written as a workbook, with what an engineer declares to import each of its tables."""
     data = catalogue.tables(name)
@@ -71,6 +84,7 @@ HANDLERS = {
     'catalogue.sample': _sample,
     'product.compute': lambda items, kinds: product.compute(items, kinds),
     'product.geometry': geometry.build,
+    'product.validate_component_revision': _validate_component_product,
     'cad.example.geometry': geometry.build_design_example,
     'specification.render': specification.render,
     'layouts.list': _layouts,

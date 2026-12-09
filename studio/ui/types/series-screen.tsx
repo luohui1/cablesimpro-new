@@ -24,6 +24,7 @@ import { EmptyState } from '@/kit/workbench/premise';
 import { api } from '@/state/api';
 import { prefetchSpec, queryClient, useActiveSpec, useLibraryJob, useProductSeries } from '@/state/queries';
 import { ChecksTab } from './checks-tab';
+const ComponentsTab = lazy(() => import('./components-tab').then(module => ({ default: module.ComponentsTab })));
 import { ReviewDialog, ReviseDialog, SheetDialog } from './dialogs';
 import { FilesTab } from './files-tab';
 import { TypeFrame } from './frame';
@@ -226,6 +227,7 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
         <div className="flex h-11 shrink-0 items-end overflow-x-auto border-b border-line px-4">
           <TabsList variant="line" className="h-11 border-b-0">
             <TabsTrigger value="params">参数</TabsTrigger>
+            <TabsTrigger value="components">组件</TabsTrigger>
             <TabsTrigger value="check">标准核对</TabsTrigger>
             <TabsTrigger value="rating">载流量表</TabsTrigger>
             <TabsTrigger value="files">版本与文件</TabsTrigger>
@@ -233,6 +235,7 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
         </div>
         {view ? <>
           <TabsContent value="params" className="min-h-0 overflow-auto"><ParamsTab view={view} structureDetails={structureDetails} onCompute={latest && !approximate ? () => compute.mutate() : null} busy={running || !settled} /></TabsContent>
+          <TabsContent value="components" className="min-h-0 overflow-auto"><Suspense fallback={<Skeleton className="m-4 h-64" />}><ComponentsTab view={view} /></Suspense></TabsContent>
           <TabsContent value="check" className="min-h-0 overflow-auto"><ChecksTab view={view} onCompute={latest && !approximate ? () => compute.mutate() : null} busy={running || !settled} /></TabsContent>
           <TabsContent value="rating" className="min-h-0 overflow-auto"><RatingTab view={view} onCompute={latest && !approximate ? () => compute.mutate() : null} busy={running || !settled} onWorkbench={settled && latest ? toWorkbench : undefined} onRecordScreen={canRecordScreen ? openScreen : undefined} /></TabsContent>
           <TabsContent value="files" className="min-h-0 overflow-auto">
