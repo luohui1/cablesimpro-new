@@ -355,7 +355,7 @@ def run_case(handler, case: dict, out: Path) -> dict:
             for r in result.get('results', []):
                 r['entity'] = entities.get(r['entity'], r['entity'])
         for r in result.get('results', []):
-            if r['key'] == 'ampacity':
+            if r['key'] == 'ampacity' and not any(section.get('kind') == 'air' for section in case['input'].get('sections', [])):
                 r.setdefault('rating_basis', basis(entity=r['entity']))
         if not result.get('evidence', {}).get('headline'):
             capacities = [r['value'] for r in result.get('results', []) if r.get('key') == 'ampacity'
