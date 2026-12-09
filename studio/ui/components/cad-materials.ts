@@ -1,17 +1,17 @@
 // Surface finishes are illustrative. The OCCT positions, dimensions and STEP never change.
-import { Color, MeshStandardMaterial, SRGBColorSpace, type Plane, Vector3 } from 'three';
+import { Color, MeshPhysicalMaterial, SRGBColorSpace, type Plane, Vector3 } from 'three';
 import type { CadLayer } from '@shared/cad';
 
 type Identity = Pick<CadLayer, 'role' | 'material'>;
 type Finish = {
   srgb: [number, number, number]; metal: number; rough: number;
-  scale: [number, number, number]; bump: number; variation: number;
+  scale: [number, number, number]; bump: number; variation: number; brushing?: number;
 };
 
-const copper: Finish = { srgb: [.73, .46, .31], metal: .86, rough: .29, scale: [29, 25, 5], bump: .0026, variation: .105 };
-const aluminium: Finish = { srgb: [.72, .74, .77], metal: .92, rough: .37, scale: [28, 31, 4], bump: .0021, variation: .11 };
-const steel: Finish = { srgb: [.53, .54, .57], metal: .87, rough: .42, scale: [25, 24, 3], bump: .0028, variation: .12 };
-const neutralMetal: Finish = { srgb: [.63, .64, .67], metal: .8, rough: .39, scale: [20, 18, 4], bump: .0023, variation: .09 };
+const copper: Finish = { srgb: [.97, .77, .65], metal: 1, rough: .21, scale: [36, 33, 2.5], bump: .0022, variation: .045, brushing: .48 };
+const aluminium: Finish = { srgb: [.92, .93, .94], metal: .99, rough: .26, scale: [33, 32, 2.8], bump: .0019, variation: .050, brushing: .49 };
+const steel: Finish = { srgb: [.69, .71, .73], metal: .99, rough: .29, scale: [24, 24, 3], bump: .0025, variation: .058, brushing: .4 };
+const neutralMetal: Finish = { srgb: [.71, .73, .76], metal: .98, rough: .30, scale: [20, 18, 4], bump: .0023, variation: .050, brushing: .35 };
 const xlpe: Finish = { srgb: [.88, .85, .79], metal: 0, rough: .39, scale: [15, 18, 10], bump: .0034, variation: .08 };
 const pe: Finish = { srgb: [.19, .2, .21], metal: 0, rough: .48, scale: [12, 17, 9], bump: .0037, variation: .09 };
 const pvc: Finish = { srgb: [.15, .16, .18], metal: 0, rough: .58, scale: [12, 15, 13], bump: .005, variation: .095 };
@@ -66,16 +66,16 @@ const surfaceFunctions = /* glsl */`
 `;
 
 export function createCadMaterials() {
-  const materials = new Set<MeshStandardMaterial>();
+  const materials = new Set<MeshPhysicalMaterial>();
   return {
     // A label from model.material_sources can distinguish the generic material/jacket ID as PVC/PE.
     material(layer: Identity, plane: Plane, label?: string) {
       const finish = finishFor(layer, label);
-      const material = new MeshStandardMaterial({
+      const material = new MeshPhysicalMaterial({
         color: new Color().setRGB(...finish.srgb, SRGBColorSpace), roughness: finish.rough, metalness: finish.metal,
-        clippingPlanes: [plane], envMapIntensity: finish.metal ? 1 : .64,
+        clippingPlanes: [plane], envMapIntensity: finish.metal ? 1 : .57, anisotropy: finish.brushing ?? 0,
       });
-      material.customProgramCacheKey = () => 'cable-cad-surface-v1';
+      material.customProgramCacheKey = () => 'cable-cad-surface-v2';
       material.onBeforeCompile = shader => {
         shader.uniforms.cadGrainScale = { value: new Vector3(...finish.scale) };
         shader.uniforms.cadGrainBump = { value: finish.bump };
@@ -103,6 +103,17 @@ export function createCadMaterials() {
           .replace('#include <normal_fragment_maps>', /* glsl */`
             #include <normal_fragment_maps>
             normal = cadPerturbNormal(-vViewPosition, normal, cadGrain, cadGrainBump * cadKeep, faceDirection);
+            #ifdef USE_ANISOTROPY
+              // Longitudinal drawing grain in millimetre space; don't infer UVs from the CAD mesh.
+              vec3 axis = mat3(viewMatrix) * vec3(0.0, 0.0, 1.0);
+              vec3 tangent = axis - normal * dot(axis, normal);
+              if (dot(tangent, tangent) < .001) {
+                axis = abs(normal.x) < .8 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+                tangent = axis - normal * dot(axis, normal);
+              }
+              tangent = normalize(tangent);
+              tbn = mat3(tangent, normalize(cross(normal, tangent)), normal);
+            #endif
           `);
       };
       materials.add(material);

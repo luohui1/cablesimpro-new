@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import studioLight from '@/assets/cad-studio-small.hdr?url';
 import { Button } from '@/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { CadLayer, CadPrototype, ProductCad } from '@shared/cad';
@@ -54,6 +56,8 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
   const [view, setView] = useState<CadView>('iso');
   const [sectionStatus, setSectionStatus] = useState<'none' | 'ready' | 'partial'>('none');
   const currentView = useRef<CadView>('iso');
+  const lightStep = useRef(0);
+  const relight = useRef<(() => void) | null>(null);
   const fit = useRef<((view: CadView) => void) | null>(null);
   const display = useRef<((cut: boolean, role: string, entity: string | undefined, single: boolean, close: boolean) => void) | null>(null);
   useEffect(() => {
@@ -76,6 +80,8 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
     const materials: THREE.Material[] = [];
     const surface = createCadMaterials();
     let reflections: THREE.WebGLRenderTarget | undefined;
+    let studioHdr: THREE.DataTexture | undefined;
+    let disposed = false;
     try {
       setSectionStatus('none');
       if (data.model.schema !== 'cablesim.cad-model/1' || data.model.axis !== '+Z' || !data.model.layers.length) throw new Error('几何工件版本或坐标轴不受支持。');
@@ -86,7 +92,7 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       if (background === undefined) renderer.setClearColor(0, 0); else renderer.setClearColor(background);
       renderer.localClippingEnabled = true;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
-      if (navigation) { renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = .85; }
+      if (navigation) { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .86; }
       element.appendChild(renderer.domElement);
       const scene = new THREE.Scene();
       if (navigation) {
@@ -97,8 +103,9 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
           scene.environment = reflections.texture;
         } finally { studio.dispose(); pmrem.dispose(); }
       }
-      scene.add(new THREE.HemisphereLight('#ffffff', '#8a99ab', 2.5));
-      const light = new THREE.DirectionalLight('#ffffff', 3); light.position.set(250, 250, 400); scene.add(light);
+      // In inspection the HDR softboxes own the specular highlights; direct light only lifts shadow details.
+      scene.add(new THREE.HemisphereLight('#ffffff', '#8a99ab', navigation ? .85 : 2.5));
+      const light = new THREE.DirectionalLight('#ffffff', navigation ? 1.25 : 3); light.position.set(250, 250, 400); scene.add(light);
       const object = new THREE.Group(); scene.add(object);
       const sectionFaces = new THREE.Group(); scene.add(sectionFaces);
       const visibleBounds = new THREE.Box3();
@@ -177,6 +184,23 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
           renderer.render(scene, camera);
         });
       };
+      if (navigation) {
+        relight.current = () => {
+          lightStep.current = (lightStep.current + 1) % 4;
+          scene.environmentRotation.y = Math.PI / 3 + lightStep.current * Math.PI / 2;
+          draw();
+        };
+        new HDRLoader().load(studioLight, hdr => {
+          if (disposed) { hdr.dispose(); return; }
+          studioHdr = hdr;
+          hdr.mapping = THREE.EquirectangularReflectionMapping;
+          scene.environment = hdr;
+          scene.environmentIntensity = .72;
+          scene.environmentRotation.y = Math.PI / 3 + lightStep.current * Math.PI / 2;
+          element.dataset.cadLighting = 'hdr-studio';
+          draw();
+        }, undefined, () => { if (!disposed) element.dataset.cadLighting = 'local-fallback'; });
+      }
       const queueSection = () => {
         if (sectionTimer !== undefined || !previousCut || moving || transitionActive || sectionCursor >= sectionJobs.length) return;
         sectionTimer = window.setTimeout(() => {
@@ -318,16 +342,17 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       observer = new ResizeObserver(() => resize()); observer.observe(element); resize(); setError('');
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     return () => {
+      disposed = true;
       transition?.stop();
       if (frame !== undefined) cancelAnimationFrame(frame);
       if (settle !== undefined) window.clearTimeout(settle);
       if (sectionTimer !== undefined) window.clearTimeout(sectionTimer);
-      delete element.dataset.cadSection; delete element.dataset.cadSectionFaces;
-      fit.current = null; display.current = null;
+      delete element.dataset.cadSection; delete element.dataset.cadSectionFaces; delete element.dataset.cadLighting;
+      fit.current = null; display.current = null; relight.current = null;
       observer?.disconnect(); controls?.dispose();
       instances.forEach(item => item.dispose());
       geometries.forEach(item => item.dispose()); materials.forEach(item => item.dispose());
-      surface.dispose(); reflections?.dispose();
+      surface.dispose(); studioHdr?.dispose(); reflections?.dispose();
       renderer?.dispose(); renderer?.domElement.remove();
     };
   }, [data, background, navigation]);
@@ -344,6 +369,7 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
         {Object.entries(VIEWS).map(([value, label]) => <ToggleGroupItem key={value} value={value}>{label}</ToggleGroupItem>)}
       </ToggleGroup>
       <Button variant="ghost" size="sm" onClick={() => setPreset(view)}>复位视角</Button>
+      <Button variant="ghost" size="sm" onClick={() => relight.current?.()} title="只旋转摄影棚光照，不移动模型">旋转灯光</Button>
       <span className="px-2 text-xs text-ink-2">{view === 'iso' ? '透视' : '正交'} · mm · 只读</span>
       {!isolatedEntity && cutaway && sectionStatus !== 'none' && <span className="px-2 text-xs text-ink-2" title={sectionStatus === 'partial'
         ? '开放或无法验证的轮廓不补面；下载 STEP 不受影响。' : '封面从显示网格闭环生成；下载 STEP 不受影响。'}>
