@@ -45,6 +45,7 @@ type PeriodicRatingRecord = {
   id: string; created: string;
   run: Record<string, unknown>; case: Record<string, any>;
   input: Record<string, unknown>; result: Record<string, any>;
+  assessment?: { ambient_temperature_c: number; conductor_limit_c: number; source: string };
 };
 const periodicRoot = (home: string) => join(home, 'periodic-ratings');
 function listPeriodicRatings(home: string): PeriodicRatingRecord[] {
@@ -183,6 +184,9 @@ export function ratingOperations(studio: Studio): Operation[] {
         }), { minItems: 1, maxItems: 100 }),
         response_source: str({ minLength: 1, maxLength: 1000, description: '阶跃响应的计算、试验或厂家资料来源' }),
         source: str({ minLength: 1, maxLength: 1000, description: '回路、参考电流、材料电阻比和负荷周期的来源' }),
+        ambient_temperature_c: num({ minimum: -20, maximum: 80, description: '阶跃响应基准环境温度，°C；用于周期峰值绝对温度评估，不参与插件温升计算' }),
+        conductor_limit_c: num({ exclusiveMinimum: -20, maximum: 250, description: '电缆导体允许温度上限，°C；须与型号和绝缘材料一致' }),
+        temperature_limit_source: str({ minLength: 1, maxLength: 1000, description: '导体温限的型号、标准或项目来源' }),
       }),
       description: '对用户提供且可追溯的单位阶跃温升响应进行周期线性叠加，输出周期稳态峰值和分段峰值。响应必须从(0 s, 0 K)开始并达到声明稳态温升；不自动生成热网络，不输出周期载流量或过负荷许可。',
       execute: async (params: {
@@ -191,7 +195,13 @@ export function ratingOperations(studio: Studio): Operation[] {
         rated_response: { time_s: number; rise_k: number }[];
         load_cycle: { duration_s: number; current_a: number }[];
         response_source: string; source: string;
+        ambient_temperature_c: number; conductor_limit_c: number; temperature_limit_source: string;
       }): Promise<PeriodicRatingRecord> => {
+        if (!Number.isFinite(params.ambient_temperature_c) || params.ambient_temperature_c < -20 || params.ambient_temperature_c > 80
+            || !Number.isFinite(params.conductor_limit_c) || params.conductor_limit_c <= params.ambient_temperature_c
+            || params.conductor_limit_c > 250 || !params.temperature_limit_source.trim()) {
+          throw new StudioError({ code: 'PERIODIC_TEMPERATURE_LIMIT_INVALID', message: '环境温度、导体温限或温限来源无效；必须满足环境温度低于导体温限并提供可追溯来源。' }, 422);
+        }
         const input = {
           schema_version: 'cablesim.iec60853-periodic/1', ...params,
           rated_response: params.rated_response.map(row => ({ ...row })),
@@ -209,6 +219,11 @@ export function ratingOperations(studio: Studio): Operation[] {
         return savePeriodicRating(studio.home, {
           schema: 'cablesim.studio.periodic-rating-run/1',
           run: computed.run, case: computed.case, input: computed.input, result: computed.result,
+          assessment: {
+            ambient_temperature_c: params.ambient_temperature_c,
+            conductor_limit_c: params.conductor_limit_c,
+            source: params.temperature_limit_source.trim(),
+          },
         });
       } },
 
