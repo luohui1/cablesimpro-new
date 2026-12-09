@@ -278,8 +278,10 @@ export function EmergencyRatingPage() {
     mutationFn: () => {
       const reference = numeric(referenceCurrent), initial = numeric(initialCurrent);
       const ratio = numeric(resistanceRatio), rise = numeric(steadyRise), overload = numeric(overloadCurrent);
-      if (!circuitId.trim() || reference === null || reference <= 0 || initial === null || initial < 0
-          || ratio === null || ratio <= 0 || ratio > 1 || rise === null || rise <= 0
+      if (!circuitId.trim() || reference === null || !Number.isFinite(reference) || reference <= 0
+          || initial === null || !Number.isFinite(initial) || initial < 0
+          || ratio === null || !Number.isFinite(ratio) || ratio <= 0 || ratio > 1
+          || rise === null || !Number.isFinite(rise) || rise <= 0
           || !responseSource.trim() || !source.trim()) {
         throw new Error('请填写回路标识、参考电流、初始电流、电阻比、稳态焦耳温升和全部来源。');
       }
@@ -293,8 +295,9 @@ export function EmergencyRatingPage() {
         throw new Error('每个阶跃响应节点都必须填写正的有限时间和温升。');
       }
       const rated = points as { time_s: number; rise_k: number }[];
-      if (rated.some((row, index) => index > 0 && (row.time_s <= rated[index - 1].time_s
-          || row.rise_k < rated[index - 1].rise_k)) || rated.some(row => row.rise_k > rise)) {
+      if (rated.some((row, index) => !Number.isFinite(row.time_s) || !Number.isFinite(row.rise_k)
+          || (index > 0 && (row.time_s <= rated[index - 1].time_s || row.rise_k < rated[index - 1].rise_k))
+          || row.rise_k > rise)) {
         throw new Error('阶跃响应时间必须严格递增、温升不得下降，且任何节点不得超过声明稳态焦耳温升。');
       }
       return api.op<EmergencyRatingRecord>('emergency-rating.run', {
