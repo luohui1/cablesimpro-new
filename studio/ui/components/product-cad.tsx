@@ -27,6 +27,18 @@ const MATERIAL_COLORS: Record<string, string> = { conductor: '#c7884b', conducto
 const VIEWS = { iso: '斜视', end: '端面 +Z', front: '正视 +Y', side: '侧视 +X' } as const;
 type CadView = keyof typeof VIEWS;
 
+// Match the chosen CSS viewport at rest, not the device's entire 2× or 3× backing buffer
+// during camera motion. A fixed budget also protects the software WebGL fallback.
+const INTERACTION_END_MS = 160;
+const REST_PIXEL_BUDGET = 3_000_000;
+const MOTION_PIXEL_BUDGET = 480_000;
+function renderRatio(width: number, height: number, moving: boolean, software: boolean) {
+  const dpr = window.devicePixelRatio || 1;
+  const budget = moving ? (software ? MOTION_PIXEL_BUDGET / 2 : MOTION_PIXEL_BUDGET) : REST_PIXEL_BUDGET;
+  const ratio = Math.min(dpr * (moving ? .85 : 1), moving ? 1 : 2, Math.sqrt(budget / (width * height)));
+  return Math.max(.5, Math.floor(ratio * 20) / 20);
+}
+
 /** `background` is the colour the view is cleared to; without it the view is transparent and the surface behind it shows.
  *  `className` replaces the default frame (`cad-viewport`, a fixed-height box) when the caller sizes the view itself. */
 export function CadViewport({ data, cutaway, selected, background, navigation = false, className = 'cad-viewport' }: { data: ProductCad; cutaway: boolean; selected: string; background?: string; navigation?: boolean; className?: string }) {
@@ -43,12 +55,22 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
     let observer: ResizeObserver | undefined;
     let controls: OrbitControls | undefined;
     let transition: { stop: () => void } | undefined;
+    let frame: number | undefined;
+    let settle: number | undefined;
+    let width = 0;
+    let height = 0;
+    let activeDrag = false;
+    let moving = false;
+    let transitionActive = false;
+    const instances: THREE.InstancedMesh[] = [];
     const geometries: THREE.BufferGeometry[] = [];
     const materials: THREE.Material[] = [];
     try {
       if (data.model.schema !== 'cablesim.cad-model/1' || data.model.axis !== '+Z' || !data.model.layers.length) throw new Error('几何工件版本或坐标轴不受支持。');
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: background === undefined });
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: background === undefined, powerPreference: 'high-performance' });
+      const gl = renderer.getContext();
+      const debug = gl.getExtension('WEBGL_debug_renderer_info');
+      const software = debug ? /swiftshader|llvmpipe|software rasterizer/i.test(String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL))) : false;
       if (background === undefined) renderer.setClearColor(0, 0); else renderer.setClearColor(background);
       renderer.localClippingEnabled = true;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -67,19 +89,30 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
         const plane = new THREE.Plane(new THREE.Vector3(0, 0, -1), length);
         const material = new THREE.MeshStandardMaterial({ color: MATERIAL_COLORS[layer.role] ?? '#8a9bb0', roughness: layer.role === 'conductor' || layer.role === 'armour' ? .38 : .72,
           metalness: ['conductor', 'metallic_screen', 'armour'].includes(layer.role) ? .4 : 0,
-          side: THREE.DoubleSide, clippingPlanes: [plane] });
+          side: THREE.FrontSide, clippingPlanes: [plane] });
         renderedLayers.push({ role: layer.role, fraction, plane, material });
         materials.push(material);
         for (const prototype of mesh.prototypes) {
           const geometry = meshGeometry(prototype); geometries.push(geometry);
-          for (const transform of prototype.instances) {
+          const list = prototype.instances.map(transform => {
             if (transform.length !== 12 || !transform.every(Number.isFinite)) throw new Error('CAD 实例变换无效。');
-            const body = new THREE.Mesh(geometry, material);
             // Plugin transforms are a row-major 3x4 affine matrix in mm.
-            body.applyMatrix4(new THREE.Matrix4().set(transform[0], transform[1], transform[2], transform[3], transform[4], transform[5], transform[6], transform[7], transform[8], transform[9], transform[10], transform[11], 0, 0, 0, 1));
-            object.add(body);
-            const bodyBounds = new THREE.Box3().setFromObject(body);
-            if (!bodyBounds.isEmpty()) visibleBounds.union(bodyBounds);
+            return new THREE.Matrix4().set(transform[0], transform[1], transform[2], transform[3], transform[4], transform[5], transform[6], transform[7], transform[8], transform[9], transform[10], transform[11], 0, 0, 0, 1);
+          });
+          if (list.length > 1 && list.every(matrix => matrix.determinant() > 0)) {
+            const batch = new THREE.InstancedMesh(geometry, material, list.length);
+            list.forEach((matrix, i) => batch.setMatrixAt(i, matrix));
+            batch.instanceMatrix.needsUpdate = true;
+            instances.push(batch);
+            object.add(batch);
+            visibleBounds.union(new THREE.Box3().setFromObject(batch));
+          } else {
+            for (const matrix of list) {
+              const body = new THREE.Mesh(geometry, material);
+              body.applyMatrix4(matrix);
+              object.add(body);
+              visibleBounds.union(new THREE.Box3().setFromObject(body));
+            }
           }
         }
       }
@@ -91,7 +124,32 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       const orthographic = new THREE.OrthographicCamera(-1, 1, 1, -1, span / 1000, span * 20);
       let camera: THREE.PerspectiveCamera | THREE.OrthographicCamera = perspective;
       let orbit: OrbitControls<THREE.PerspectiveCamera | THREE.OrthographicCamera> | undefined;
-      const draw = () => renderer?.render(scene, camera);
+      let drawnWidth = 0, drawnHeight = 0;
+      const draw = () => {
+        if (frame !== undefined || !width || !height) return;
+        frame = requestAnimationFrame(() => {
+          frame = undefined;
+          if (!renderer) return;
+          const ratio = renderRatio(width, height, moving || transitionActive, software);
+          const nextWidth = Math.floor(width * ratio), nextHeight = Math.floor(height * ratio);
+          if (drawnWidth !== nextWidth || drawnHeight !== nextHeight) {
+            // One buffer resize, not setPixelRatio() followed by another setSize().
+            renderer.setDrawingBufferSize(width, height, ratio);
+            drawnWidth = nextWidth; drawnHeight = nextHeight;
+          }
+          renderer.render(scene, camera);
+        });
+      };
+      const settleMotion = () => {
+        if (settle !== undefined) window.clearTimeout(settle);
+        if (activeDrag) return;
+        settle = window.setTimeout(() => {
+          settle = undefined;
+          moving = false;
+          draw();
+        }, INTERACTION_END_MS);
+      };
+      const orbitChange = () => { moving = true; settleMotion(); draw(); };
       // A reversible display-only peel: animate the plugin's own offsets, never edit source meshes or the STEP.
       let previousCut: boolean | undefined;
       display.current = (cut, role) => {
@@ -106,22 +164,28 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
         const snap = previousCut === undefined || matchMedia('(prefers-reduced-motion: reduce)').matches;
         previousCut = cut;
         transition?.stop();
+        transitionActive = !snap;
         const from = renderedLayers.map(layer => layer.plane.constant);
         const update = (t: number) => {
           renderedLayers.forEach((layer, i) => {
-            const end = cut ? length * layer.fraction : length + span / 1000;
+            const end = cut && layer.fraction < 1 ? length * layer.fraction : length + span / 1000;
             layer.plane.constant = THREE.MathUtils.lerp(from[i], end, t);
           });
           draw();
         };
         if (snap) update(1);
-        else transition = animate(0, 1, { duration: 0.26, ease: 'easeOut', onUpdate: update });
+        else transition = animate(0, 1, {
+          duration: 0.22, ease: 'easeOut', onUpdate: update,
+          onComplete: () => { transitionActive = false; draw(); },
+        });
       };
       const resize = (requested?: CadView) => {
         if (!renderer) return;
-        const width = element.clientWidth, height = element.clientHeight;
-        if (!width || !height) return;
-        renderer.setSize(width, height);
+        const nextWidth = element.clientWidth, nextHeight = element.clientHeight;
+        if (!nextWidth || !nextHeight || (!requested && orbit && width === nextWidth && height === nextHeight)) return;
+        width = nextWidth; height = nextHeight;
+        renderer.domElement.style.width = `${width}px`;
+        renderer.domElement.style.height = `${height}px`;
         const aspect = width / height;
         const preset = requested ?? (!orbit ? currentView.current : undefined);
         const direction = preset === 'end' ? new THREE.Vector3(0, 0, 1) : preset === 'front' ? new THREE.Vector3(0, 1, 0)
@@ -155,18 +219,32 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
           controls = orbit;
           orbit.enableDamping = false;
           orbit.enableRotate = preset === 'iso';
-          orbit.addEventListener('change', draw);
+          activeDrag = false; moving = false;
+          orbit.addEventListener('start', () => { activeDrag = true; });
+          orbit.addEventListener('end', () => { activeDrag = false; if (moving) settleMotion(); });
         }
         if (!orbit) return;
         orbit.target.copy(centre);
         camera.updateProjectionMatrix();
+        // Fitting/resetting is not user camera motion.
+        orbit.removeEventListener('change', orbitChange);
         orbit.update();
+        orbit.addEventListener('change', orbitChange);
         draw();
       };
       fit.current = resize;
       observer = new ResizeObserver(() => resize()); observer.observe(element); resize(); setError('');
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
-    return () => { transition?.stop(); fit.current = null; display.current = null; observer?.disconnect(); controls?.dispose(); geometries.forEach(item => item.dispose()); materials.forEach(item => item.dispose()); renderer?.dispose(); renderer?.domElement.remove(); };
+    return () => {
+      transition?.stop();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      if (settle !== undefined) window.clearTimeout(settle);
+      fit.current = null; display.current = null;
+      observer?.disconnect(); controls?.dispose();
+      instances.forEach(item => item.dispose());
+      geometries.forEach(item => item.dispose()); materials.forEach(item => item.dispose());
+      renderer?.dispose(); renderer?.domElement.remove();
+    };
   }, [data, background]);
   useEffect(() => { display.current?.(cutaway, selected); }, [data, background, cutaway, selected]);
   const setPreset = (next: CadView) => {
