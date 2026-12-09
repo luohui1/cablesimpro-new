@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api } from '@/state/api';
 import { queryClient } from '@/state/queries';
 
@@ -69,6 +70,7 @@ export function ComponentsTab({ view }: Props) {
   const [hiddenEntities, setHiddenEntities] = useState<string[]>([]);
   const [draftDimensions, setDraftDimensions] = useState<Record<string, string>>({});
   const [draftManufacturing, setDraftManufacturing] = useState<Record<string, string>>({});
+  const [draftMaterialRef, setDraftMaterialRef] = useState('');
   const assemblyQuery = useQuery({
     queryKey: assemblyKey,
     queryFn: () => api.op<ComponentAssembly | null>('components.assembly.get', { spec, version }),
@@ -104,8 +106,8 @@ export function ComponentsTab({ view }: Props) {
       const manufacturing = Object.fromEntries(Object.entries(draftManufacturing).filter(([, value]) => value.trim() !== '')
         .map(([key, value]) => [key, Number(value)]));
       return api.op<ComponentAssembly>('components.assembly.update', { spec, version, expected_assembly_sha256: assembly.assembly_sha256,
-        updates: [{ instance_id: selected.instance_id, ...(Object.keys(dimensions_m).length ? { dimensions_m } : {}),
-          ...(Object.keys(manufacturing).length ? { manufacturing } : {}) }] });
+        updates: [{ instance_id: selected.instance_id, ...(draftMaterialRef !== selected.material_ref ? { material_ref: draftMaterialRef } : {}),
+          ...(Object.keys(dimensions_m).length ? { dimensions_m } : {}), ...(Object.keys(manufacturing).length ? { manufacturing } : {}) }] });
     },
     onSuccess: next => {
       queryClient.setQueryData(assemblyKey, next);
@@ -124,7 +126,8 @@ export function ComponentsTab({ view }: Props) {
   const geometry = geometryQuery.data?.assembly_sha256 === assemblyQuery.data?.assembly_sha256 ? geometryQuery.data : null;
   const selectedLayer = geometry?.model.layers.find(layer => layer.component_instance_id === selectedInstance);
   useEffect(() => {
-    if (!selected) { setDraftDimensions({}); setDraftManufacturing({}); return; }
+    if (!selected) { setDraftDimensions({}); setDraftManufacturing({}); setDraftMaterialRef(''); return; }
+    setDraftMaterialRef(selected.material_ref);
     setDraftDimensions(Object.fromEntries(Object.entries(selected.dimensions_m).map(([key, value]) => [key, String(value * dimensionScale(key))])));
     setDraftManufacturing(Object.fromEntries(Object.entries(selected.manufacturing).filter(([key, value]) => editableManufacturing.has(key) && typeof value === 'number')
       .map(([key, value]) => [key, String(value)])));
@@ -192,6 +195,12 @@ export function ComponentsTab({ view }: Props) {
       {selected && <section className="grid gap-3 rounded-lg border border-line p-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-semibold">组件参数编辑</h4><p className="mt-1 text-xs text-ink-2">保存会生成新的装配修订，不改写型号原版本。尺寸输入单位为 mm；标称截面积为 mm²。</p></div>
           <Badge variant="outline">实例 {selected.instance_id}</Badge></div>
+        <label className="grid max-w-md gap-1 text-xs text-ink-2"><span>材料引用</span>
+          <Select value={draftMaterialRef} onValueChange={setDraftMaterialRef}>
+            <SelectTrigger className="w-full"><SelectValue placeholder="选择材料" /></SelectTrigger>
+            <SelectContent>{view.entry.payload.materials.map(material => <SelectItem key={material.id} value={material.id}>{material.label} · {material.id}</SelectItem>)}</SelectContent>
+          </Select>
+        </label>
         {Object.keys(draftDimensions).length > 0 && <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
           {Object.entries(draftDimensions).map(([key, value]) => <label key={key} className="grid gap-1 text-xs text-ink-2">
             <span>{dimensionNames[key] ?? key} · {key === 'nominal_area' ? 'mm²' : 'mm'}</span>
@@ -205,7 +214,7 @@ export function ComponentsTab({ view }: Props) {
           </label>)}
         </div>}
         {updateError && <Alert variant="destructive"><AlertTitle>组件修订保存失败</AlertTitle><AlertDescription>{updateError}</AlertDescription></Alert>}
-        <div className="flex justify-end"><Button size="sm" onClick={() => updateMutation.mutate()} disabled={updateMutation.isPending || (!Object.keys(draftDimensions).length && !Object.keys(draftManufacturing).length)}>
+        <div className="flex justify-end"><Button size="sm" onClick={() => updateMutation.mutate()} disabled={updateMutation.isPending || (draftMaterialRef === selected.material_ref && !Object.keys(draftDimensions).length && !Object.keys(draftManufacturing).length)}>
           {updateMutation.isPending ? '正在保存新修订…' : '保存为新组件修订'}
         </Button></div>
       </section>}

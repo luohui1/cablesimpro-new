@@ -273,6 +273,9 @@ function updateAssembly(studio: Studio, params: {
     seen.add(update.instance_id);
     const instance = byId.get(update.instance_id);
     if (!instance) fail('COMPONENT_INSTANCE_UNKNOWN', '组件实例不存在：' + update.instance_id, 404);
+    if (update.material_ref && !entry.payload.materials.some(material => material.id === update.material_ref)) {
+      fail('COMPONENT_MATERIAL_MISSING', '新材料引用不属于当前型号版本：' + update.material_ref);
+    }
     for (const [key, value] of Object.entries(update.dimensions_m ?? {})) {
       if (!EDITABLE_DIMENSIONS.has(key) || !Number.isFinite(value) || value <= 0 || value >= 10) {
         fail('COMPONENT_DIMENSION_INVALID', '尺寸 ' + key + ' 必须是已支持的正 SI 尺寸。');
@@ -291,11 +294,20 @@ function updateAssembly(studio: Studio, params: {
     }
     if (!Object.keys(update.dimensions_m ?? {}).length && !Object.keys(update.manufacturing ?? {}).length) fail('COMPONENT_UPDATE_EMPTY', '组件修改没有提供尺寸或制造参数。');
   }
+  const newDefinitions = new Map<string, ComponentDefinition>();
   const instances = current.instances.map(instance => {
     const update = params.updates.find(item => item.instance_id === instance.instance_id);
     if (!update) return instance;
-    return { ...instance, dimensions_m: { ...instance.dimensions_m, ...(update.dimensions_m ?? {}) },
+    let next: ComponentInstance = { ...instance, dimensions_m: { ...instance.dimensions_m, ...(update.dimensions_m ?? {}) },
       manufacturing: { ...instance.manufacturing, ...(update.manufacturing ?? {}) } };
+    if (update.material_ref && update.material_ref !== instance.material_ref) {
+      const form = String(instance.manufacturing.form ?? 'unspecified');
+      const definition = makeDefinition(instance.semantic_role, form, update.material_ref, next.manufacturing);
+      newDefinitions.set(definition.component_id + '@' + definition.version, definition);
+      next = { ...next, component_id: definition.component_id, component_version: definition.version,
+        material_ref: update.material_ref, definition_digest: digest(definition) };
+    }
+    return next;
   });
   const createdAt = new Date().toISOString();
   const revision = current.revision + 1;
@@ -304,6 +316,14 @@ function updateAssembly(studio: Studio, params: {
   const assembly: ComponentAssembly = { ...base, assembly_sha256: digest(base) };
   const db = studio.library.db;
   db.transaction(() => {
+    for (const definition of newDefinitions.values()) {
+      const definitionSha = digest(definition);
+      const existing = db.prepare('SELECT definition_sha256 FROM component_definition WHERE component_id = ? AND version = ?')
+        .get(definition.component_id, definition.version) as { definition_sha256: string } | undefined;
+      if (existing && existing.definition_sha256 !== definitionSha) fail('COMPONENT_VERSION_CONFLICT', '组件定义版本不可覆盖：' + definition.component_id + '@' + definition.version, 409);
+      if (!existing) db.prepare('INSERT INTO component_definition (component_id, version, definition_sha256, body, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(definition.component_id, definition.version, definitionSha, JSON.stringify(definition), assembly.created_at, assembly.created_by);
+    }
     db.prepare('INSERT INTO component_assembly (assembly_id, spec_id, spec_version, revision, source_content_sha256, assembly_sha256, body, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(assembly.assembly_id, assembly.spec_id, assembly.spec_version, assembly.revision, assembly.source_content_sha256,
         assembly.assembly_sha256, JSON.stringify(assembly), assembly.created_at, assembly.created_by);
@@ -453,7 +473,7 @@ export function componentOperations(studio: Studio): Operation[] {
   ];
 }
  }),
-  updates: arr(obj({ instance_id: str({ minLength: 1, maxLength: 160 }),
+  updates: arr(obj({ instance_id: str({ minLength: 1, maxLength: 160 }), material_ref: opt(str({ minLength: 1, maxLength: 160 })),
     dimensions_m: opt(map(num())), manufacturing: opt(map(union([str(), num(), bool()]))) }), { minItems: 1, maxItems: 128 }),
 });
 
