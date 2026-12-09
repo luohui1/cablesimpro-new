@@ -134,7 +134,7 @@ function capabilityFor(role: string, form: string, raw: Raw): GeometryCapability
     if (form === 'solid_round') return 'solid_round';
     return 'not_implemented';
   }
-  if (form === 'corrugated') return 'not_implemented';
+  if (form === 'corrugated') return role === 'metallic_sheath' ? 'corrugated_shell' : 'not_implemented';
   if (form === 'wires') return 'helical_wire';
   if (form === 'tape') {
     if (raw.tape_application === 'two_tape_gap' && role === 'armour') return 'two_tape';
@@ -151,7 +151,9 @@ function makeDefinition(role: string, form: string, material: string, raw: Raw):
   const capability = capabilityFor(role, form, raw);
   const notes = capability === 'not_implemented'
     ? ['已登记语义组件；当前 CAD 内核不支持此几何，生成时将明确拒绝，不会生成替代实体。']
-    : form === 'stranded_round_compacted'
+    : form === 'corrugated'
+      ? ['恒壁厚周期波纹轮廓由 CadQuery/Open CASCADE 旋转生成；波纹深度、节距和壁厚参与实体与缓存键。']
+      : form === 'stranded_round_compacted'
       ? ['当前 CAD 按设计外径包络表示，不代表真实压实单丝接触形态。']
       : form === 'segmental'
         ? ['当前 CAD 按设计外径包络表示，未建分割缝。']
@@ -162,7 +164,7 @@ function makeDefinition(role: string, form: string, material: string, raw: Raw):
     component_id: 'component/' + slug(role + '-' + form + '-' + (typeof raw.tape_application === 'string' ? raw.tape_application : '') + '-' + material),
     version: '1.0.0', name: `${ROLE_LABELS[role] ?? role} · ${form}`.slice(0, 120),
     family: familyFor(role), semantic_role: role as ComponentRole, geometry_capability: capability,
-    material_ref: material, dimensions_m: {}, manufacturing: {}, source: SOURCE,
+    material_ref: material, dimensions_m: {}, manufacturing: form === 'corrugated' ? { form } : {}, source: SOURCE,
     verification: 'unverified', notes,
   };
   return definition;
@@ -279,7 +281,7 @@ function registerDefinition(studio: Studio, params: {
 }, context: Context): ComponentDefinition {
   const roles = new Set(Object.keys(ROLE_LABELS));
   const families = new Set(['electrical', 'polymer', 'metallic', 'filling', 'barrier', 'mechanical']);
-  const capabilities = new Set(['solid_round', 'concentric_layer', 'profile_offset', 'helical_wire', 'helical_tape', 'two_tape', 'explicit_profile', 'not_implemented']);
+  const capabilities = new Set(['solid_round', 'concentric_layer', 'profile_offset', 'helical_wire', 'helical_tape', 'two_tape', 'explicit_profile', 'corrugated_shell', 'not_implemented']);
   const sourceKinds = new Set(['manufacturer', 'standard', 'drawing', 'measurement', 'engineer', 'internal']);
   const verificationStates = new Set(['unverified', 'manufacturer_data', 'standard_reference', 'engineer_verified']);
   if (!roles.has(params.semantic_role) || !families.has(params.family) || !capabilities.has(params.geometry_capability)) fail('COMPONENT_DEFINITION_INVALID', '组件角色、族或几何能力不在注册词汇表中。');
@@ -308,7 +310,7 @@ function registerDefinition(studio: Studio, params: {
   if (role === 'conductor' && !['solid_round', 'helical_wire', 'explicit_profile', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '导体几何能力与角色不匹配。');
   if (['insulation', 'conductor_screen', 'insulation_screen', 'bedding', 'separator', 'oversheath'].includes(role) && !['concentric_layer', 'profile_offset', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '聚合物连续层几何能力与角色不匹配。');
   if (role === 'filler' && !['profile_offset', 'explicit_profile', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '填充层几何能力与角色不匹配。');
-  if (role === 'metallic_sheath' && !['concentric_layer', 'helical_tape', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '金属护套几何能力与角色不匹配。');
+  if (role === 'metallic_sheath' && !['concentric_layer', 'helical_tape', 'corrugated_shell', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '金属护套几何能力与角色不匹配。');
   if (role === 'metallic_screen' && !['concentric_layer', 'helical_wire', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '金属屏蔽几何能力与角色不匹配。');
   if (role === 'armour' && !['helical_wire', 'two_tape', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '铠装几何能力与角色不匹配。');
   if (role === 'binder' && !['concentric_layer', 'helical_tape', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '包带几何能力与角色不匹配。');
@@ -323,6 +325,15 @@ function registerDefinition(studio: Studio, params: {
   if (cap === 'helical_tape' && !(form === 'tape' && tapeApplication === 'single_gap' && overlap == null && role !== 'armour')) fail('COMPONENT_GEOMETRY_FORM_MISMATCH', 'helical_tape 必须对应无搭盖单带间隙绕包。');
   if (cap === 'two_tape' && !(role === 'armour' && form === 'tape' && tapeApplication === 'two_tape_gap' && overlap == null)) fail('COMPONENT_GEOMETRY_FORM_MISMATCH', 'two_tape 必须对应双带间隙铠装。');
   if (cap === 'concentric_layer' && form === 'corrugated') fail('COMPONENT_GEOMETRY_FORM_MISMATCH', '波纹层不能声明为连续同心圆环实体。');
+  if (cap === 'corrugated_shell') {
+    if (role !== 'metallic_sheath' || form !== 'corrugated') fail('COMPONENT_GEOMETRY_FORM_MISMATCH', 'corrugated_shell 必须对应 corrugated 金属护套。');
+    const dimensions = params.dimensions_m ?? {};
+    const thickness = dimensions.thickness, depth = dimensions.corrugation_depth, pitch = dimensions.corrugation_pitch;
+    if (![thickness, depth, pitch].every(value => typeof value === 'number' && Number.isFinite(value) && value > 0)
+        || pitch! < .002 || pitch! > .2 || depth! > .02 || depth! > pitch! * .5) {
+      fail('COMPONENT_CORRUGATION_DIMENSIONS_REQUIRED', '波纹护套必须明确提供有效 SI 壁厚、波纹深度和节距；节距 2–200 mm，深度不超过节距一半。');
+    }
+  }
   if (cap === 'profile_offset' && role !== 'filler') fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', 'profile_offset 当前仅开放填充组件。');
   const definition: ComponentDefinition = {
     schema_version: 'cablesim.component-definition/1', component_id: params.component_id, version: params.version,

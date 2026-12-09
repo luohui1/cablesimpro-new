@@ -28,14 +28,13 @@ def document():
 PARAMS = {'cable_type_id': 'cable_type/test', 'length_m': .1}
 
 
-@pytest.mark.parametrize('change', ['multi_core', 'hollow', 'missing-material', 'nan', 'negative', 'corrugated'])
+@pytest.mark.parametrize('change', ['multi_core', 'hollow', 'missing-material', 'nan', 'negative'])
 def test_unsupported_or_invalid_geometry_is_refused(change):
     d = document()
     t = d['cable_types'][0]
     if change == 'multi_core': t['construction'] = 'three_core'
     elif change == 'hollow': t['cores'][0]['conductor']['form'] = 'hollow'
     elif change == 'missing-material': t['common_layers'][0]['material'] = 'material/missing'
-    elif change == 'corrugated': t['common_layers'][0]['form'] = 'corrugated'
     else: t['common_layers'][0]['thickness'] = float('nan') if change == 'nan' else -.001
     with pytest.raises(ValueError):
         validate_domain_input(d)
@@ -297,3 +296,58 @@ def test_standard_nominals_in_cad_example():
     assert any('表7' in s['reference'] for s in d['provenance'].values())
     assert any('表3' in s['reference'] for s in d['provenance'].values())
 
+
+
+
+def test_corrugated_domain_contract_requires_explicit_manufacturing_facts():
+    d = document()
+    layer = {'role': 'metallic_sheath', 'material': 'material/cu', 'thickness': .001, 'form': 'corrugated'}
+    d['cable_types'][0]['common_layers'].append(layer)
+    with pytest.raises(ValueError, match='corrugation_depth'):
+        validate_domain_input(d)
+    layer.update(corrugation_depth=.001, corrugation_pitch=.008)
+    validate_domain_input(d)
+    layer['role'] = 'metallic_screen'
+    with pytest.raises(ValueError, match='metallic_sheath'):
+        validate_domain_input(d)
+    layer['role'] = 'metallic_sheath'
+    layer['corrugation_depth'] = .005
+    with pytest.raises(ValueError, match='节距的一半'):
+        validate_domain_input(d)
+
+
+def test_corrugated_sheath_is_true_brep_and_step_roundtrips(tmp_path):
+    cq = pytest.importorskip('cadquery')
+    d = document()
+    d['materials'][0]['density'] = 8960
+    d['cable_types'][0]['common_layers'].append({
+        'role': 'metallic_sheath', 'material': 'material/cu', 'thickness': .001,
+        'form': 'corrugated', 'corrugation_depth': .001, 'corrugation_pitch': .008,
+    })
+    result = cad.build(d, PARAMS, tmp_path, 'corrugated')
+    model = json.loads((tmp_path / 'corrugated.geometry.json').read_text('utf-8'))
+    sheath = next(row for row in model['layers'] if row['role'] == 'metallic_sheath')
+    assert 'OCCT B-spline 旋转实体' in sheath['representation']
+    assert sheath['outer_radius_m'] == pytest.approx(.017)
+    assert sheath['inner_radius_m'] == pytest.approx(.015)
+    assert sheath['thickness_m'] == pytest.approx(.001)
+    assert sheath['solid_count'] == 1 and sheath['volume_m3'] > 0
+    expected_volume = math.pi * .001 * (.015 * 2 + .001 + .001) * .1
+    assert sheath['volume_m3'] == pytest.approx(expected_volume, rel=2e-3)
+    assert sheath['material_volume_m3'] == pytest.approx(sheath['volume_m3'], rel=1e-10)
+    brep = tmp_path / 'corrugated-sheath.brep'
+    brep.write_text(sheath['brep_text'], encoding='utf-8')
+    recovered = cq.importers.importBrep(str(brep)).val()
+    assert recovered.isValid() and len(recovered.Solids()) == 1
+    assert recovered.Volume() * 1e-9 == pytest.approx(sheath['volume_m3'], rel=1e-8)
+    bounds = recovered.BoundingBox()
+    assert bounds.xlen == pytest.approx(34, abs=1e-3)
+    assert bounds.zlen == pytest.approx(100, abs=1e-3)
+    step = tmp_path / 'corrugated-roundtrip.step'
+    step.write_text(model['step_text'], encoding='utf-8')
+    solids = cq.importers.importStep(str(step)).solids().vals()
+    assert len(solids) == 3 and all(solid.isValid() for solid in solids)
+    assert sum(solid.Volume() for solid in solids) * 1e-9 == pytest.approx(
+        sum(row['volume_m3'] for row in model['layers']), rel=1e-7)
+    assert model['outer_diameter_m'] == pytest.approx(.034)
+    assert result['results']

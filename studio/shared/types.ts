@@ -20,6 +20,7 @@ export interface Layer {
   thickness: number;
   form?: string | null;
   corrugation_depth?: number | null;
+  corrugation_pitch?: number | null;
 }
 
 export interface Core {

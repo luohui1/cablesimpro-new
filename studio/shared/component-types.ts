@@ -2,7 +2,7 @@ import type { CadLayer, ProductCad } from './cad.ts';
 
 export type ComponentRole = 'conductor' | 'conductor_screen' | 'insulation' | 'insulation_screen' | 'metallic_screen' | 'metallic_sheath' | 'filler' | 'water_blocking' | 'binder' | 'tape' | 'bedding' | 'separator' | 'armour' | 'oversheath';
 export type ComponentFamily = 'electrical' | 'polymer' | 'metallic' | 'filling' | 'barrier' | 'mechanical';
-export type GeometryCapability = 'solid_round' | 'concentric_layer' | 'profile_offset' | 'helical_wire' | 'helical_tape' | 'two_tape' | 'explicit_profile' | 'not_implemented';
+export type GeometryCapability = 'solid_round' | 'concentric_layer' | 'profile_offset' | 'helical_wire' | 'helical_tape' | 'two_tape' | 'explicit_profile' | 'corrugated_shell' | 'not_implemented';
 export type VerificationState = 'unverified' | 'manufacturer_data' | 'standard_reference' | 'engineer_verified';
 
 export interface ComponentSource {

@@ -3,9 +3,9 @@
   "plugins": [
     {
       "plugin_id": "cablesim.cable-geometry",
-      "version": "1.1.1",
+      "version": "1.2.0",
       "manifest": "plugins/cablesim.cable-geometry/plugin.json",
-      "release_digest": "daf148e43b26fff3eacc5cb1be86c2c3e55894f1a080991242509a0e98a76aab"
+      "release_digest": "f3fc645bae01bed44c96b53b16bf0886357c0ab73883d5659ae9547f836b80ed"
     },
     {
       "plugin_id": "cablesim.comsol-bridge",

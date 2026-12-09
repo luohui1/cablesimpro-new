@@ -1,7 +1,7 @@
 {
   "schema": "cablesim.plugin/2",
   "id": "cablesim.cable-geometry",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "name": "电缆实体建模",
   "icon": "assets/icon.svg",
   "description": "单芯及多芯电缆实体、显式扇形轮廓、间隙填充、内衬、双带与丝铠装；结构推导外径和理论用料；同源 OCCT 实体与 STEP。",
@@ -43,7 +43,7 @@
       "kind": "method",
       "id": "concentric-model",
       "title": "电缆结构 CAD 实体",
-      "method_version": "1.0.0",
+      "method_version": "1.1.0",
       "analysis": "geometry",
       "solver": "local",
       "input_schema": "cablesim.domain/1",
@@ -468,8 +468,8 @@
               "title": "输入契约版本",
               "description": "输入契约版本；缺项不得推测。",
               "x-unit": {
-                "scale": 1.0,
-                "offset": 0.0
+                "scale": 1,
+                "offset": 0
               },
               "x-group": "model",
               "x-order": 0,
@@ -488,8 +488,8 @@
               "title": "结构类型",
               "description": "结构类型；缺项不得推测。",
               "x-unit": {
-                "scale": 1.0,
-                "offset": 0.0
+                "scale": 1,
+                "offset": 0
               },
               "x-group": "model",
               "x-order": 1,
@@ -512,8 +512,8 @@
               "x-unit": {
                 "si": "m2",
                 "display": "mm²",
-                "scale": 1000000.0,
-                "offset": 0.0
+                "scale": 1000000,
+                "offset": 0
               },
               "x-group": "model",
               "x-order": 2,
@@ -530,8 +530,8 @@
               "title": "圆形导体模型",
               "description": "圆形导体模型；缺项不得推测。",
               "x-unit": {
-                "scale": 1.0,
-                "offset": 0.0
+                "scale": 1,
+                "offset": 0
               },
               "x-group": "model",
               "x-order": 3,
@@ -552,8 +552,8 @@
               "x-unit": {
                 "si": "m",
                 "display": "mm",
-                "scale": 1000.0,
-                "offset": 0.0
+                "scale": 1000,
+                "offset": 0
               },
               "x-group": "model",
               "x-order": 4,
@@ -572,8 +572,8 @@
               "x-unit": {
                 "si": "m",
                 "display": "mm",
-                "scale": 1000.0,
-                "offset": 0.0
+                "scale": 1000,
+                "offset": 0
               },
               "x-group": "model",
               "x-order": 5,
@@ -592,8 +592,8 @@
               "x-unit": {
                 "si": "m",
                 "display": "mm",
-                "scale": 1000.0,
-                "offset": 0.0
+                "scale": 1000,
+                "offset": 0
               },
               "x-group": "model",
               "x-order": 6,
@@ -612,8 +612,8 @@
               "x-unit": {
                 "si": "m2",
                 "display": "mm²",
-                "scale": 1000000.0,
-                "offset": 0.0
+                "scale": 1000000,
+                "offset": 0
               },
               "x-group": "model",
               "x-order": 33,
@@ -632,8 +632,8 @@
               "x-unit": {
                 "si": "m",
                 "display": "mm",
-                "scale": 1000.0,
-                "offset": 0.0
+                "scale": 1000,
+                "offset": 0
               },
               "x-group": "model",
               "x-order": 34,
@@ -652,8 +652,8 @@
               "x-unit": {
                 "si": "m",
                 "display": "mm",
-                "scale": 1000.0,
-                "offset": 0.0
+                "scale": 1000,
+                "offset": 0
               },
               "x-group": "model",
               "x-order": 35,
@@ -672,8 +672,8 @@
               "x-unit": {
                 "si": "m",
                 "display": "mm",
-                "scale": 1000.0,
-                "offset": 0.0
+                "scale": 1000,
+                "offset": 0
               },
               "x-group": "model",
               "x-order": 36,
@@ -692,8 +692,8 @@
               "x-unit": {
                 "si": "m",
                 "display": "mm",
-                "scale": 1000.0,
-                "offset": 0.0
+                "scale": 1000,
+                "offset": 0
               },
               "x-group": "model",
               "x-order": 37,
@@ -732,8 +732,8 @@
           "unit": {
             "si": "m",
             "display": "mm",
-            "scale": 1000.0,
-            "offset": 0.0
+            "scale": 1000,
+            "offset": 0
           },
           "aggregate": "first",
           "artifact": "x-cablesim.headline-witness",
@@ -763,8 +763,8 @@
     },
     {
       "path": "src/cablesim_cable_geometry/main.py",
-      "sha256": "ca08da263750cfe73a6ca7884bd0c9ce0e92bd7fb2e867989a1929b154f90229",
-      "size_bytes": 58727
+      "sha256": "f74ed372305be9c51f2c22d4215f06c0f685eb4ce838a93684ccd6673f92b281",
+      "size_bytes": 62597
     },
     {
       "path": "src/cablesim_cable_geometry/proposal.py",
