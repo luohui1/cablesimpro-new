@@ -171,9 +171,14 @@ class CableComponentAssembly(StrictModel):
         return self
 
 
-def component_assembly_digest(assembly: "CableComponentAssembly") -> str:
+def component_assembly_digest(assembly) -> str:
     """Digest an assembly without its self-referential digest field."""
-    return _digest(assembly.model_dump(mode="json", exclude={"assembly_sha256"}))
+    if isinstance(assembly, CableComponentAssembly):
+        payload = assembly.model_dump(mode="json", exclude={"assembly_sha256"})
+    else:
+        payload = dict(assembly)
+        payload.pop("assembly_sha256", None)
+    return _digest(payload)
 
 
 class ComponentRegistry:

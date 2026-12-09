@@ -23,6 +23,27 @@ const SOURCE = {
   reference: 'CableSimPro 组件角色模板；实际尺寸与制造参数由绑定型号版本的组件实例提供。',
   document_revision: null, page_or_clause: null, verified_by: null,
 };
+const ROLE_TEMPLATES: ComponentCatalog['roles'] = [
+  { component_id: 'component/conductor-round', name: '实心圆导体', semantic_role: 'conductor', family: 'electrical', geometry_capability: 'solid_round' },
+  { component_id: 'component/conductor-stranded', name: '圆绞导体', semantic_role: 'conductor', family: 'electrical', geometry_capability: 'helical_wire' },
+  { component_id: 'component/conductor-sector', name: '扇形导体', semantic_role: 'conductor', family: 'electrical', geometry_capability: 'explicit_profile' },
+  { component_id: 'component/conductor-hollow', name: '中空导体（未开放）', semantic_role: 'conductor', family: 'electrical', geometry_capability: 'not_implemented' },
+  { component_id: 'component/conductor-screen', name: '导体屏蔽', semantic_role: 'conductor_screen', family: 'polymer', geometry_capability: 'concentric_layer' },
+  { component_id: 'component/insulation', name: '绝缘层', semantic_role: 'insulation', family: 'polymer', geometry_capability: 'concentric_layer' },
+  { component_id: 'component/insulation-screen', name: '绝缘屏蔽', semantic_role: 'insulation_screen', family: 'polymer', geometry_capability: 'concentric_layer' },
+  { component_id: 'component/metallic-screen', name: '金属屏蔽', semantic_role: 'metallic_screen', family: 'metallic', geometry_capability: 'helical_wire' },
+  { component_id: 'component/metallic-sheath', name: '金属护套', semantic_role: 'metallic_sheath', family: 'metallic', geometry_capability: 'concentric_layer' },
+  { component_id: 'component/corrugated-sheath', name: '波纹金属护套（几何未实现）', semantic_role: 'metallic_sheath', family: 'metallic', geometry_capability: 'not_implemented' },
+  { component_id: 'component/filler', name: '填充', semantic_role: 'filler', family: 'filling', geometry_capability: 'profile_offset' },
+  { component_id: 'component/water-blocking', name: '阻水层（几何未实现）', semantic_role: 'water_blocking', family: 'barrier', geometry_capability: 'not_implemented' },
+  { component_id: 'component/binder', name: '包带', semantic_role: 'binder', family: 'mechanical', geometry_capability: 'helical_tape' },
+  { component_id: 'component/bedding', name: '内衬层', semantic_role: 'bedding', family: 'polymer', geometry_capability: 'concentric_layer' },
+  { component_id: 'component/separator', name: '隔离套', semantic_role: 'separator', family: 'polymer', geometry_capability: 'concentric_layer' },
+  { component_id: 'component/armour-wire', name: '钢丝铠装', semantic_role: 'armour', family: 'metallic', geometry_capability: 'helical_wire' },
+  { component_id: 'component/armour-tape', name: '钢带铠装', semantic_role: 'armour', family: 'metallic', geometry_capability: 'two_tape' },
+  { component_id: 'component/oversheath', name: '外护套', semantic_role: 'oversheath', family: 'polymer', geometry_capability: 'concentric_layer' },
+];
+
 const DIMENSION_KEYS = new Set([
   'diameter', 'nominal_area', 'thickness', 'corrugation_depth', 'corrugation_pitch', 'wire_diameter',
   'lay_length', 'tape_width', 'nominal_tape_thickness', 'minimum_thickness', 'maximum_thickness',
@@ -91,25 +112,35 @@ function familyFor(role: string): ComponentDefinition['family'] {
 function capabilityFor(role: string, form: string, raw: Raw): GeometryCapability {
   if (role === 'conductor') {
     if (form === 'stranded_round') return 'helical_wire';
-    if (form === 'segmental' || form === 'sectoral') return 'explicit_profile';
-    if (form === 'hollow') return 'not_implemented';
-    return 'solid_round';
+    if (form === 'sectoral') return 'explicit_profile';
+    if (form === 'segmental' || form === 'stranded_round_compacted' || form === 'solid_round' || form === 'unspecified') return 'solid_round';
+    return 'not_implemented';
   }
   if (form === 'corrugated') return 'not_implemented';
   if (form === 'wires') return 'helical_wire';
-  if (form === 'tape') return raw.tape_application === 'two_tape_gap' ? 'two_tape' : 'helical_tape';
+  if (form === 'tape') {
+    if (raw.tape_application === 'longitudinal') return 'not_implemented';
+    return raw.tape_application === 'two_tape_gap' ? 'two_tape' : 'helical_tape';
+  }
+  if (['metallic_screen', 'metallic_sheath', 'armour'].includes(role) && form !== 'smooth') return 'not_implemented';
   if (role === 'filler') return 'profile_offset';
-  return 'concentric_layer';
+  if (form === 'smooth' || form === 'unspecified') return 'concentric_layer';
+  return 'not_implemented';
 }
-function makeDefinition(role: string, form: string, material: string): ComponentDefinition {
-  const capability = capabilityFor(role, form, {});
+function makeDefinition(role: string, form: string, material: string, raw: Raw): ComponentDefinition {
+  const capability = capabilityFor(role, form, raw);
   const notes = capability === 'not_implemented'
     ? ['已登记语义组件；当前 CAD 内核不支持此几何，生成时将明确拒绝，不会生成替代实体。']
     : form === 'stranded_round_compacted'
-      ? ['当前 CAD 按设计外径包络表示，不代表真实压实单丝接触形态。'] : [];
+      ? ['当前 CAD 按设计外径包络表示，不代表真实压实单丝接触形态。']
+      : form === 'segmental'
+        ? ['当前 CAD 按设计外径包络表示，未建分割缝。']
+        : form === 'unspecified' && role === 'conductor'
+          ? ['仅表示已声明外径包络；单丝构造未指定，不代表真实绞线实体。'] : [];
+  const discriminator = typeof raw.tape_application === 'string' ? raw.tape_application : '';
   const definition: ComponentDefinition = {
     schema_version: 'cablesim.component-definition/1',
-    component_id: `component/${slug(`${role}-${form}-${material}`)}`,
+    component_id: `component/${slug(`${role}-${form}-${discriminator}-${material}`)}`,
     version: '1.0.0', name: `${ROLE_LABELS[role] ?? role} · ${form}`.slice(0, 120),
     family: familyFor(role), semantic_role: role as ComponentRole, geometry_capability: capability,
     material_ref: material, dimensions_m: {}, manufacturing: {}, source: SOURCE,
@@ -127,7 +158,7 @@ function buildAssembly(entry: LibraryEntry, revision: number, actor: string): { 
     const material = raw.material;
     if (typeof material !== 'string' || !materials.has(material)) fail('COMPONENT_MATERIAL_MISSING', `${role} 的材料引用缺失或不属于此型号版本。`);
     const form = typeof raw.form === 'string' ? raw.form : 'unspecified';
-    const definition = makeDefinition(role, form, material);
+    const definition = makeDefinition(role, form, material, raw);
     const key = `${definition.component_id}@${definition.version}`;
     definitions.set(key, definition);
     const keys = role === 'conductor'
@@ -225,7 +256,7 @@ function readGeometry(studio: Studio, assemblySha: string): ComponentGeometry | 
     'SELECT artifact_sha256, file_name FROM component_geometry WHERE assembly_sha256 = ? ORDER BY created_at DESC, artifact_sha256 DESC LIMIT 1',
   ).get(assemblySha) as { artifact_sha256: string; file_name: string } | undefined;
   if (!row) return null;
-  if (!/^[a-f0-9]{64}\\.json$/.test(row.file_name)) fail('COMPONENT_CAD_PATH_INVALID', '组件 CAD 文件名无效。', 409);
+  if (!/^[a-f0-9]{64}\.json$/.test(row.file_name)) fail('COMPONENT_CAD_PATH_INVALID', '组件 CAD 文件名无效。', 409);
   const directory = geometryDirectory(studio, assemblySha);
   safeDirectory(directory);
   const record = JSON.parse(readFileSync(join(directory, row.file_name), 'utf-8')) as ComponentGeometry;
@@ -299,7 +330,7 @@ export function componentOperations(studio: Studio): Operation[] {
   ensureTables(studio);
   return [
     { id: 'components.catalog', title: '组件定义库', description: '读取已注册的、版本不可覆盖的电缆组件定义。定义只提供语义与能力声明，不会伪造尺寸或制造参数。',
-      kind: 'read', parameters: obj({}), execute: async (): Promise<ComponentCatalog> => ({ roles: [], definitions: listDefinitions(studio) }) },
+      kind: 'read', parameters: obj({}), execute: async (): Promise<ComponentCatalog> => ({ roles: ROLE_TEMPLATES, definitions: listDefinitions(studio) }) },
     { id: 'components.assembly.get', title: '读取组件装配快照', description: '读取绑定到精确型号版本的不可变组件装配与来源摘要。',
       kind: 'read', parameters: exact, execute: async (params: { spec: string; version: number }) => readAssembly(studio, params.spec, params.version) },
     { id: 'components.assembly.import', title: '从型号版本建立组件快照', description: '把已保存型号中的导体、绝缘、屏蔽、护套、填充和铠装映射为版本锁定组件实例；来源与原型号内容摘要一并保存，不修改原型号。',
