@@ -13,6 +13,7 @@ import { Core, StudioError } from './core.ts';
 import { Library } from './library.ts';
 import { Studio } from './operations.ts';
 import { saveUpload } from './products.ts';
+import { ProductCadStore, validateCadSelection } from './product-cad-store.ts';
 import { inputsDigest, Store } from './store.ts';
 import { specificationFile, specificationReports } from './specification.ts';
 
@@ -57,6 +58,7 @@ export function createApp(options: { home?: string; runtime?: ModelConfig | null
   const store = new Store(options.home ?? process.env.CABLE_STUDIO_HOME ?? join(REPO, '.data', 'studio'));
   const library = new Library(store.home);
   const studio = new Studio(core, store, library);
+  const cadStore = new ProductCadStore(store.home);
   const agent = new AgentService(studio, options.runtime);
   const dist = options.dist ?? join(STUDIO, 'dist');
 
@@ -112,6 +114,20 @@ export function createApp(options: { home?: string; runtime?: ModelConfig | null
       return send(response, 200, [...calculations, ...specifications].sort((a, b) => created(b).localeCompare(created(a))));
     }
     if (method === 'GET' && head === 'projects' && !id) return send(response, 200, await studio.invoke('project.list', {}, { by: 'human' }));
+    if (method === 'GET' && head === 'cad-products' && id && section && !item) {
+      let spec: string;
+      try { spec = decodeURIComponent(id); }
+      catch { throw new StudioError({ code: 'CAD_SELECTION_INVALID', message: 'CAD 规格标识编码无效。' }, 400); }
+      const version = /^[1-9][0-9]{0,14}$/.test(section) ? Number(section) : NaN;
+      const values = new URL(request.url ?? '/', 'http://local').searchParams.getAll('artifact');
+      if (values.length > 1) throw new StudioError({ code: 'CAD_SELECTION_INVALID', message: '只能指定一个 CAD 工件 SHA-256。' }, 400);
+      const artifact = values[0];
+      validateCadSelection(spec, version, artifact);
+      // Do not seed or invoke Core on this route, including a cache miss after host restart.
+      const saved = cadStore.read(library.specView(spec, version), artifact);
+      if (!saved) throw new StudioError({ code: 'CAD_ARTIFACT_NOT_FOUND', message: '此规格版本没有对应的已生成 CAD 工件。' }, 404);
+      return send(response, 200, saved);
+    }
     if (method === 'GET' && head === 'cad-coverage' && !id) {
       await studio.ready();
       return send(response, 200, cadCoverage(library));

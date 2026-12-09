@@ -341,7 +341,7 @@ export type CardRef =
   | { kind: 'check'; series: string; /** The specifications the agent asked about, when it did not ask about the whole series. */ specs?: string[]; href: string }
   /** status: where the version stands in review (draft or not), so an unreviewed sheet is never taken for an issued one. */
   | { kind: 'file'; url: string; title: string; type: 'pdf' | 'html'; href?: string; status?: string }
-  | { kind: 'model3d'; spec: string; version: number; href: string }
+  | { kind: 'model3d'; spec: string; version: number; href: string; artifact_sha256?: string }
   | { kind: 'open'; label: string; href: string }
   /** An ampacity table kept on a specification version; its rows are read from the host by the table's identifier. */
   | { kind: 'rating_table'; spec: string; version: number; table: string; href: string }

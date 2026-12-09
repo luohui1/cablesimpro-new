@@ -25,7 +25,7 @@ const landingRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', b
 const newAgentRoute = createRoute({ getParentRoute: () => rootRoute, path: '/agent', validateSearch: validateAgentSearch, component: NewAgentPage });
 function NewAgentPage() {
   const search = newAgentRoute.useSearch();
-  return <AgentPage key={`new:${search.project ?? ''}:${search.revision ?? ''}:${search.run ?? ''}:${search.task ?? ''}`} search={search} />;
+  return <AgentPage key={`new:${search.project ?? ''}:${search.revision ?? ''}:${search.run ?? ''}:${search.task ?? ''}:${search.spec ?? ''}:${search.version ?? ''}:${search.cadInvalid ? 'invalid-cad' : search.cad ? 'cad' : ''}`} search={search} />;
 }
 const chatRoute = createRoute({ getParentRoute: () => rootRoute, path: '/chat/$sessionId', component: ChatPage });
 function ChatPage() {

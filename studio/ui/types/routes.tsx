@@ -14,10 +14,11 @@ const newSearch = (search: Record<string, unknown>): { series?: string; from?: '
 });
 
 /** Which size of a series, and which of its versions, the address points at; both are optional, the newest of the first size is the default. */
-const seriesSearch = (search: Record<string, unknown>): { spec?: string; version?: number; cad?: true } => ({
+const seriesSearch = (search: Record<string, unknown>): { spec?: string; version?: number; cad?: true; artifact?: string } => ({
   ...(typeof search.spec === 'string' ? { spec: search.spec } : {}),
   ...(typeof search.version === 'number' && Number.isInteger(search.version) && search.version > 0 ? { version: search.version } : {}),
   ...(search.cad === true || search.cad === 'true' ? { cad: true as const } : {}),
+  ...(typeof search.artifact === 'string' && /^[a-f0-9]{64}$/.test(search.artifact) ? { artifact: search.artifact } : {}),
 });
 
 export function typeRoutes<Parent extends AnyRoute>(parent: Parent) {

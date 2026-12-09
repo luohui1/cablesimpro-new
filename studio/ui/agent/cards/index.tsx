@@ -2,7 +2,7 @@
 // came out. The host sends references; each card reads what it shows.
 import { Suspense, lazy } from 'react';
 import type { CardRef, ChatStep } from '@shared/types';
-import { CardAction, ModelCard } from '@/kit/chat/cards';
+import { CardAction, CardLoading } from '@/kit/chat/cards';
 import { CheckResult } from './check';
 import { RatingPreflightResult } from './preflight';
 import { RatingComparisonResult } from './comparison';
@@ -30,7 +30,7 @@ function ResultCard({ card, step }: { card: CardRef; step: ChatStep }) {
     case 'rating_comparison': return <RatingComparisonResult card={card} />;
     case 'check': return <CheckResult card={card} />;
     case 'file': return <FileResult card={card} />;
-    case 'model3d': return <Suspense fallback={<ModelCard title="三维结构" state="loading" />}><ModelResult card={card} subject={step.target} /></Suspense>;
+    case 'model3d': return <Suspense fallback={<CardLoading icon="tool/view-3d" title="三维结构" />}><ModelResult card={card} subject={step.target} /></Suspense>;
     case 'open': return <OpenResult card={card} />;
     case 'rating_table': return <RatingTableResult card={card} />;
     case 'standard': return <StandardResult card={card} />;

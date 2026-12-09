@@ -14,6 +14,7 @@ import type { ProductCad } from '../shared/cad.ts';
 import { StudioError } from './core.ts';
 import { REVIEW_STEPS } from './library.ts';
 import type { Context, Operation, Review, Studio } from './operations.ts';
+import { ProductCadStore, validateCadSelection } from './product-cad-store.ts';
 import { exportSpecification, specificationReports } from './specification.ts';
 
 const TABLES = ['.xlsx', '.xlsm', '.xls', '.csv', '.tsv', '.txt'];
@@ -198,7 +199,8 @@ export function productOperations(studio: Studio): Operation[] {
   /** Where the workbench shows one version of one specification. */
   const specHref = (spec: string, version: number) => `/library/${library.specView(spec, version).series.id}?spec=${encodeURIComponent(spec)}&version=${version}`;
   /** The solid the agent built is shown again on its card; building it twice would cost seconds for nothing. */
-  const solids = new Map<string, Record<string, unknown>>();
+  const cadStore = new ProductCadStore(studio.home);
+  const building = new Map<string, Promise<ProductCad>>();
   const briefSpec = (spec: SpecView) => ({
     spec: spec.spec.id, name: spec.spec.name, series: spec.series.name, version: spec.version.number, review: spec.version.review,
     summary: spec.entry.summary, source: spec.entry.source.slice(0, 600), warnings: spec.warnings.map(item => item.message),
@@ -230,20 +232,24 @@ export function productOperations(studio: Studio): Operation[] {
     { id: 'library.geometry', tool: 'build_geometry', title: '生成 CAD 实体', kind: 'run', parameters: obj({ spec: str({ description: '规格标识' }), version: int({ minimum: 1, description: '版本号' }) }),
       description: '从指定版本的保存结构调用已封签的 CadQuery/OpenCASCADE 插件，生成三维实体与 STEP；缺少构造参数或不支持的结构直接拒绝，不画替代模型。实体会以三维卡片显示在对话里。',
       execute: async (params: { spec: string; version: number }) => {
+        validateCadSelection(params.spec, params.version);
         const selected = library.specView(params.spec, params.version);
-        const held = solids.get(selected.version.content_sha256);
-        // Another specification with the same structure shares the solid, not the name: the card and its link are for the one that asked.
-        if (held) return { ...held, spec: selected.spec.id, version: selected.version.number };
-        const result = await core.call<Record<string, unknown>>('product.geometry', { entry: selected.entry });
-        const built = { ...result, spec: selected.spec.id, version: selected.version.number, content_sha256: selected.version.content_sha256 };
-        solids.set(selected.version.content_sha256, built);
-        if (solids.size > 4) solids.delete(solids.keys().next().value as string);
-        return built;
+        const held = cadStore.read(selected);
+        if (held) return held;
+        const key = JSON.stringify([selected.spec.id, selected.version.number, selected.version.content_sha256]);
+        const queued = building.get(key);
+        if (queued) return queued;
+        const work = core.call<Omit<ProductCad, 'spec' | 'version' | 'content_sha256'>>('product.geometry', { entry: selected.entry })
+          .then(result => cadStore.save(selected, { ...result, spec: selected.spec.id, version: selected.version.number, content_sha256: selected.version.content_sha256 }))
+          .finally(() => building.delete(key));
+        building.set(key, work);
+        return work;
       },
-      brief: (cad: ProductCad) => ({ spec: cad.spec, version: cad.version, built: true, outer_diameter_mm: cad.model.outer_diameter_m * 1000, length_mm: cad.model.length_m * 1000,
+      brief: (cad: ProductCad) => ({ spec: cad.spec, version: cad.version, artifact_sha256: cad.artifact_sha256, built: true, outer_diameter_mm: cad.model.outer_diameter_m * 1000, length_mm: cad.model.length_m * 1000,
         layers: cad.model.layers.map(layer => layer.label ?? layer.role), mass_kg_per_km: cad.model.mass_kg_per_km, quantity_missing_layers: cad.model.quantity_missing_layers,
         approximation: cad.model.geometry_approximation, warnings: issues(cad.warnings), step_file: '已随实体生成，工作台可下载' }),
-      card: (_params: unknown, cad: ProductCad): CardRef => ({ kind: 'model3d', spec: cad.spec, version: cad.version, href: specHref(cad.spec, cad.version) }),
+      card: (_params: unknown, cad: ProductCad): CardRef => ({ kind: 'model3d', spec: cad.spec, version: cad.version, artifact_sha256: cad.artifact_sha256,
+        href: `${specHref(cad.spec, cad.version)}&cad=true&artifact=${cad.artifact_sha256}` }),
       notes: (_params: unknown, cad: ProductCad) => [`外径 ${compact(cad.model.outer_diameter_m * 1000)} mm`, `${cad.model.layers.length} 层，STEP 文件已生成`] },
     { id: 'library.export', tool: 'export_specification', title: '导出规格书', kind: 'run', parameters: obj({ spec: str({ description: '规格标识' }), version: int({ minimum: 1, description: '版本号' }) }),
       description: '把指定版本的结构、已保存结果、计算条件、问题及来源保存为不可覆盖的 PDF 和快照。未审核版本标为草稿，缺项明确列出。',

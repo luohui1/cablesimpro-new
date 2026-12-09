@@ -15,7 +15,11 @@ export const PROJECT_TASKS = {
 } satisfies Record<string, { label: string; hint: string; icon: string; prompt: string }>;
 
 export type ProjectTask = keyof typeof PROJECT_TASKS;
-export type AgentSearch = { project?: string; revision?: number; run?: string; task?: ProjectTask };
+export type CadDraftSource = { spec: string; version: number };
+export type AgentSearch = {
+  project?: string; revision?: number; run?: string; task?: ProjectTask;
+  spec?: string; version?: number; cad?: true; cadInvalid?: true;
+};
 
 function isTask(value: unknown): value is ProjectTask {
   return value === 'inspect' || value === 'preflight' || value === 'rate' || value === 'compare' || value === 'edit';
@@ -23,7 +27,19 @@ function isTask(value: unknown): value is ProjectTask {
 
 const isId = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 
+const isSpecId = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(value);
+const wholeNumber = (value: unknown): number => typeof value === 'number' ? value
+  : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
+
 export function validateAgentSearch(search: Record<string, unknown>): AgentSearch {
+  if (search.cad !== undefined || search.spec !== undefined || search.version !== undefined) {
+    const version = wholeNumber(search.version);
+    const conflicting = search.project !== undefined || search.revision !== undefined || search.run !== undefined || search.task !== undefined;
+    if (conflicting || !(search.cad === true || search.cad === 'true') || !isSpecId(search.spec) || !Number.isSafeInteger(version) || version < 1) {
+      return { cadInvalid: true };
+    }
+    return { spec: search.spec, version, cad: true };
+  }
   const revision = typeof search.revision === 'number' ? search.revision
     : typeof search.revision === 'string' && /^\d+$/.test(search.revision) ? Number(search.revision) : NaN;
   if (!isId(search.project) || !Number.isSafeInteger(revision) || revision < 0) return {};
@@ -34,4 +50,18 @@ export function validateAgentSearch(search: Record<string, unknown>): AgentSearc
 export function projectScope(search: AgentSearch): AgentProjectScope | undefined {
   if (!search.project || search.revision === undefined) return undefined;
   return { projectId: search.project, expectedRevision: search.revision, ...(search.run ? { runId: search.run } : {}) };
+}
+
+
+export function cadDraftSource(search: AgentSearch): CadDraftSource | undefined {
+  if (search.cad !== true || search.cadInvalid || search.spec === undefined || search.version === undefined) return undefined;
+  return { spec: search.spec, version: search.version };
+}
+
+export function cadDraftPrompt(source: CadDraftSource): string {
+  return [
+    '请用本机 build_geometry 工具生成真实 CAD 实体，显示三维结果卡和原始 STEP 入口。',
+    `固定保存版本：build_geometry(${JSON.stringify(source)})。`,
+    '只使用此型号 ID 和此版本；若该版本或几何输入不可用，请说明具体原因并停止，不改用最新版、不画替代模型、不修改型号、不跑热算。',
+  ].join('\n');
 }

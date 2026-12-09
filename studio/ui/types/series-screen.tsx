@@ -49,7 +49,7 @@ export function SeriesScreen() {
 }
 
 function SeriesBody({ seriesId }: { seriesId: string }) {
-  const { spec, version, cad } = route.useSearch();
+  const { spec, version, cad, artifact } = route.useSearch();
   const navigate = useNavigate();
   const router = useRouter();
   const series = useProductSeries(seriesId);
@@ -116,7 +116,14 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
     </TypeFrame>;
   }
 
-  if (query.isError && !view) {
+  if (artifact && (!spec || !version || (series.data && !rows.some(row => row.id === spec)))) {
+    return <TypeFrame at={{ kind: 'series', id: seriesId }}>
+      <EmptyState icon="status/error" title="CAD 版本链接无效" description="这份工件需要原系列、规格和版本，不能替换为其他型号。"
+        action={<Button variant="outline" onClick={toLibrary}>返回型号库</Button>} />
+    </TypeFrame>;
+  }
+
+  if (query.isError && (!view || Boolean(artifact))) {
     return <TypeFrame at={{ kind: 'series', id: seriesId }}>
       <PageHeader trail={[{ label: '型号库', onClick: toLibrary }]} title={series.data?.series.name ?? '型号'} />
       <EmptyState icon="status/error" title="读不到这个规格" description={query.error.message}
@@ -171,13 +178,13 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
             <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="下一个规格" disabled={index < 0 || index >= rows.length - 1} onClick={() => step(1)} />}><Icon name="action/chevron-right" /></TooltipTrigger>
             <TooltipContent side="bottom">{rows[index + 1] ? `下一个规格 ${rows[index + 1].key}` : '已是最后一个规格'}</TooltipContent>
           </Tooltip>
-          <ToggleGroup value={[mode]} onValueChange={value => void navigate({ to: '/library/$seriesId', params: { seriesId }, search: { spec, version, cad: value[0] === 'solid' ? true : undefined }, replace: true })} size="sm" aria-label="视图" className="ml-2">
+          <ToggleGroup value={[mode]} onValueChange={value => void navigate({ to: '/library/$seriesId', params: { seriesId }, search: { spec, version, cad: value[0] === 'solid' ? true : undefined, artifact }, replace: true })} size="sm" aria-label="视图" className="ml-2">
             <ToggleGroupItem value="section">断面</ToggleGroupItem>
             <ToggleGroupItem value="solid">三维</ToggleGroupItem>
           </ToggleGroup>
         </>}>
         {!view ? <Skeleton className="m-6 flex-1" />
-          : mode === 'solid' ? <Suspense fallback={<Skeleton className="m-6 flex-1" />}><SolidView view={view} role={role} /></Suspense>
+          : mode === 'solid' ? <Suspense fallback={<Skeleton className="m-6 flex-1" />}>{artifact && (query.isPlaceholderData || view.spec.id !== spec || view.version.number !== version) ? <Skeleton className="m-6 flex-1" /> : <SolidView key={`${view.version.id}/${artifact ?? ''}`} view={view} role={role} artifact={artifact} />}</Suspense>
             : drawing.shape ? <CanvasFrame legend={<div className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-1 text-xs text-ink-2 shadow-menu">
               {facts.map(([label, value], position) => <span key={label} className="flex items-center gap-1">{position > 0 && <span aria-hidden="true">·</span>}{label}<span className="font-medium text-ink tabular-nums">{value}</span></span>)}
             </div>}>

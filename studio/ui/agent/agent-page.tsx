@@ -2,13 +2,14 @@ import { AssistantRuntimeProvider, useAui } from '@assistant-ui/react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useEffect } from 'react';
+import type { SpecView } from '@shared/types';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Icon } from '@/kit/icon';
 import { api } from '@/state/api';
 import { useChat, useStatus } from '@/state/queries';
 import { useAgentRuntime } from './runtime';
-import { type AgentSearch, PROJECT_TASKS, projectScope } from './project-draft';
+import { type AgentSearch, PROJECT_TASKS, cadDraftPrompt, cadDraftSource, projectScope } from './project-draft';
 import { ProjectContext } from './project-context';
 import { Thread } from './thread';
 import { WorkbenchModelDraft, WorkbenchPicker } from './workbench-picker';
@@ -21,10 +22,18 @@ export function AgentPage({ sessionId, search = {} }: { sessionId?: string; sear
     queryFn: () => api.project(scope!.projectId),
     enabled: Boolean(scope),
   });
+  const cad = sessionId ? undefined : cadDraftSource(search);
+  const snapshot = useQuery({
+    queryKey: ['agent', 'cad-reference', cad?.spec, cad?.version], enabled: Boolean(cad), retry: false,
+    queryFn: () => api.op<SpecView>('library.spec.get', { spec: cad!.spec, version: cad!.version }),
+    refetchOnMount: 'always',
+  });
+  const cadExact = Boolean(cad && snapshot.data?.spec.id === cad.spec && snapshot.data.version.number === cad.version && !snapshot.isError && !snapshot.isFetching);
+  const cadInvalid = !sessionId && search.cadInvalid;
   const status = useStatus();
   const agent = status.data?.agent;
   const stale = Boolean(scope && project.data && scope.expectedRevision !== project.data.meta.revision);
-  const blocked = !agent?.configured || (Boolean(sessionId) && !chat.data) || Boolean(scope && (!project.data || project.isError)) || (!sessionId && stale);
+  const blocked = !agent?.configured || Boolean(cadInvalid || (cad && !cadExact)) || (Boolean(sessionId) && !chat.data) || Boolean(scope && (!project.data || project.isError)) || (!sessionId && stale);
   const runtime = useAgentRuntime(sessionId, scope, blocked);
   const notice = status.isError
     ? <Alert variant="destructive" className="rounded-2xl"><Icon name="status/error" />
@@ -43,13 +52,34 @@ export function AgentPage({ sessionId, search = {} }: { sessionId?: string; sear
           {agent.hint && <span className="hidden sm:inline">{agent.hint}</span>}</AlertDescription></Alert>
         : undefined;
 
+  const cadRefused = snapshot.isError || Boolean(snapshot.data && !snapshot.isFetching && !cadExact);
+  const cadState = cadInvalid || (cad && !cadExact)
+    ? <Alert variant={cadInvalid || cadRefused ? 'destructive' : 'default'} className="rounded-xl">
+      <Icon name={cadInvalid || cadRefused ? 'status/error' : 'tool/view-3d'} />
+      <AlertTitle>{cadInvalid ? 'CAD 链接不完整或无效' : cadRefused ? '找不到链接指定的保存版本' : '正在核对指定的保存版本'}</AlertTitle>
+      <AlertDescription className="flex flex-wrap items-center gap-2">
+        {snapshot.isError && <span>{snapshot.error.message}</span>}
+        {!cadInvalid && cadRefused && <span>没有改用最新版，也没有生成 CAD。</span>}
+        {cad && snapshot.isError && <Button variant="link" size="xs" onClick={() => void snapshot.refetch()}>重试读取</Button>}
+        {!snapshot.isPending || cadInvalid ? <Link to="/agent" search={{}} className={buttonVariants({ variant: 'link', size: 'xs' })}>不带型号继续</Link> : null}
+      </AlertDescription>
+    </Alert> : cad && cadExact && snapshot.data
+      ? <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm">
+        <Icon name="tool/view-3d" /><span className="font-medium">CAD 草稿</span>
+        <span className="min-w-0 truncate text-ink-2" title={snapshot.data.spec.name}>{snapshot.data.spec.name} · v{cad.version} · 未发送</span>
+        <Link to="/library/$seriesId" params={{ seriesId: snapshot.data.series.id }} search={{ spec: cad.spec, version: cad.version, cad: true }}
+          className={buttonVariants({ variant: 'ghost', size: 'xs', className: 'ml-auto' })}>查看保存版本</Link>
+      </div> : null;
+
   return <AssistantRuntimeProvider runtime={runtime}>
     {!sessionId && search.task && <ProjectDraft prompt={PROJECT_TASKS[search.task].prompt} />}
-    {!sessionId && !scope && <WorkbenchModelDraft />}
+    {cad && cadExact && <ProjectDraft prompt={cadDraftPrompt(cad)} />}
+    {!sessionId && !scope && !cad && !cadInvalid && <WorkbenchModelDraft />}
     <section aria-label="工程 Agent 对话" className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="mx-auto hidden w-full max-w-4xl shrink-0 justify-start px-6 pt-3 md:flex">
-        <WorkbenchPicker newUnbound={!sessionId && !scope} />
+        <WorkbenchPicker newUnbound={!sessionId && !scope && !cad && !cadInvalid} />
       </div>
+      {cadState && <div className="mx-auto w-full max-w-4xl shrink-0 px-6 pt-2">{cadState}</div>}
       {scope && <ProjectContext scope={scope} project={project.data} error={project.error?.message} stale={stale} blocked={blocked} savedSession={Boolean(sessionId)} />}
       <Thread notice={notice} scoped={Boolean(scope)} blocked={blocked} />
     </section>
