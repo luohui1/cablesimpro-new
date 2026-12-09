@@ -191,7 +191,10 @@ function EmergencySummary({ record }: { record: EmergencyRatingRecord }) {
       <p className="mt-2 text-sm text-ink-2">插件 {record.run.plugin_version ?? '—'} · 方法 {record.run.method_version ?? '—'}</p>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-2">{result.clauses.map(item => <li key={item}>{item}</li>)}</ul>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-2">{result.limitations.map(item => <li key={item}>{item}</li>)}</ul>
+      <p className="mt-3 text-xs font-medium text-ink-2">明确未覆盖</p>
+      <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-ink-2">{result.not_covered.map(item => <li key={item}>{item}</li>)}</ul>
       <p className="mt-2 text-sm text-ink-2">阶跃响应来源：{record.input.response_source}；工况来源：{record.input.source}</p>
+      <p className="mt-2 text-xs text-ink-2">工程批准状态：{result.engineering_approval ? '已批准' : '未批准；须由工程师独立复核'}</p>
     </details>
   </section>;
 }
