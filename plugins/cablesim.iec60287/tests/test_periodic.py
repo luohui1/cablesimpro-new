@@ -1,0 +1,24 @@
+from cablesim_iec60287.periodic import calculate
+
+
+def test_periodic_constant_load_reaches_supplied_steady_rise():
+    value = {
+        "schema_version": "cablesim.iec60853-periodic/1",
+        "circuit_id": "circuit/test",
+        "scope": "thermally_isolated_circuit",
+        "reference_current_a": 100.0,
+        "initial_current_a": 0.0,
+        "initial_to_reference_resistance_ratio": 1.0,
+        "steady_joule_rise_k": 100.0,
+        "rated_response": [
+            {"time_s": 10.0, "rise_k": 50.0},
+            {"time_s": 20.0, "rise_k": 100.0},
+        ],
+        "load_cycle": [{"duration_s": 60.0, "current_a": 100.0}],
+        "response_source": "analytical constant-current step-response fixture",
+        "source": "independent analytic check: constant load tends to supplied steady rise",
+    }
+    result = calculate(value)
+    assert result["periodic_steady_state"] is True
+    assert result["peak_temperature_rise_k"] == 100.0
+    assert result["converged_cycles"] == 2
