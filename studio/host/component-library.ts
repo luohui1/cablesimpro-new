@@ -225,14 +225,24 @@ function buildAssembly(entry: LibraryEntry, revision: number, actor: string): { 
 }
 function ensureTables(studio: Studio): void { studio.library.db.exec(TABLES); }
 function listDefinitions(studio: Studio): ComponentDefinition[] {
-  const rows = studio.library.db.prepare('SELECT body FROM component_definition ORDER BY component_id, version').all() as { body: string }[];
-  return rows.map(row => JSON.parse(row.body) as ComponentDefinition);
+  const rows = studio.library.db.prepare('SELECT body, definition_sha256 FROM component_definition ORDER BY component_id, version').all() as { body: string; definition_sha256: string }[];
+  return rows.map(row => {
+    const definition = JSON.parse(row.body) as ComponentDefinition;
+    if (digest(definition) !== row.definition_sha256) fail('COMPONENT_DEFINITION_CORRUPT', '组件定义存储摘要不匹配：' + definition.component_id + '@' + definition.version, 409);
+    return definition;
+  });
 }
 function readAssembly(studio: Studio, spec: string, version: number): ComponentAssembly | null {
   const row = studio.library.db.prepare(
-    'SELECT body FROM component_assembly WHERE spec_id = ? AND spec_version = ? ORDER BY revision DESC LIMIT 1',
-  ).get(spec, version) as { body: string } | undefined;
-  return row ? JSON.parse(row.body) as ComponentAssembly : null;
+    'SELECT body, assembly_sha256 FROM component_assembly WHERE spec_id = ? AND spec_version = ? ORDER BY revision DESC LIMIT 1',
+  ).get(spec, version) as { body: string; assembly_sha256: string } | undefined;
+  if (!row) return null;
+  const assembly = JSON.parse(row.body) as ComponentAssembly;
+  const { assembly_sha256, ...body } = assembly;
+  if (assembly_sha256 !== row.assembly_sha256 || digest(body) !== assembly_sha256) {
+    fail('COMPONENT_ASSEMBLY_CORRUPT', '组件装配存储摘要不匹配：' + spec + '@' + version + ' r' + assembly.revision, 409);
+  }
+  return assembly;
 }
 function importAssembly(studio: Studio, params: { spec: string; version?: number }, context: Context): ComponentAssembly {
   const entry = studio.library.entry(params.spec, params.version === undefined ? undefined : params.version);
