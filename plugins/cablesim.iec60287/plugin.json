@@ -8196,8 +8196,8 @@
     },
     {
       "path": "src/cablesim_iec60287/air.py",
-      "sha256": "0cb7b43f2b5b5f1650c04ee92df57466ae8630dc7acf0c0bff9cdf1c9ae218d7",
-      "size_bytes": 19666
+      "sha256": "d84ba790a77521324a173dc0f2947d69005cbe8f75f9c18ba707f725b6ae4a65",
+      "size_bytes": 19794
     },
     {
       "path": "src/cablesim_iec60287/armour.py",
@@ -8271,8 +8271,8 @@
     },
     {
       "path": "src/cablesim_iec60287/main.py",
-      "sha256": "39ff6d2b41f364fb09ed7cd3cd4661c94d3c06234a4da0610d31727953b17877",
-      "size_bytes": 29236
+      "sha256": "d00d10f216510bab0beaa4c031975d26bf3fd7a1b9f5a3bd60f9871ba4d5612f",
+      "size_bytes": 29235
     },
     {
       "path": "src/cablesim_iec60287/method.py",
