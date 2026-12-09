@@ -388,7 +388,7 @@ export function ComponentsTab({ view }: Props) {
             <section className="grid gap-2 rounded-lg border border-line p-3">
         <div className="flex items-center justify-between gap-2"><h4 className="text-sm font-semibold">组件修订二维断面</h4><Badge variant="outline">r{assembly.revision}</Badge></div>
         {section.shape ? <div className="h-64 overflow-hidden rounded-md border border-line bg-canvas">
-          <CanvasFrame className="h-full min-h-0" status={<><span>{view.spec.key} · 装配修订 r{assembly.revision}</span><span>单位 mm · 同心轮廓按实际声明尺寸绘制</span></>}>
+          <CanvasFrame className="h-full min-h-0" status={<><span>{view.spec.key} · 装配修订 r{assembly.revision}</span><span>单位 mm · 圆形/扇形轮廓按实际声明尺寸绘制</span></>}>
             <div className="absolute inset-6"><SectionFigure shape={section.shape} label={view.spec.key + ' 组件修订 r' + assembly.revision}
               role={selected?.semantic_role ?? null} coreIds={selected?.target === 'core' ? [selected.core_id as string] : undefined} /></div>
           </CanvasFrame>
