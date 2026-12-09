@@ -13,7 +13,7 @@ from . import methods, runner, scene
 def run(cable, ambient_temperature_c, current_a, frequency_hz, bonding, ks, kp, eddy,
         air_support, wall_clearance_m, direct_solar, source, solar_surface_material=None,
         solar_absorption_coefficient=None, solar_absorption_source=None,
-        solar_irradiance_w_m2=1030.0):
+        solar_irradiance_w_m2=1000.0):
     if not isinstance(cable, dict) or cable.get('payload', {}).get('cable_type', {}).get('construction') != 'single_core':
         raise CoreError('AIR_CABLE_UNSUPPORTED', '空气敷设首发方法只接受型号库中的单芯电缆。', '/model_id')
     if bonding not in ('both_ends', 'single_point'):
