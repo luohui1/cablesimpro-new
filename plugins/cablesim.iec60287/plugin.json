@@ -3,7 +3,7 @@
   "id": "cablesim.iec60287",
   "version": "1.3.0",
   "name": "IEC 60287 载流量",
-  "description": "计算声明范围内单芯或独立屏蔽三芯直埋、排管与矩形回填的稳态温度和允许电流，输出逐源互热、屏蔽与磁性铠装损耗及核对表。",
+  "description": "按声明适用边界计算 IEC 60287 地下稳态与空气敷设载流量，并提供 IEC 60853 给定阶跃响应的应急/周期温升子集；缺少数据或超出方法范围时明确拒算。",
   "icon": "assets/icon.svg",
   "presentation": {
     "category": "calculation",
