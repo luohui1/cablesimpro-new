@@ -19,7 +19,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./com
 import { Input } from "./components/ui/input";
 import { Separator } from "./components/ui/separator";
 import { Table, TBody, Td, Th, THead, Tr } from "./components/ui/table";
-import { formatDate, formatNumber } from "./lib/utils";
+import { formatDate, formatNumber, formatQuotaUnit } from "./lib/utils";
 import { PlatformUsersPage } from "./platform-users-page";
 
 type Org = { id: string; role: string; name: string };
@@ -168,7 +168,7 @@ function OverviewPage({ overview, analytics, tasks, onNavigate }: {
             const granted = Number(q.granted), used = Number(q.consumed), reserved = Number(q.reserved);
             const percent = granted > 0 ? Math.min(100, (used + reserved) / granted * 100) : 0;
             return <div key={q.resource} className="space-y-2">
-              <div className="flex items-center justify-between gap-3"><span className="text-sm font-medium">{resourceName(q.resource)}</span><span className="text-xs tabular-nums text-muted-foreground">{formatNumber(used + reserved, 2)} / {formatNumber(granted, 2)} {q.unit}</span></div>
+              <div className="flex items-center justify-between gap-3"><span className="text-sm font-medium">{resourceName(q.resource)}</span><span className="text-xs tabular-nums text-muted-foreground">{formatNumber(used + reserved, 2)} / {formatNumber(granted, 2)} {formatQuotaUnit(q.unit)}</span></div>
               <div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: percent + "%" }} /></div>
               <div className="flex justify-between text-[11px] text-muted-foreground"><span>已用 {formatNumber(used, 2)}</span><span>预留 {formatNumber(reserved, 2)}</span></div>
             </div>;
@@ -271,7 +271,7 @@ function QuotasPage({ quota, onRefresh }: { quota: QuotaAccount[]; onRefresh: ()
     <Card>
       <CardHeader><CardTitle>额度账户</CardTitle><CardDescription>余额按账本计算；预留额度不会被重复分配。</CardDescription></CardHeader>
       <CardContent>
-        {quota.length ? <Table><THead><Tr><Th>资源</Th><Th>单位</Th><Th>已授予</Th><Th>已预留</Th><Th>已消耗</Th><Th>可用</Th></Tr></THead><TBody>{quota.map(q => <Tr key={q.resource}><Td className="font-medium">{resourceName(q.resource)}</Td><Td>{q.unit}</Td><Td className="tabular-nums">{formatNumber(q.granted, 2)}</Td><Td className="tabular-nums">{formatNumber(q.reserved, 2)}</Td><Td className="tabular-nums">{formatNumber(q.consumed, 2)}</Td><Td className="font-semibold tabular-nums">{formatNumber(q.available, 2)}</Td></Tr>)}</TBody></Table> : <Empty title="尚无额度账户" description="账号由管理员创建；组织计划配置后，额度账户由服务端自动建立。" />}
+        {quota.length ? <Table><THead><Tr><Th>资源</Th><Th>单位</Th><Th>已授予</Th><Th>已预留</Th><Th>已消耗</Th><Th>可用</Th></Tr></THead><TBody>{quota.map(q => <Tr key={q.resource}><Td className="font-medium">{resourceName(q.resource)}</Td><Td>{formatQuotaUnit(q.unit)}</Td><Td className="tabular-nums">{formatNumber(q.granted, 2)}</Td><Td className="tabular-nums">{formatNumber(q.reserved, 2)}</Td><Td className="tabular-nums">{formatNumber(q.consumed, 2)}</Td><Td className="font-semibold tabular-nums">{formatNumber(q.available, 2)}</Td></Tr>)}</TBody></Table> : <Empty title="尚无额度账户" description="账号由管理员创建；组织计划配置后，额度账户由服务端自动建立。" />}
       </CardContent>
     </Card>
     <Card>
@@ -415,7 +415,7 @@ function AuditPage({ tenantId, isAdmin }: { tenantId: string; isAdmin: boolean }
     {(adminAudit.data?.events || []).length ? <Table><THead><Tr><Th>时间</Th><Th>操作者</Th><Th>动作</Th><Th>目标</Th><Th>详情</Th></Tr></THead><TBody>{adminAudit.data!.events.map(e => <Tr key={e.id}><Td className="text-muted-foreground">{formatDate(e.created_at)}</Td><Td className="font-mono text-xs">{e.actor_id.slice(0,8)}</Td><Td>{e.action}</Td><Td className="font-mono text-xs">{e.target_type}:{e.target_id.slice(0,8)}</Td><Td className="text-xs text-muted-foreground">{JSON.stringify(e.metadata)}</Td></Tr>)}</TBody></Table> : <Empty title="暂无组织管理操作" description="成员与邀请操作会记录在组织审计中。" />}
   </CardContent></Card>}
   <Card><CardHeader className="flex-row items-center justify-between"><div><CardTitle>额度审计账本</CardTitle><CardDescription>每次授予、预留、结算、释放与管理员调整的不可变记录</CardDescription></div><Button size="sm" variant="outline" onClick={() => void query.refetch()}><RefreshCw /> 刷新</Button></CardHeader><CardContent>
-    {query.isLoading ? <Loading /> : events.length ? <Table><THead><Tr><Th>时间</Th><Th>资源</Th><Th>事件</Th><Th>数量</Th><Th>任务</Th><Th>原因</Th></Tr></THead><TBody>{events.map(e => <Tr key={e.id}><Td className="text-muted-foreground">{formatDate(e.created_at)}</Td><Td>{resourceName(e.resource)}</Td><Td><Badge variant={e.type === "settle" ? "success" : e.type === "adjust" ? "warning" : "secondary"}>{e.type}</Badge></Td><Td className="tabular-nums">{e.amount} {e.unit}</Td><Td className="font-mono text-xs">{e.task_id?.slice(0, 8) || "—"}</Td><Td className="max-w-52 truncate text-muted-foreground">{e.reason || "—"}</Td></Tr>)}</TBody></Table> : <Empty title="没有账本事件" description="额度变更和资源使用结算将在这里留痕。" />}
+    {query.isLoading ? <Loading /> : events.length ? <Table><THead><Tr><Th>时间</Th><Th>资源</Th><Th>事件</Th><Th>数量</Th><Th>任务</Th><Th>原因</Th></Tr></THead><TBody>{events.map(e => <Tr key={e.id}><Td className="text-muted-foreground">{formatDate(e.created_at)}</Td><Td>{resourceName(e.resource)}</Td><Td><Badge variant={e.type === "settle" ? "success" : e.type === "adjust" ? "warning" : "secondary"}>{e.type}</Badge></Td><Td className="tabular-nums">{e.amount} {formatQuotaUnit(e.unit)}</Td><Td className="font-mono text-xs">{e.task_id?.slice(0, 8) || "—"}</Td><Td className="max-w-52 truncate text-muted-foreground">{e.reason || "—"}</Td></Tr>)}</TBody></Table> : <Empty title="没有账本事件" description="额度变更和资源使用结算将在这里留痕。" />}
   </CardContent></Card></div>;
 }
 
@@ -478,7 +478,7 @@ export default function App() {
         <div className="flex items-center gap-2"><div className="relative hidden md:block"><Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" /><Input className="h-9 w-56 pl-9" placeholder="搜索任务 ID…" value={search} onChange={e => setSearch(e.target.value)} /></div><Button variant="ghost" size="icon" title="刷新数据" onClick={refresh}><RefreshCw /></Button><div className="hidden items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs sm:flex"><span className="size-2 rounded-full bg-emerald-500" /> 身份已验证</div></div>
       </header>
       <div className="mx-auto max-w-[1600px] space-y-6 p-4 md:p-8">
-        <div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-xl font-semibold tracking-tight">{page === "overview" ? "平台运行总览" : activePage?.label}</h1><p className="mt-1 text-sm text-muted-foreground">{page === "overview" ? "查看组织资源、运行任务与外部服务接入状态。" : "管理组织资源与可追溯运行数据。"}</p></div><div className="flex items-center gap-2"><Badge variant="outline">计划 · {meQuery.data.plan}</Badge>{!isAdmin && <Badge variant="warning">成员视图</Badge>}</div></div>
+        <div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-xl font-semibold tracking-tight">{page === "overview" ? "平台运行总览" : activePage?.label}</h1><p className="mt-1 text-sm text-muted-foreground">{page === "platformUsers" ? "创建账号、分配资源、停用或重置密码。" : page === "overview" ? "查看组织资源、运行任务与外部服务接入状态。" : "管理组织资源与可追溯运行数据。"}</p></div><div className="flex items-center gap-2"><Badge variant="outline">计划 · {meQuery.data.plan}</Badge>{!isAdmin && <Badge variant="warning">成员视图</Badge>}</div></div>
         {page === "overview" && <OverviewPage overview={overviewQuery.data} analytics={analyticsQuery.data} tasks={tasksQuery.data?.tasks} onNavigate={setPage} />}
         {page === "members" && (isAdmin ? <MembersPage members={membersQuery.data?.members || []} onRefresh={() => void membersQuery.refetch()} /> : <JoinOrganizationPage />)}
         {page === "platformUsers" && (isPlatformAdmin ? <PlatformUsersPage
@@ -496,7 +496,7 @@ export default function App() {
         {page === "integrations" && <IntegrationsPage overview={overviewQuery.data} tenantId={tenantId} isAdmin={isAdmin} />}
         {page === "audit" && <AuditPage tenantId={tenantId} isAdmin={isAdmin} />}
         {overviewQuery.isError && page !== "members" && <p className="text-sm text-destructive">{String(overviewQuery.error)}</p>}
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 text-[11px] text-muted-foreground"><span>CableSimPro Control Plane · 独立多租户服务</span><span>仅显示数据库账本与外部服务真实回执</span></footer>
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 text-[11px] text-muted-foreground"><span>CableSimPro · 多组织管理</span><span>仅显示数据库账本与外部服务真实回执</span></footer>
       </div>
     </main>
   </div>;

@@ -13,7 +13,7 @@ import {
 } from "./components/ui/dialog";
 import { Input } from "./components/ui/input";
 import { Table, TBody, Td, Th, THead, Tr } from "./components/ui/table";
-import { formatDate, formatNumber } from "./lib/utils";
+import { formatDate, formatNumber, formatQuotaUnit } from "./lib/utils";
 
 type DefaultQuota = { resource: string; unit: string; granted: string };
 type Props = {
@@ -54,13 +54,12 @@ function makePassword() {
 function userAdminError(reason: unknown) {
   const message = reason instanceof Error ? reason.message : "";
   if (message.includes("username or email already exists")) return "用户名或邮箱已存在，请检查后重试。";
-  if (message.includes("Casdoor") && message.includes("not configured")) return "身份服务尚未配置，请联系平台管理员。";
-  if (message.includes("Casdoor")) return "身份服务暂时不可用，请稍后重试。";
+  if (message.includes("user administration is not configured")) return "身份服务尚未配置，请联系平台管理员。";
+  if (message.includes("user-management request failed")) return "身份服务暂时不可用，请稍后重试。";
   if (message.includes("below reserved") || message.includes("reduce granted quota")) return "新额度不能低于已预留和已消耗额度。";
   if (message.includes("Idempotency-Key")) return "额度调整请求标识已被用于其他操作，请重新提交。";
   if (message.includes("cannot disable your own")) return "不能停用当前登录账号。";
   if (message.includes("not found")) return "未找到该用户或工作区，请刷新后重试。";
-  if (message.includes("no Casdoor username")) return "该账号尚未关联 Casdoor 用户名，无法执行此操作。";
   if (message.includes("local user provisioning failed")) return "本地账号创建失败，已尝试撤销身份账号，请联系管理员核对。";
   return "操作失败，请检查输入后重试。";
 }
@@ -75,7 +74,7 @@ function QuotaUsage({ quota, label }: { quota?: UserQuota; label: string }) {
   return <div className="min-w-32 space-y-1">
     <div className="flex justify-between gap-2 text-xs tabular-nums">
       <span>{formatNumber(consumed, 2)} / {formatNumber(granted, 2)}</span>
-      <span className="text-muted-foreground">{quota.unit}</span>
+      <span className="text-muted-foreground">{formatQuotaUnit(quota.unit)}</span>
     </div>
     <div
       role="progressbar"
@@ -129,7 +128,7 @@ function CreateUserDialog({ open, onOpenChange, defaults, onCreated }: {
       <div className="flex items-start justify-between gap-4">
         <div>
           <DialogTitle className="text-lg font-semibold">新建用户</DialogTitle>
-          <DialogDescription className="mt-1 text-sm text-muted-foreground">在 Casdoor 创建账号，并建立个人工作区及初始额度。</DialogDescription>
+          <DialogDescription className="mt-1 text-sm text-muted-foreground">创建登录账号并分配初始资源。</DialogDescription>
         </div>
         <DialogClose aria-label="关闭" className="rounded-md p-1 text-muted-foreground hover:bg-muted"><X size={18} /></DialogClose>
       </div>
@@ -177,10 +176,10 @@ function CreateUserDialog({ open, onOpenChange, defaults, onCreated }: {
           </label>
         </div>
         <section className="space-y-3">
-          <div><h3 className="text-sm font-semibold">初始额度</h3><p className="text-xs text-muted-foreground">默认值来自 Control Plane 计划配置，可按用户调整。</p></div>
+          <div><h3 className="text-sm font-semibold">初始额度</h3><p className="text-xs text-muted-foreground">默认值来自平台套餐，可按需调整。</p></div>
           <div className="grid gap-3 sm:grid-cols-2">
             {defaults.map(quota => <label key={quota.resource} className="space-y-1 text-sm">
-              <span className="font-medium">{resourceName(quota.resource)} <span className="text-xs text-muted-foreground">({quota.unit})</span></span>
+              <span className="font-medium">{resourceName(quota.resource)} <span className="text-xs text-muted-foreground">({formatQuotaUnit(quota.unit)})</span></span>
               <Input type="number" min="0" step="any" required value={form.quotas[quota.resource] ?? quota.granted}
                 onChange={event => changeQuota(quota.resource, event.target.value)} />
             </label>)}
@@ -244,7 +243,7 @@ function QuotaDialog({ user, open, onOpenChange, onUpdated }: {
       </div>
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
         {user.quota.map(quota => <label key={quota.resource} className="space-y-1 text-sm">
-          <span className="font-medium">{resourceName(quota.resource)} <span className="text-xs text-muted-foreground">({quota.unit})</span></span>
+          <span className="font-medium">{resourceName(quota.resource)} <span className="text-xs text-muted-foreground">({formatQuotaUnit(quota.unit)})</span></span>
           <Input type="number" min="0" step="any" value={values[quota.resource] ?? quota.granted}
             onChange={event => setValues(current => ({ ...current, [quota.resource]: event.target.value }))} />
           <span className="block text-xs text-muted-foreground">已授予 {formatNumber(quota.granted, 2)} · 已预留 {formatNumber(quota.reserved, 2)} · 已消耗 {formatNumber(quota.consumed, 2)}</span>
@@ -360,7 +359,7 @@ export function PlatformUsersPage({ users = [], defaults = [], loading, defaults
   return <div className="space-y-5">
     <Card>
       <CardHeader className="flex-row items-center justify-between gap-3">
-        <div><CardTitle>平台账号与资源</CardTitle><CardDescription>由平台管理员创建 Casdoor 账号并管理个人工作区额度。</CardDescription></div>
+        <div><CardTitle>平台账号与资源</CardTitle><CardDescription>账号由管理员创建，每个用户有独立的资源额度。</CardDescription></div>
         <div className="flex shrink-0 gap-2">
           <Button size="sm" variant="outline" onClick={refresh} disabled={loading}><RefreshCw />刷新</Button>
           <Button size="sm" onClick={() => { setNotice(""); setActionError(""); setCreateOpen(true); }}
@@ -374,21 +373,24 @@ export function PlatformUsersPage({ users = [], defaults = [], loading, defaults
         </div>}
         {loading ? <div className="py-10 text-center text-sm text-muted-foreground">正在读取平台用户…</div> :
           users.length ? <Table>
-            <THead><Tr><Th>用户</Th><Th>邮箱</Th><Th>状态</Th><Th>AI 请求 已用 / 额度</Th><Th>CPU 核时</Th><Th>GPU 时</Th><Th>创建时间</Th><Th>操作</Th></Tr></THead>
+            <THead><Tr><Th>用户</Th><Th>邮箱</Th><Th>状态</Th><Th>AI 请求 已用 / 额度</Th><Th>CPU 核时</Th><Th>GPU 时</Th><Th>操作</Th></Tr></THead>
             <TBody>{users.map(user => {
               const ai = user.quota.find(quota => quota.resource === "ai_requests");
               const cpu = user.quota.find(quota => quota.resource === "hpc_core_hours");
               const gpu = user.quota.find(quota => quota.resource === "hpc_gpu_hours");
               const selfDisable = user.user_id === currentUserId && user.active;
               return <Tr key={user.user_id}>
-                <Td><div className="font-medium">{user.display_name}</div><div className="text-xs text-muted-foreground">{user.username || "Casdoor 用户名未关联"}</div></Td>
-                <Td className="text-muted-foreground">{user.email}</Td>
-                <Td><Badge variant={user.active ? "success" : "secondary"}>{user.active ? "启用" : "停用"}</Badge></Td>
+                <Td className="max-w-48">
+                  <div className="truncate whitespace-nowrap font-medium" title={user.display_name}>{user.display_name}</div>
+                  <div className="truncate whitespace-nowrap text-xs text-muted-foreground" title={user.username || undefined}>{user.username || "身份账号未关联"}</div>
+                  <div className="whitespace-nowrap text-[11px] text-muted-foreground">{formatDate(user.created_at)}</div>
+                </Td>
+                <Td className="max-w-40 truncate text-muted-foreground" title={user.email}>{user.email}</Td>
+                <Td className="whitespace-nowrap"><Badge className="whitespace-nowrap" variant={user.active ? "success" : "secondary"}>{user.active ? "启用" : "停用"}</Badge></Td>
                 <Td><QuotaUsage quota={ai} label="AI 请求额度使用情况" /></Td>
                 <Td><QuotaUsage quota={cpu} label="CPU 核时额度使用情况" /></Td>
                 <Td><QuotaUsage quota={gpu} label="GPU 时额度使用情况" /></Td>
-                <Td className="whitespace-nowrap text-xs text-muted-foreground">{formatDate(user.created_at)}</Td>
-                <Td><div className="relative">
+                <Td className="w-12 whitespace-nowrap"><div className="relative">
                   <Button size="icon" variant="ghost" aria-label={`管理 ${user.display_name}`}
                     aria-expanded={menuUserId === user.user_id} onClick={() => setMenuUserId(current => current === user.user_id ? null : user.user_id)}>
                     <MoreHorizontal />
@@ -397,11 +399,11 @@ export function PlatformUsersPage({ users = [], defaults = [], loading, defaults
                     <button role="menuitem" className="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-muted"
                       onClick={() => { setAllocationUser(user); setMenuUserId(null); }}>分配资源</button>
                     <button role="menuitem" disabled={!user.username}
-                      title={!user.username ? "账号未关联 Casdoor 用户名" : undefined}
+                      title={!user.username ? "身份账号尚未关联" : undefined}
                       className="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-muted disabled:opacity-50"
                       onClick={() => { setPasswordUser(user); setMenuUserId(null); }}>重置密码</button>
                     <button role="menuitem" disabled={!user.username || selfDisable || activeMutation.isPending}
-                      title={selfDisable ? "不能停用当前账号" : !user.username ? "账号未关联 Casdoor 用户名" : undefined}
+                      title={selfDisable ? "不能停用当前账号" : !user.username ? "身份账号尚未关联" : undefined}
                       className="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-muted disabled:opacity-50"
                       onClick={() => { activeMutation.mutate({ userId: user.user_id, active: !user.active }); setMenuUserId(null); }}>
                       {user.active ? "停用账号" : "启用账号"}

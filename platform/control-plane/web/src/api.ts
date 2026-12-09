@@ -36,7 +36,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = tokenProvider?.();
   const tenant = tenantProvider?.();
   if (token) headers.set("Authorization", "Bearer " + token);
-  if (tenant) headers.set("X-Tenant-ID", tenant);
+  if (path === "/v1/me") headers.delete("X-Tenant-ID");
+  else if (tenant) headers.set("X-Tenant-ID", tenant);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const response = await fetch("/api" + path, { ...init, headers, cache: "no-store" });
   const payload = await response.json().catch(() => ({}));
