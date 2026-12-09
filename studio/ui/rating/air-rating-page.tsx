@@ -36,7 +36,6 @@ type AirRatingRecord = {
   };
 };
 
-const numberText = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
 const numberValue = (value: string) => value.trim() === '' ? null : Number(value);
 const dateText = (value: string) => {
   const date = new Date(value);
@@ -140,11 +139,6 @@ export function AirRatingPage() {
   const [record, setRecord] = useState<AirRatingRecord | null>(null);
   const history = useQuery({ queryKey: ['air-rating-runs'], queryFn: () => api.op<AirRatingRecord[]>('air-rating.list', {}) });
   useEffect(() => { if (models.length && !models.some(entry => entry.id === modelId)) setModelId(models[0].id); }, [models, modelId]);
-  useEffect(() => {
-    if (!model) return;
-    const defaults = { ...model.method_defaults, ...model.method_parameters } as Record<string, unknown>;
-    setKs(numberText(defaults.ks)); setKp(numberText(defaults.kp));
-  }, [model?.id]);
   const mutation = useMutation({
     mutationFn: () => {
       const values = [ambient, current, frequency, ks, kp, irradiance, wallClearance].map(numberValue);
