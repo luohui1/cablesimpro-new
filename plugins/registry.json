@@ -35,7 +35,7 @@
       "plugin_id": "cablesim.iec60287",
       "version": "1.3.0",
       "manifest": "plugins/cablesim.iec60287/plugin.json",
-      "release_digest": "a38cf868c27c73795c32a08d0388268e7ee7d6458fe5da061060ae34c8d7a7b8"
+      "release_digest": "663c4c25902cbe29dd2f87c1ef586e03591db2349c5f1bf523557afc8df1deff"
     },
     {
       "plugin_id": "cablesim.native-reference",
