@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import threading
+from types import SimpleNamespace
 
 import pytest
 
@@ -328,6 +329,64 @@ def test_workspace_forwards_the_same_expanded_home_it_validated(tmp_path, monkey
         return subprocess.CompletedProcess(command, 0)
     monkeypatch.setattr(launcher.subprocess, 'run', run)
     assert launcher.workspace_command(tmp_path / 'program', ['snapshot', '--home', '~/studio-maintenance-test', '--output', 'checkpoint']) == 0
+
+
+def test_windows_console_break_waits_for_host_shutdown_before_restoring_handlers(tmp_path, monkeypatch):
+    # Exercise the Windows control-flow contract on every CI platform. An actual
+    # Windows launch is still required to verify OS signal delivery to Node.
+    root, home = tmp_path / 'program', tmp_path / 'workspace'
+    events, handlers = [], {}
+    signal_break = 21
+    control_break = 1
+    process_group = 512
+    monkeypatch.setattr(launcher, 'os', SimpleNamespace(name='nt'))
+    monkeypatch.setattr(launcher.signal, 'SIGBREAK', signal_break, raising=False)
+    monkeypatch.setattr(launcher.signal, 'CTRL_BREAK_EVENT', control_break, raising=False)
+    monkeypatch.setattr(launcher.subprocess, 'CREATE_NEW_PROCESS_GROUP', process_group, raising=False)
+    monkeypatch.setattr(launcher, 'prepare', lambda *args: ({'build_id': 'build'}, {'CABLE_STUDIO_HOME': str(home)}))
+    monkeypatch.setattr(launcher, 'check_port', lambda port: None)
+    monkeypatch.setattr(launcher.release_node_runtime, 'installed_node', lambda app: app / 'node.exe')
+    monkeypatch.setattr(launcher, 'wait_ready', lambda *args: 'http://127.0.0.1:8200/')
+    originals = {number: object() for number in (launcher.signal.SIGINT, launcher.signal.SIGTERM, signal_break)}
+
+    def register(number, handler):
+        if callable(handler):
+            handlers[number] = handler
+        else:
+            assert handler is originals[number]
+            events.append(('restored', number))
+        return originals[number]
+
+    monkeypatch.setattr(launcher.signal, 'signal', register)
+
+    class Process:
+        returncode = None
+
+        def poll(self):
+            return self.returncode
+
+        def send_signal(self, number):
+            assert number == control_break
+            events.append('host notified')
+
+        def wait(self, timeout=None):
+            if timeout is None:
+                handlers[signal_break](signal_break, None)
+                pytest.fail('Console break did not interrupt the launcher wait')
+            assert timeout == 30
+            events.append('host exited')
+            self.returncode = 0
+            return 0
+
+    def spawn(command, **options):
+        assert command == [str(root / 'node.exe'), str(root / 'studio' / support.ENTRY)]
+        assert options == {'cwd': root, 'env': {'CABLE_STUDIO_HOME': str(home)}, 'creationflags': process_group}
+        return Process()
+
+    monkeypatch.setattr(launcher.subprocess, 'Popen', spawn)
+    assert launcher.serve(root, home, 8200, open_browser=False) == 0
+    assert set(handlers) == set(originals)
+    assert events == ['host notified', 'host exited', *(('restored', number) for number in originals)]
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='POSIX graceful process signalling')
