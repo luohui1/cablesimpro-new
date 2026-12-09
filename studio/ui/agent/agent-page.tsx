@@ -78,9 +78,17 @@ export function AgentPage({ sessionId, search = {} }: { sessionId?: string; sear
     {!sessionId && !scope && !cad && !cadInvalid && <WorkbenchModelDraft />}
     <EngineeringCanvasLayout sessionKey={sessionId ?? `new:${scope?.projectId ?? ''}:${cad?.spec ?? ''}:${cad?.version ?? ''}`}>
       <section aria-label="工程 Agent 对话" className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="mx-auto hidden w-full max-w-4xl shrink-0 justify-start px-6 pt-3 md:flex">
-          <WorkbenchPicker newUnbound={!sessionId && !scope && !cad && !cadInvalid} />
-        </div>
+        <header className="hidden shrink-0 border-b border-line bg-surface md:block">
+          <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-3 px-6 py-3">
+            <div className="flex min-w-0 items-center gap-2 text-sm font-semibold text-ink">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-field bg-activity-blue-fill text-activity-blue-ink">
+                <Icon name="agent/agent" />
+              </span>
+              <span className="truncate">工程 Agent</span>
+            </div>
+            <WorkbenchPicker newUnbound={!sessionId && !scope && !cad && !cadInvalid} />
+          </div>
+        </header>
         {cadState && <div className="mx-auto w-full max-w-4xl shrink-0 px-6 pt-2">{cadState}</div>}
         {scope && <ProjectContext scope={scope} project={project.data} error={project.error?.message} stale={stale} blocked={blocked} savedSession={Boolean(sessionId)} />}
         <Thread notice={notice} scoped={Boolean(scope)} blocked={blocked} />

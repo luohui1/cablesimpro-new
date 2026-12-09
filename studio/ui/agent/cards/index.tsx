@@ -3,6 +3,7 @@
 import { Suspense, lazy } from 'react';
 import type { CardRef, ChatStep } from '@shared/types';
 import { CardAction, CardLoading } from '@/kit/chat/cards';
+import { CardPresentation } from './card-presentation';
 import { CheckResult } from './check';
 import { RatingPreflightResult } from './preflight';
 import { RatingComparisonResult } from './comparison';
@@ -41,6 +42,6 @@ function ResultCard({ card, step }: { card: CardRef; step: ChatStep }) {
 export function StepCards({ step }: { step: ChatStep }) {
   return <>
     {step.proposal && <ProposalBlock proposal={step.proposal} step={step} />}
-    {step.card && step.status === 'done' && <ResultCard card={step.card} step={step} />}
+    {step.card && step.status === 'done' && <CardPresentation card={step.card}><ResultCard card={step.card} step={step} /></CardPresentation>}
   </>;
 }

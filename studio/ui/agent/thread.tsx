@@ -149,7 +149,10 @@ function CompactStarter({ featured, disabled }: { featured?: boolean; disabled?:
   if (!task) return null;
   return <SuggestionPrimitive.Trigger disabled={disabled} send render={<Button
     variant={featured ? 'outline' : 'ghost'} size="sm"
-    className={featured ? 'motion-reduce:transition-none' : 'h-auto w-full justify-start whitespace-normal py-2 text-left motion-reduce:transition-none'} />}>
+    className={featured ? (task === STARTERS[0].tasks[0]
+      ? 'border-transparent bg-agent-fill text-agent-ink hover:bg-agent-fill hover:text-agent-ink motion-reduce:transition-none'
+      : 'border-transparent bg-activity-blue-fill text-activity-blue-ink hover:bg-activity-blue-fill hover:text-activity-blue-ink motion-reduce:transition-none')
+      : 'h-auto w-full justify-start whitespace-normal py-2 text-left motion-reduce:transition-none'} />}>
     <Icon name={task.icon} data-icon="inline-start" />{featured ? featuredStarters.get(task) : task.title}
   </SuggestionPrimitive.Trigger>;
 }
@@ -160,7 +163,7 @@ function Composer({ placeholder, blocked, scoped }: { placeholder?: string; bloc
   const hint = placeholder ?? (scoped ? '输入当前工程的问题或任务' : '交办一件事，或拖入 Excel / CSV 结构表');
   return <ComposerPrimitive.Root>
     <ComposerPrimitive.AttachmentDropzone disabled={blocked || scoped} render={<InputGroup aria-label="Agent 消息编辑器" data-disabled={blocked || undefined}
-      className="cursor-text gap-1 rounded-composer bg-surface has-disabled:bg-surface has-disabled:opacity-100 data-[disabled=true]:bg-subtle shadow-composer transition-shadow duration-fast focus-within:border-ink-3 focus-within:shadow-menu hover:shadow-menu data-[dragging=true]:border-dashed data-[dragging=true]:border-copper data-[dragging=true]:bg-copper-fill motion-reduce:transition-none" />}>
+      className="cursor-text gap-1 rounded-composer bg-surface has-disabled:bg-surface has-disabled:opacity-100 data-[disabled=true]:bg-subtle shadow-composer transition-shadow duration-fast focus-within:border-activity-blue-line focus-within:shadow-menu hover:shadow-menu data-[dragging=true]:border-dashed data-[dragging=true]:border-copper data-[dragging=true]:bg-copper-fill motion-reduce:transition-none" />}>
       <InputGroupAddon align="block-start" className="flex-wrap gap-2 px-3 pt-3 empty:hidden">
         <ComposerPrimitive.Attachments>{() => <ComposerChip />}</ComposerPrimitive.Attachments>
       </InputGroupAddon>
@@ -182,7 +185,7 @@ function Composer({ placeholder, blocked, scoped }: { placeholder?: string; bloc
             </ComposerPrimitive.Cancel>
           </AuiIf>
           <ComposerPrimitive.Send render={<InputGroupButton type="submit" variant="default" size="icon-sm"
-            className="rounded-full bg-ink text-surface hover:bg-ink-2 disabled:bg-subtle disabled:text-ink-2 motion-reduce:transition-none" aria-label="发送"
+            className="rounded-full bg-activity-blue-strong text-activity-blue-on hover:opacity-90 disabled:bg-subtle disabled:text-ink-2 motion-reduce:transition-none" aria-label="发送"
             title="发送；任务进行中发送会在当前一步做完后插话" />}>
             <Icon name="action/arrow-up" />
           </ComposerPrimitive.Send>
@@ -214,7 +217,7 @@ function PersonMessage() {
   const queued = useAuiState(state => Boolean(state.message.metadata.custom?.queued));
   const hasFiles = useAuiState(state => (state.message.attachments?.length ?? 0) > 0);
   return <MessagePrimitive.Root data-turn-start className="pt-6 sm:pt-8">
-    <UserMessage attachments={hasFiles ? <MessagePrimitive.Attachments>{() => <SentChip />}</MessagePrimitive.Attachments> : undefined}>
+    <UserMessage bubbleClassName="bg-activity-blue-fill" attachments={hasFiles ? <MessagePrimitive.Attachments>{() => <SentChip />}</MessagePrimitive.Attachments> : undefined}>
       <MessagePrimitive.Parts />
       {queued && <Badge variant="outline">排队中，当前一步做完后处理</Badge>}
     </UserMessage>

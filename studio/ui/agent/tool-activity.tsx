@@ -6,7 +6,7 @@ import {
   TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle,
 } from '@/components/ui/trace';
 import { Icon } from '@/kit/icon';
-import { toolActionIcon } from './tool-icons';
+import { toolAction, type ToolActionFamily } from './tool-icons';
 
 const states = {
   running: { text: '进行中', icon: 'status/pending', trace: undefined, activity: 'running' },
@@ -18,6 +18,23 @@ const states = {
 } as const satisfies Record<StepStatus, {
   text: string; icon: string; trace: 'waiting' | 'error' | 'pending' | undefined; activity: RunActivityStatus;
 }>;
+
+const families = {
+  read: { label: '读取', tone: 'bg-agent-fill text-agent-ink' },
+  compute: { label: '计算', tone: 'bg-activity-blue-fill text-activity-blue-ink' },
+  visualize: { label: '查看与对比', tone: 'bg-activity-violet-fill text-activity-violet-ink' },
+  change: { label: '变更', tone: 'bg-copper-fill text-copper-strong' },
+  deliver: { label: '交付', tone: 'bg-success-fill text-success' },
+  other: { label: '工具', tone: 'bg-subtle text-ink-2' },
+} satisfies Record<ToolActionFamily, { label: string; tone: string }>;
+
+function ToolActionChip({ tool }: { tool: string }) {
+  const { icon, family } = toolAction(tool);
+  const { label, tone } = families[family];
+  return <TraceIcon title={label} data-tool-family={family} className={`size-6 rounded-md ${tone}`}>
+    <Icon name={icon} className="size-3.5" data-tool-action-icon />
+  </TraceIcon>;
+}
 
 const hasTiming = (ms?: number): ms is number => typeof ms === 'number' && Number.isFinite(ms) && ms >= 0;
 
@@ -34,10 +51,12 @@ function ToolCall({ step }: { step: ChatStep }) {
   const elapsed = timing(step.duration_ms);
   const reason = reasonOf(step);
   const notes = step.notes ?? [];
+  const family = families[toolAction(step.tool).family];
   const head = <TraceLine status={state.trace} className="min-h-7 max-w-full flex-wrap gap-y-0">
-    <TraceIcon><Icon name={toolActionIcon(step.tool)} data-tool-action-icon /></TraceIcon>
+    <ToolActionChip tool={step.tool} />
     <TraceTitle title={[step.label, step.target].filter(Boolean).join(' · ')} className="flex-1 text-ink">
       <span className="font-medium">{step.label}</span>{step.target && <span className="ms-2 text-ink-2">{step.target}</span>}
+      <span className="ms-2 text-xs text-ink-2">{family.label}</span>
     </TraceTitle>
     <TraceDescription className="inline-flex items-center gap-1 text-xs">
       <Icon name={state.icon} className="size-3" />
@@ -73,25 +92,27 @@ function activitySummary(steps: readonly [ChatStep, ...ChatStep[]]) {
     detail: elapsed && `步骤合计 ${elapsed}`, grouped: true };
 }
 
-function ToolActivityGlyph({ names }: { names: readonly string[] }) {
-  return <span aria-hidden="true" className="flex shrink-0 items-center gap-1">
-    {names.map(name => <span key={name} className="flex size-6 items-center justify-center rounded-md bg-subtle text-ink">
-      <Icon name={name} className="size-3.5" data-tool-action-icon />
-    </span>)}
-  </span>;
-}
-
 export function ToolActivity({ steps }: { steps: readonly ChatStep[] }) {
   const [open, setOpen] = useState(false);
   const [first, ...rest] = steps;
   if (!first) return null;
   const line = activitySummary([first, ...rest]);
-  const icons = line.grouped
-    ? [...new Set(steps.map(step => toolActionIcon(step.tool)))].slice(0, 3)
-    : [toolActionIcon(line.step.tool)];
+  // Grouped summaries prioritize different action families over multiple icons of the same color.
+  const tools = [line.step.tool];
+  if (line.grouped) {
+    const seen = new Set([toolAction(line.step.tool).family]);
+    for (const step of steps) {
+      if (tools.length === 3) break;
+      const family = toolAction(step.tool).family;
+      if (seen.has(family)) continue;
+      seen.add(family);
+      tools.push(step.tool);
+    }
+    tools.reverse();
+  }
   return <section aria-label="工具执行" data-steps={steps.length} className="min-w-0">
     <RunActivity status={states[line.step.status].activity} statusLabel={line.title} durationLabel={line.detail || undefined}
-      leading={<ToolActivityGlyph names={icons} />} open={open} onOpenChange={setOpen}
+      leading={<span className="flex shrink-0 items-center gap-1">{tools.map(tool => <ToolActionChip key={tool} tool={tool} />)}</span>} open={open} onOpenChange={setOpen}
       entries={steps.map(step => ({ id: step.id, kind: 'tool', content: <ToolCall step={step} /> }))}
       attention={!open && line.reason && <p className="m-0 mt-1 ps-8 text-sm text-error">{line.reason}</p>} />
   </section>;

@@ -47,10 +47,10 @@ export function ThreadColumn({ className, ...props }: ComponentProps<'div'>) {
   return <div className={cn('mx-auto flex w-full max-w-thread flex-col px-6', className)} {...props} />;
 }
 
-export function UserMessage({ children, attachments, className }: { children: ReactNode; attachments?: ReactNode; className?: string }) {
+export function UserMessage({ children, attachments, className, bubbleClassName }: { children: ReactNode; attachments?: ReactNode; className?: string; bubbleClassName?: string }) {
   return <div data-role="user" className={cn('flex flex-col items-end gap-2 pl-16', className)}>
     {attachments && <div className="flex flex-wrap justify-end gap-2">{attachments}</div>}
-    <div className="rounded-2xl bg-subtle px-4 py-2 text-prose wrap-break-word text-ink">{children}</div>
+    <div className={cn('rounded-2xl bg-subtle px-4 py-2 text-prose wrap-break-word text-ink', bubbleClassName)}>{children}</div>
   </div>;
 }
 

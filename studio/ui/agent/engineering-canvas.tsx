@@ -99,23 +99,26 @@ export function EngineeringCanvasLayout({ sessionKey, children }: { sessionKey: 
           if (size.asPercentage > 0) width.current = size.asPercentage;
           else if (previous && previous.asPercentage > 0) close();
         }}>
-        {active && <aside aria-labelledby={titleId} className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
+        {active && <aside data-engineering-canvas aria-labelledby={titleId} className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
           onKeyDown={event => {
             if (event.key !== 'Escape' || event.defaultPrevented) return;
             event.stopPropagation();
             close();
           }}>
-          <header className="flex shrink-0 items-start justify-between gap-3 border-b px-4 py-3">
-            <div className="min-w-0 space-y-1">
-              <span className="block text-xs text-muted-foreground">工程画布</span>
-              <h2 id={titleId} ref={heading} tabIndex={-1} className="break-words text-sm font-semibold outline-none">{active.title}</h2>
-              {active.description && <p className="text-xs text-muted-foreground">{active.description}</p>}
+          <header className="flex shrink-0 items-start justify-between gap-3 border-b border-activity-violet-line bg-activity-violet-fill px-4 py-3">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-field bg-surface text-activity-violet-ink"><Icon name="tool/view-3d" /></span>
+              <div className="min-w-0 space-y-1">
+                <span className="block text-xs font-medium text-activity-violet-ink">工程画布</span>
+                <h2 id={titleId} ref={heading} tabIndex={-1} className="break-words text-sm font-semibold outline-none">{active.title}</h2>
+                {active.description && <p className="text-xs text-ink-2">{active.description}</p>}
+              </div>
             </div>
             <Button aria-label="关闭工程画布" title="关闭工程画布 (Esc)" variant="ghost" size="icon-sm" onClick={close}>
               <Icon name="action/close" />
             </Button>
           </header>
-          <div key={active.id} className="flex min-h-0 flex-1 flex-col overflow-hidden">{active.content}</div>
+          <div key={active.id} className="flex min-h-0 flex-1 flex-col overflow-hidden [&_[data-slot=tabs-trigger][data-active]]:bg-activity-violet-fill [&_[data-slot=tabs-trigger][data-active]]:text-activity-violet-ink [&_[data-slot=tabs-trigger][data-active]]:ring-activity-violet-line">{active.content}</div>
         </aside>}
       </ResizablePanel>
     </ResizablePanelGroup>

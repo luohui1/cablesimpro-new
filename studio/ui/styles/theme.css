@@ -10,6 +10,15 @@
 [data-theme='light'] {
   /* The weakest text that still reads: 4.5:1 on white. Placeholders and quiet icons only, never content. */
   --ink-3: #767676;
+  /* Agent surfaces: cognition and calculations are blue, visual assets are violet. */
+  --activity-blue-ink: #24518f;
+  --activity-blue-fill: color-mix(in oklab, #6498eb 12%, var(--panel));
+  --activity-blue-line: color-mix(in oklab, #6498eb 42%, var(--panel));
+  --activity-blue-strong: #2e62ae;
+  --activity-blue-on: #fff;
+  --activity-violet-ink: #614292;
+  --activity-violet-fill: color-mix(in oklab, #9970d7 12%, var(--panel));
+  --activity-violet-line: color-mix(in oklab, #9970d7 36%, var(--panel));
   --copper-strong: color-mix(in oklab, var(--copper) 84%, #000);
   --copper-fill: color-mix(in oklab, var(--copper) 8%, var(--panel));
   --copper-line: color-mix(in oklab, var(--copper) 34%, var(--panel));
@@ -29,6 +38,14 @@
 
 [data-theme='dark'] {
   --ink-3: #8f8f8f;
+  --activity-blue-ink: #a7c9ff;
+  --activity-blue-fill: color-mix(in oklab, #6498eb 19%, var(--panel));
+  --activity-blue-line: color-mix(in oklab, #6498eb 42%, var(--panel));
+  --activity-blue-strong: #a7c9ff;
+  --activity-blue-on: #102443;
+  --activity-violet-ink: #d0b8ff;
+  --activity-violet-fill: color-mix(in oklab, #9970d7 20%, var(--panel));
+  --activity-violet-line: color-mix(in oklab, #9970d7 43%, var(--panel));
   --copper-strong: color-mix(in oklab, var(--copper) 86%, #fff);
   --copper-fill: color-mix(in oklab, var(--copper) 14%, var(--panel));
   --copper-line: color-mix(in oklab, var(--copper) 40%, var(--panel));
@@ -83,6 +100,14 @@
   --color-agent: var(--agent);
   --color-agent-fill: var(--agent-fill);
   --color-agent-ink: var(--agent-ink);
+  --color-activity-blue-ink: var(--activity-blue-ink);
+  --color-activity-blue-fill: var(--activity-blue-fill);
+  --color-activity-blue-line: var(--activity-blue-line);
+  --color-activity-blue-strong: var(--activity-blue-strong);
+  --color-activity-blue-on: var(--activity-blue-on);
+  --color-activity-violet-ink: var(--activity-violet-ink);
+  --color-activity-violet-fill: var(--activity-violet-fill);
+  --color-activity-violet-line: var(--activity-violet-line);
   /* Drawing colours, for drawings only. */
   --color-conductor: var(--conductor);
   --color-semi: var(--material-semi);
