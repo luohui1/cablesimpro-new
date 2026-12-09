@@ -29,8 +29,8 @@ type PeriodicRatingRecord = {
   result: {
     method: string; period_s: number; periodic_steady_state: boolean; converged_cycles: number;
     peak_temperature_rise_k: number; peak_time_in_cycle_s: number;
-    cycle_temperature_curve: { time_s: number; temperature_rise_k: number }[];
-    cycle_boundary_difference_k: number;
+    cycle_temperature_curve?: { time_s: number; temperature_rise_k: number }[];
+    cycle_boundary_difference_k?: number;
     segment_peaks: { segment: number; duration_s: number; current_a: number; peak_time_in_cycle_s: number; temperature_rise_k: number }[];
     limitations: string[]; engineering_approval: boolean;
   };
@@ -166,9 +166,9 @@ function SegmentPeakTimeline({ rows, period }: {
 }
 
 function CycleTemperatureChart({ rows, period }: {
-  rows: PeriodicRatingRecord['result']['cycle_temperature_curve']; period: number;
+  rows?: PeriodicRatingRecord['result']['cycle_temperature_curve']; period: number;
 }) {
-  if (rows.length < 2) return null;
+  if (!rows || rows.length < 2) return null;
   const minTime = rows[0].time_s, maxTime = rows[rows.length - 1].time_s;
   const minRise = Math.min(...rows.map(row => row.temperature_rise_k));
   const maxRise = Math.max(...rows.map(row => row.temperature_rise_k));
@@ -261,8 +261,11 @@ function downloadPeriodicReport(record: PeriodicRatingRecord) {
     `<tr><td>${index + 1}</td><td>${row.duration_s.toFixed(3)} s</td><td>${row.current_a.toFixed(3)} A</td></tr>`).join('');
   const peakRows = result.segment_peaks.map(row =>
     `<tr><td>${row.segment}</td><td>${row.current_a.toFixed(2)} A</td><td>${row.temperature_rise_k.toFixed(3)} K</td><td>${row.peak_time_in_cycle_s.toFixed(3)} s</td></tr>`).join('');
-  const cycleRows = result.cycle_temperature_curve.map(row =>
+  const cycleRows = (result.cycle_temperature_curve ?? []).map(row =>
     `<tr><td>${row.time_s.toFixed(3)} s</td><td>${row.temperature_rise_k.toFixed(4)} K</td></tr>`).join('');
+  const cycleResponseNote = typeof result.cycle_boundary_difference_k === 'number'
+    ? `周期首末边界差：${result.cycle_boundary_difference_k.toExponential(3)} K；仅列出实际叠加采样节点。`
+    : '此历史记录创建于周期温升—时间工件上线之前，未保存完整周期曲线。';
   const limitations = result.limitations.map(item => `<li>${escapePeriodicReportHtml(item)}</li>`).join('');
   const html = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -300,8 +303,8 @@ ${record.assessment ? `<tr><th>环境温度</th><td>${record.assessment.ambient_
 <h2>二、周期负荷分段</h2>
 <table><thead><tr><th>分段</th><th>持续时间</th><th>电流</th></tr></thead><tbody>${loadRows}</tbody></table>
 <h2>三、周期温升—时间响应与恢复过程</h2>
-<p class="muted">周期首末边界差：${result.cycle_boundary_difference_k.toExponential(3)} K；仅列出实际叠加采样节点。</p>
-<table><thead><tr><th>周期内时刻</th><th>周期稳态温升</th></tr></thead><tbody>${cycleRows}</tbody></table>
+<p class="muted">${cycleResponseNote}</p>
+${cycleRows ? `<table><thead><tr><th>周期内时刻</th><th>周期稳态温升</th></tr></thead><tbody>${cycleRows}</tbody></table>` : '<p class="muted">无历史周期温度时间序列。</p>'}
 <h2>四、分段峰值温升</h2>
 <table><thead><tr><th>分段</th><th>电流</th><th>峰值温升</th><th>周期内时刻</th></tr></thead><tbody>${peakRows}</tbody></table>
 <h2>五、额定阶跃响应</h2>
@@ -357,7 +360,7 @@ function Summary({ record }: { record: PeriodicRatingRecord }) {
       <div className="border-b border-line py-2"><div className="text-xs text-ink-2">负荷分段</div><div className="mt-1 text-lg font-semibold tabular-nums">{result.segment_peaks.length}</div></div>
     </div>
     <LoadCycleChart rows={record.input.load_cycle} />
-    <CycleTemperatureChart rows={result.cycle_temperature_curve} period={result.period_s} />
+    <CycleTemperatureChart rows={result.cycle_temperature_curve ?? []} period={result.period_s} />
     <StepResponseChart rows={record.input.rated_response} />
     <SegmentPeakTimeline rows={result.segment_peaks} period={result.period_s} />
     <SegmentPeakChart rows={result.segment_peaks} />
