@@ -35,9 +35,16 @@ def run(cable, ambient_temperature_c, current_a, frequency_hz, bonding, ks, kp, 
         'layout': 'trefoil', 'depth_m': 0.5, 'spacing_m': None, 'duct': None,
         'backfill': None, 'bonding': bonding,
     }
+    cable_rating = cable['payload']['cable_type']['rating']
+    phase_voltage_v = next((cable_rating[key] for key in ('u0_v', 'u0', 'phase_voltage_v') if cable_rating.get(key) is not None), None)
+    system_voltage_v = next((cable_rating[key] for key in ('u_v', 'u', 'system_voltage_v') if cable_rating.get(key) is not None), None)
+    if phase_voltage_v is None:
+        raise CoreError('AIR_RATING_MISSING_VOLTAGE', '型号库缺少相电压 U0，无法执行空气载流量计算。', '/model_id')
+    if system_voltage_v is None:
+        system_voltage_v = phase_voltage_v * sqrt(3.0)
     conditions = {
         'soil_thermal_resistivity': 1.0, 'ambient_temperature_c': ambient_temperature_c,
-        'frequency_hz': frequency_hz, 'system_voltage_v': cable['payload']['cable_type']['rating'].get('u'),
+        'frequency_hz': frequency_hz, 'system_voltage_v': system_voltage_v,
         'currents_a': [current_a],
     }
     composed = scene.compose('空气自由敷设载流量', cable, installation, conditions)
