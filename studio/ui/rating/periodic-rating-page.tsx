@@ -416,8 +416,17 @@ export function PeriodicRatingPage() {
               <h2 className="m-0 text-base font-semibold">导入 FEM 热响应工件</h2>
               <p className="mt-1 text-sm text-ink-2">将 cablesim.simulation 的 x-cablesim.emergency-input 工件粘贴到这里，载入真实仿真阶跃响应；只有响应末点达到声明稳态温升时才接受。</p>
             </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="periodic-fem-file">直接选择 FEM 导出的 JSON 文件</Label>
+              <Input id="periodic-fem-file" type="file" accept=".json,application/json"
+                onChange={event => {
+                  const file = event.target.files?.[0];
+                  if (file) void file.text().then(setFemArtifactText).catch(error =>
+                    reportFailure(error instanceof Error ? error : new Error(String(error))));
+                }} />
+            </div>
             <Textarea rows={4} value={femArtifactText} onChange={event => setFemArtifactText(event.target.value)}
-              placeholder="粘贴 x-cablesim.emergency-input JSON 工件或其 artifact 对象" />
+              placeholder="也可以粘贴 x-cablesim.emergency-input JSON 工件或其 artifact 对象" />
             <div><Button type="button" variant="outline" size="sm" disabled={!femArtifactText.trim()} onClick={importFemArtifact}>导入 FEM 响应工件</Button></div>
           </section>
           <section className="grid gap-3 border-b border-line pb-5">
