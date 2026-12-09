@@ -270,7 +270,8 @@ function downloadPeriodicReport(record: PeriodicRatingRecord) {
   const peakRows = result.segment_peaks.map(row =>
     `<tr><td>${row.segment}</td><td>${row.current_a.toFixed(2)} A</td><td>${row.temperature_rise_k.toFixed(3)} K</td><td>${row.peak_time_in_cycle_s.toFixed(3)} s</td></tr>`).join('');
   const cycleRows = (result.cycle_temperature_curve ?? []).map(row =>
-    `<tr><td>${row.time_s.toFixed(3)} s</td><td>${row.temperature_rise_k.toFixed(4)} K</td></tr>`).join('');
+    `<tr><td>${row.time_s.toFixed(3)} s</td><td>${row.temperature_rise_k.toFixed(4)} K</td>${record.assessment ? `<td>${(record.assessment.ambient_temperature_c + row.temperature_rise_k).toFixed(3)} °C</td>` : ''}</tr>`).join('');
+  const cycleAbsoluteHeader = record.assessment ? '<th>导体绝对温度</th>' : '';
   const cycleResponseNote = typeof result.cycle_boundary_difference_k === 'number'
     ? `周期首末边界差：${result.cycle_boundary_difference_k.toExponential(3)} K；仅列出实际叠加采样节点。`
     : '此历史记录创建于周期温升—时间工件上线之前，未保存完整周期曲线。';
@@ -312,7 +313,7 @@ ${record.assessment ? `<tr><th>环境温度</th><td>${record.assessment.ambient_
 <table><thead><tr><th>分段</th><th>持续时间</th><th>电流</th></tr></thead><tbody>${loadRows}</tbody></table>
 <h2>三、周期温升—时间响应与恢复过程</h2>
 <p class="muted">${cycleResponseNote}</p>
-${cycleRows ? `<table><thead><tr><th>周期内时刻</th><th>周期稳态温升</th></tr></thead><tbody>${cycleRows}</tbody></table>` : '<p class="muted">无历史周期温度时间序列。</p>'}
+${cycleRows ? `<table><thead><tr><th>周期内时刻</th><th>周期稳态温升</th>${cycleAbsoluteHeader}</tr></thead><tbody>${cycleRows}</tbody></table>` : '<p class="muted">无历史周期温度时间序列。</p>'}
 <h2>四、分段峰值温升</h2>
 <table><thead><tr><th>分段</th><th>电流</th><th>峰值温升</th><th>周期内时刻</th></tr></thead><tbody>${peakRows}</tbody></table>
 <h2>五、额定阶跃响应</h2>
