@@ -1,7 +1,7 @@
 {
   "schema": "cablesim.plugin/2",
   "id": "cablesim.iec60287",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "name": "IEC 60287 载流量",
   "description": "计算声明范围内单芯或独立屏蔽三芯直埋、排管与矩形回填的稳态温度和允许电流，输出逐源互热、屏蔽与磁性铠装损耗及核对表。",
   "icon": "assets/icon.svg",
@@ -3334,7 +3334,6 @@
               "cr",
               "pvc",
               "pe",
-              "lead",
               "other"
             ],
             "title": "日照吸收表面材料",
@@ -8181,6 +8180,11 @@
       "size_bytes": 277
     },
     {
+      "path": "src/cablesim_iec60287/air.py",
+      "sha256": "0cb7b43f2b5b5f1650c04ee92df57466ae8630dc7acf0c0bff9cdf1c9ae218d7",
+      "size_bytes": 19666
+    },
+    {
       "path": "src/cablesim_iec60287/armour.py",
       "sha256": "cf5c4762c8ce523f427b1779b5260934edf90b660bb443d8b29160a8f6d7a0a7",
       "size_bytes": 5077
@@ -8202,8 +8206,8 @@
     },
     {
       "path": "src/cablesim_iec60287/domain.py",
-      "sha256": "24556a82b72c30332a392df5e4763ba121622b19dd06ca73de64558dc346ce2f",
-      "size_bytes": 6911
+      "sha256": "5393fd7069d207b18a8b684549892968dfb5a71283db1314d02955814bc38a49",
+      "size_bytes": 7068
     },
     {
       "path": "src/cablesim_iec60287/double_flat.py",
@@ -8221,24 +8225,24 @@
       "size_bytes": 4691
     },
     {
-      "path": "src/cablesim_iec60287/engineering.py",
-      "sha256": "cfb9a5828adebfa84a678bd73426d764a198afee14b6a863e1cc64bfcfcbbc33",
-      "size_bytes": 11020
-    },
-    {
       "path": "src/cablesim_iec60287/engineering_contract.py",
       "sha256": "2b3a6aeadea6a2638e94a0455d314ded2846702786d3343ed5d381c29da28d38",
       "size_bytes": 6796
     },
     {
-      "path": "src/cablesim_iec60287/group.py",
-      "sha256": "aad5fc771d9a07b25f4dee527976823094d070bb2eaee894fca862a4165e61a9",
-      "size_bytes": 27625
+      "path": "src/cablesim_iec60287/engineering.py",
+      "sha256": "cfb9a5828adebfa84a678bd73426d764a198afee14b6a863e1cc64bfcfcbbc33",
+      "size_bytes": 11020
     },
     {
       "path": "src/cablesim_iec60287/group_inputs.py",
       "sha256": "91d88e0daf1f13264564e7853d711e1cf92a82d529db564cb6056547b2c3058e",
       "size_bytes": 22592
+    },
+    {
+      "path": "src/cablesim_iec60287/group.py",
+      "sha256": "aad5fc771d9a07b25f4dee527976823094d070bb2eaee894fca862a4165e61a9",
+      "size_bytes": 27625
     },
     {
       "path": "src/cablesim_iec60287/inputs.py",
@@ -8252,8 +8256,8 @@
     },
     {
       "path": "src/cablesim_iec60287/main.py",
-      "sha256": "4b9705be0aa3358e55fcfe93dfff624bf1e2da6995f9b1737948ceaf5a5176c4",
-      "size_bytes": 25643
+      "sha256": "39ff6d2b41f364fb09ed7cd3cd4661c94d3c06234a4da0610d31727953b17877",
+      "size_bytes": 29236
     },
     {
       "path": "src/cablesim_iec60287/method.py",
@@ -8261,19 +8265,24 @@
       "size_bytes": 13289
     },
     {
+      "path": "src/cablesim_iec60287/periodic.py",
+      "sha256": "deacdb636aa07796c0bff1ca6e1f2a1cd20b02e1910296a6881defdbe570334f",
+      "size_bytes": 6824
+    },
+    {
       "path": "src/cablesim_iec60287/rating_basis.py",
       "sha256": "078c991346e070f398d2cacdc5689004f0bffd18bf77e938b19d467d8141898a",
       "size_bytes": 1056
     },
     {
-      "path": "src/cablesim_iec60287/soil.py",
-      "sha256": "e73beab2f800b3bc17a25852ea494bf84477000a26fa6be28e937906b780d263",
-      "size_bytes": 9315
-    },
-    {
       "path": "src/cablesim_iec60287/soil_view.py",
       "sha256": "a0c66eaa0398e7a0e8d2ab49fffe26f94d3e9ba0122a5a2317d20a7b8de1a242",
       "size_bytes": 9262
+    },
+    {
+      "path": "src/cablesim_iec60287/soil.py",
+      "sha256": "e73beab2f800b3bc17a25852ea494bf84477000a26fa6be28e937906b780d263",
+      "size_bytes": 9315
     },
     {
       "path": "src/cablesim_iec60287/tb880_reference.py",
