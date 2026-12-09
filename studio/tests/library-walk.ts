@@ -147,6 +147,12 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
 
     // ---- The workspace of one size ----
     await page.getByRole('img', { name: '3×240 实际尺寸断面' }).waitFor();
+    // These detailed values are intentionally disclosed from the compact summary.
+    for (const name of [/^完整结构参数/, /^分层结构/]) {
+      const details = page.getByRole('button', { name });
+      if (await details.getAttribute('aria-expanded') !== 'true') await details.click();
+    }
+    await page.getByRole('row', { name: /^绝缘标称厚度/ }).waitFor();
     assert.ok(await page.locator('main tbody tr').count() >= 9, 'the layers table lists every layer of the construction');
     await page.getByText('结构与重量', { exact: true }).waitFor();
     await page.getByText('0.0754', { exact: true }).first().waitFor();
