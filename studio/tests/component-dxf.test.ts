@@ -28,8 +28,19 @@ test('DXF exports mm-unit concentric boundaries on semantic layers', () => {
   assert.ok(text.endsWith('\n0\nEOF\n'));
 });
 
+test('DXF exports sectoral conductor and layer boundaries as arcs and radial lines', () => {
+  const sector = cable('sectoral');
+  sector.cores[0].conductor.sector_angle_deg = 90;
+  sector.cores[0].conductor.sector_rotation_deg = 0;
+  const text = buildCableDxf(sector, materials);
+  assert.ok(text.includes('ARC'));
+  assert.ok(text.includes('LINE'));
+  assert.ok(text.includes('CORE_01_CONDUCTOR'));
+});
+
 test('DXF refuses strand geometry rather than exporting a circular envelope', () => {
   assert.throws(() => buildCableDxf(cable('stranded_round'), materials), /不会以圆形包络冒充真实截面/);
+  assert.throws(() => buildCableDxf(cable('sectoral'), materials), /必须明确提供/);
 });
 
 test('2D section draws explicitly dimensioned sectoral conductors as sector profiles', () => {

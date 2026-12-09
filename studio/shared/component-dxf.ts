@@ -1,5 +1,5 @@
-// Exact 2D boundary export for the subset whose cross-section is genuinely concentric and circular.
-// Unsupported stranded, sectoral, helical, tape and corrugated structures are refused rather than flattened to circles.
+// Exact 2D boundary export for explicitly modelled circular and sectoral profiles.
+// Unsupported stranded, helical, tape and corrugated structures are refused rather than flattened to circles.
 import { cableShape } from './geometry.ts';
 import type { CableType, Material } from './types.ts';
 
@@ -12,8 +12,8 @@ const layerName = (value: string) => value.toUpperCase().replace(/[^A-Z0-9_]/g, 
 
 export function buildCableDxf(cable: CableType, materials: readonly Material[], title = cable.label): string {
   for (const core of cable.cores) {
-    if (core.conductor.form !== 'solid_round') {
-      throw new Error('DXF 当前只开放实心圆导体；' + core.id + ' 的构造为 ' + core.conductor.form + '，不会以圆形包络冒充真实截面。');
+    if (core.conductor.form !== 'solid_round' && core.conductor.form !== 'sectoral') {
+      throw new Error('DXF 当前只开放实心圆或显式扇形导体；' + core.id + ' 的构造为 ' + core.conductor.form + '，不会以圆形包络冒充真实截面。');
     }
     for (const layer of core.layers) {
       const form = layer.form ?? 'unspecified';
@@ -42,7 +42,8 @@ export function buildCableDxf(cable: CableType, materials: readonly Material[], 
     if (!(ring.outer > 0)) throw new Error('断面边界 ' + ring.id + ' 的外半径无效。');
     const core = ring.core ? coreIndex.get(ring.core) : undefined;
     const layer = layerName(core ? 'CORE_' + String(core).padStart(2, '0') + '_' + ring.role : 'COMMON_' + ring.role);
-    return { layer, cx: ring.cx * 1000, cz: ring.cz * 1000, radius: ring.outer * 1000 };
+    return { layer, cx: ring.cx * 1000, cz: ring.cz * 1000, inner: ring.inner * 1000, radius: ring.outer * 1000,
+      profile: ring.profile ? { angle: ring.profile.angle_rad, rotation: ring.profile.rotation_rad } : undefined };
   });
   const names = [...new Set(entities.map(item => item.layer))];
   const rows = [
@@ -55,7 +56,27 @@ export function buildCableDxf(cable: CableType, materials: readonly Material[], 
     '0','ENDTAB','0','ENDSEC',
     '999','CableSimPro · ' + title,'999','Units: millimetres. Boundary contours only; no hatch fill or inferred conductor strands.',
     '0','SECTION','2','ENTITIES',
-    ...entities.flatMap(item => ['0','CIRCLE','8',item.layer,'10',fmt(item.cx),'20',fmt(item.cz),'30','0','40',fmt(item.radius)]),
+    ...entities.flatMap(item => {
+      if (!item.profile) return ['0','CIRCLE','8',item.layer,'10',fmt(item.cx),'20',fmt(item.cz),'30','0','40',fmt(item.radius)];
+      const start = item.profile.rotation - item.profile.angle / 2;
+      const end = item.profile.rotation + item.profile.angle / 2;
+      const point = (radius: number, angle: number) => [fmt(item.cx + radius * Math.cos(angle) * 1), fmt(item.cz + radius * Math.sin(angle) * 1)];
+      const [outerStartX, outerStartY] = point(item.radius, start);
+      const [outerEndX, outerEndY] = point(item.radius, end);
+      const [innerStartX, innerStartY] = point(item.inner, start);
+      const [innerEndX, innerEndY] = point(item.inner, end);
+      const line = (x1: string, y1: string, x2: string, y2: string) => ['0','LINE','8',item.layer,'10',x1,'20',y1,'30','0','11',x2,'21',y2,'31','0'];
+      const arc = (radius: number) => ['0','ARC','8',item.layer,'10',fmt(item.cx),'20',fmt(item.cz),'30','0','40',fmt(radius),
+        '50',fmt(start * 180 / Math.PI),'51',fmt(end * 180 / Math.PI)];
+      if (item.inner <= 0) return [
+        ...line(fmt(item.cx), fmt(item.cz), outerStartX, outerStartY), ...arc(item.radius),
+        ...line(outerEndX, outerEndY, fmt(item.cx), fmt(item.cz)),
+      ];
+      return [
+        ...line(innerStartX, innerStartY, outerStartX, outerStartY), ...arc(item.radius),
+        ...line(outerEndX, outerEndY, innerEndX, innerEndY), ...arc(item.inner),
+      ];
+    }),
     '0','ENDSEC','0','EOF',
   ];
   return rows.join('\n') + '\n';
