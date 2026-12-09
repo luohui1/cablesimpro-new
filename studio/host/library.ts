@@ -293,7 +293,8 @@ export class Library {
       where s.series_id = ?`).all(id) as { version_id: string; kind: ResultKind; body: string }[];
     let reference: RatingCondition | null = null;
     const specs = versions.map((row): SpecRow => {
-      const entry = parse<LibraryEntry>(row.entry);
+      const entry = this.#entry(row);
+      const restriction = this.ratingRestriction(entry);
       const structure = parse<StructureValue[]>(row.structure);
       const mine = Object.fromEntries(results.filter(result => result.version_id === row.id).map(result => [result.kind, parse<ProductResult>(result.body)]));
       const value = (kind: ResultKind, suffix: string) => (mine[kind]?.rows as ValueRow[] | undefined)?.find(item => item.id.endsWith(suffix))?.value ?? null;
@@ -310,6 +311,7 @@ export class Library {
         dimensions: Object.fromEntries(structure.map(item => [item.key, { value: item.value, origin: item.origin, ...(item.revision ? { revised: true } : {}) }])),
         check: mine.check?.summary?.count ?? null, ac_resistance_ohm_km: ac === null ? null : ac * 1000, short_circuit_ka: short === null ? null : short / 1000,
         ampacity_a: rating?.find(item => item.id === conditions?.[0]?.id)?.ampacity_a ?? null,
+        ...(restriction && { rating_restriction: restriction }),
         computed: Object.fromEntries(Object.entries(mine).map(([kind, result]) => [kind,
           result.error || (kind === 'rating' && !(result.rows as RatingRow[] | undefined)?.some(item => item.status === 'succeeded')) ? 'error' : 'done'])),
       };

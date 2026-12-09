@@ -1,3 +1,4 @@
+import type { DuctGridInput, DuctGridPreview } from '@shared/duct-grid';
 import type { AgentProjectScope, AgentStatus, ChatAttachment, ChatSummary, ChatView, DeliveryIndexEntry, Issue, LibraryEntry, Proposal, ProjectMeta, ProjectView, RunIndexEntry, RunRecord, StudioEvent } from '@shared/types';
 import type { CadCoverageEntry, ProductCad } from '@shared/cad';
 import type { StructureAttachmentInput } from '@shared/fusion-types';
@@ -60,6 +61,8 @@ export const api = {
   projects: () => request<ProjectMeta[]>('/api/projects'),
   deliveries: () => request<DeliveryIndexEntry[]>('/api/delivery-index'),
   deliveryArchive,
+  ductGridPreview: (project: string, input: DuctGridInput) => post<DuctGridPreview>(
+    `/api/projects/${encodeURIComponent(project)}/duct-grid-preview`, input),
   runIndex: () => request<RunIndexEntry[]>('/api/run-index'),
   project: (id: string) => request<ProjectView>(`/api/projects/${id}`),
   productCad: (spec: string, version: number, artifact?: string) => request<ProductCad>(

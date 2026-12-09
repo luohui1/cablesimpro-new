@@ -1,6 +1,6 @@
 // The product library: every series with its sizes in one table. Find a type, see where each size stands in review and in the
 // standard check, and open it. Opening is one click on the row; the size opened last stays marked when you come back.
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { compact, fixed, REVIEW_NAMES } from '@shared/format';
@@ -17,14 +17,13 @@ import { DataTable, type Column } from '@/kit/workbench/data-table';
 import { EntrySearch } from '@/kit/workbench/entry';
 import { EmptyState } from '@/kit/workbench/premise';
 import { api } from '@/state/api';
-import { useProductLibrary } from '@/state/queries';
+import { useLibrary, useProductLibrary } from '@/state/queries';
 import { TypeFrame } from './frame';
 import { CadSampleEntry } from './cad-sample';
 import { MainstreamCatalogueEntry } from './mainstream-catalogue';
 import { Pick } from './forms';
+import { RatingAvailability, SpecActions, ratingAvailability, type Availability, type LibraryRow as Row } from './library-availability';
 import { lastOpened, ORIGIN_NAMES, originOf, rememberOpened } from './model';
-
-type Row = SpecRow & { series: string };
 
 const CORES: Record<number, string> = { 1: '单芯', 3: '三芯' };
 const ORIGIN_ORDER = ['factory', 'public', 'demo'];
@@ -34,23 +33,24 @@ const voltageKey = (series: SeriesSummary) => `${series.u0_v}/${series.u_v ?? ''
 const voltageLabel = (series: SeriesSummary) => `${compact(series.u0_v / 1000)}/${series.u_v == null ? '—' : compact(series.u_v / 1000)} kV`;
 const coreLabel = (cores: number) => CORES[cores] ?? `${cores} 芯`;
 
-// Dimensions to one decimal as a catalogue prints them; resistance to four significant figures; weight whole.
+// Keep the quick comparison compact; catalogue weight and field provenance stay on the specification page.
 const COLUMNS: Column<Row>[] = [
-  { key: 'key', header: '规格', width: 'w-32', cell: row => <span className="font-medium">{row.key}</span> },
-  { key: 'version', header: '版本', width: 'w-24', cell: row => `第 ${row.version} 版` },
-  { key: 'review', header: '审核', width: 'w-28', cell: row => <ReviewMark state={row.review} /> },
+  { key: 'key', header: '规格', width: 'w-28', cell: row => <span className="font-medium">{row.key}</span> },
+  { key: 'version', header: '版本', width: 'w-20', cell: row => `第 ${row.version} 版` },
+  { key: 'review', header: '审核', width: 'w-20', cell: row => <ReviewMark state={row.review} /> },
   { key: 'conductor', header: '导体外径', unit: 'mm', numeric: true, width: 'w-28', cell: row => fixed(dimension(row, 'conductor_diameter')) },
   { key: 'insulation', header: '绝缘', unit: 'mm', numeric: true, width: 'w-24', cell: row => fixed(dimension(row, 'insulation_thickness')) },
   { key: 'sheath', header: '护套', unit: 'mm', numeric: true, width: 'w-24', cell: row => fixed(dimension(row, 'oversheath_thickness')) },
   { key: 'od', header: '外径', unit: 'mm', numeric: true, width: 'w-24', cell: row => fixed(row.outer_diameter_mm) },
-  { key: 'weight', header: '重量', unit: 'kg/km', numeric: true, width: 'w-28', cell: row => fixed(row.weight_kg_km, 0) },
   { key: 'r20', header: 'R₂₀', unit: 'Ω/km', numeric: true, width: 'w-28', cell: row => compact(row.r20_ohm_km) },
-  { key: 'check', header: '标准核对', width: 'w-40', cell: row => row.check ? <VerdictBar counts={row.check} /> : <span className="text-ink-2">未核对</span> },
+  { key: 'check', header: '标准核对', width: 'w-24', cell: row => row.check ? <VerdictBar counts={row.check} /> : <span className="text-ink-2">未核对</span> },
+  { key: 'rating', header: '载流量', cell: row => <RatingAvailability row={row} /> },
+  { key: 'open', header: '查看', width: 'w-32', cell: row => <SpecActions row={row} /> },
 ];
 
-function SeriesHeader({ series }: { series: SeriesSummary }) {
+function SeriesHeader({ series, source }: { series: SeriesSummary; source?: string }) {
   return <span className="flex min-w-0 items-center gap-3">
-    <span className="truncate font-medium text-ink">{series.name}</span>
+    <span className="truncate font-medium text-ink" title={source || series.manufacturer || undefined}>{series.name}</span>
     <span className="shrink-0 text-ink-2">{voltageLabel(series)} · {coreLabel(series.cores)}</span>
   </span>;
 }
@@ -58,6 +58,10 @@ function SeriesHeader({ series }: { series: SeriesSummary }) {
 export function LibraryScreen() {
   const navigate = useNavigate();
   const library = useProductLibrary();
+  const rating = useLibrary();
+  const cadCoverage = useQuery({ queryKey: ['library', 'cad-coverage'], queryFn: api.cadCoverage, staleTime: 60_000 });
+  const cadByVersion = useMemo(() => new Map((cadCoverage.isError ? [] : cadCoverage.data ?? []).map(row => [`${row.spec}:${row.version}`, row])), [cadCoverage.data, cadCoverage.isError]);
+  const candidateIds = useMemo(() => rating.data && !rating.isError ? new Map(rating.data.map(entry => [entry.id, entry.version])) : undefined, [rating.data, rating.isError]);
   // The factory's own tables first, then published ones, then the structures that come with the software; the freshest first.
   const list = useMemo(() => [...(library.data ?? [])].sort((a, b) =>
     (ORIGIN_ORDER.indexOf(seriesOrigin(a)) - ORIGIN_ORDER.indexOf(seriesOrigin(b))) || b.updated.localeCompare(a.updated)), [library.data]);
@@ -66,34 +70,35 @@ export function LibraryScreen() {
   const [origin, setOrigin] = useState('all');
   const [review, setReview] = useState<'all' | ReviewState>('all');
   const [voltage, setVoltage] = useState('all');
+  const [availability, setAvailability] = useState<'all' | Availability>('all');
   const [cores, setCores] = useState('all');
   const [selected, setSelected] = useState(lastOpened);
   const [opened, setOpened] = useState<string[] | null>(null);
 
-  const raw = query.trim().toLowerCase();
-  const normalised = raw.replace(/[x*]/g, '×');
-  const has = (haystack: string) => !raw || haystack.includes(raw) || haystack.includes(normalised);
-  const filtering = Boolean(raw) || review !== 'all';
+  const normalize = (text: string) => text.toLowerCase().replace(/[x*]/g, '×').replace(/\s+/g, '');
+  const raw = normalize(query);
+  const has = (haystack: string) => !raw || normalize(haystack).includes(raw);
+  const filtering = Boolean(raw) || review !== 'all' || availability !== 'all';
   const classificationCount = Number(voltage !== 'all') + Number(cores !== 'all');
-  const filterCount = classificationCount + Number(origin !== 'all') + Number(review !== 'all');
+  const filterCount = classificationCount + Number(origin !== 'all') + Number(review !== 'all') + Number(availability !== 'all');
   const narrowed = filtering || origin !== 'all' || classificationCount > 0;
   const matchesSeries = (item: SeriesSummary) => (origin === 'all' || seriesOrigin(item) === origin)
     && (voltage === 'all' || voltageKey(item) === voltage) && (cores === 'all' || String(item.cores) === cores);
   // With nothing opened by hand, the series of the size opened last is open, or else the first one.
   const firstMatching = list.find(matchesSeries);
-  const initial = list.find(item => matchesSeries(item) && selected.startsWith(`${item.id}.`))?.id ?? firstMatching?.id;
+  const initial = list.find((item, index) => matchesSeries(item) && views[index]?.data?.specs.some(row => row.id === selected))?.id ?? firstMatching?.id;
   const defaultOpened = initial === undefined ? [] : [initial];
   const groups = list.flatMap((item, index) => {
     if (!matchesSeries(item)) return [];
     const loaded = views[index]?.data;
-    const rows: Row[] = (loaded?.specs ?? []).map(row => ({ ...row, series: item.id }));
-    const seriesHit = has(`${item.name} ${item.manufacturer} ${item.designation}`.toLowerCase());
-    const shown = rows.filter(row => (review === 'all' || row.review === review) && (seriesHit || has(`${row.key} ${row.name}`.toLowerCase())));
+    const rows: Row[] = (loaded?.specs ?? []).map(row => ({ ...row, series: item.id, availability: ratingAvailability(row, candidateIds), cad: cadByVersion.get(`${row.id}:${row.version}`) }));
+    const seriesHit = has(`${item.name} ${item.manufacturer} ${item.designation} ${voltageLabel(item)}`.toLowerCase());
+    const shown = rows.filter(row => (review === 'all' || row.review === review) && (availability === 'all' || row.availability === availability) && (seriesHit || has(`${row.key} ${row.name}`.toLowerCase())));
     if (filtering && loaded && shown.length === 0) return [];
     const isOpen = filtering || (opened ?? defaultOpened).includes(item.id);
     return [{
       key: item.id,
-      header: <SeriesHeader series={item} />,
+      header: <SeriesHeader series={item} source={loaded?.declaration.source?.title} />,
       aside: <>
         <Badge variant="outline">{ORIGIN_NAMES[seriesOrigin(item)]}</Badge>
         <span className="flex w-24 items-center justify-end gap-2 text-sm text-ink-2 tabular-nums">
@@ -113,7 +118,7 @@ export function LibraryScreen() {
 
   const recent = !narrowed && selected
     ? views.flatMap((view, index) => (view.data?.specs ?? []).flatMap(row => row.id === selected
-      ? [{ series: list[index], row: { ...row, series: list[index].id } }]
+      ? [{ series: list[index], row: { ...row, series: list[index].id, availability: ratingAvailability(row, candidateIds), cad: cadByVersion.get(`${row.id}:${row.version}`) } }]
       : [])).at(0)
     : undefined;
   const origins = ORIGIN_ORDER.filter(key => list.some(item => seriesOrigin(item) === key));
@@ -126,11 +131,11 @@ export function LibraryScreen() {
     .map(item => ({ value: voltageKey(item), label: voltageLabel(item) }))];
   const coreOptions = [{ value: 'all', label: '全部芯数' }, ...[...new Set(list.map(item => item.cores))]
     .sort((a, b) => a - b).map(count => ({ value: String(count), label: coreLabel(count) }))];
-  const clear = () => { setQuery(''); setOrigin('all'); setReview('all'); setVoltage('all'); setCores('all'); setOpened(null); };
+  const clear = () => { setQuery(''); setOrigin('all'); setReview('all'); setVoltage('all'); setCores('all'); setAvailability('all'); setOpened(null); };
   const open = (row: Row) => {
     rememberOpened(row.id);
     setSelected(row.id);
-    void navigate({ to: '/library/$seriesId', params: { seriesId: row.series }, search: { spec: row.id } });
+    void navigate({ to: '/library/$seriesId', params: { seriesId: row.series }, search: { spec: row.id, version: row.version } });
   };
 
   let body;
@@ -171,7 +176,7 @@ export function LibraryScreen() {
         <MainstreamCatalogueEntry />
       {recent && <section className="mb-3 min-w-0 max-w-md flex-1" aria-label="上次打开的规格">
         <Item size="sm" className="flex-nowrap rounded-lg p-2"
-          render={<Link to="/library/$seriesId" params={{ seriesId: recent.row.series }} search={{ spec: recent.row.id }} />}
+          render={<Link to="/library/$seriesId" params={{ seriesId: recent.row.series }} search={{ spec: recent.row.id, version: recent.row.version }} />}
           aria-label={`继续查看：${recent.row.name}`}>
             <ItemMedia variant="tile"><Icon name="nav/cable-type" /></ItemMedia>
             <ItemContent>
@@ -215,11 +220,22 @@ export function LibraryScreen() {
                 <Pick label="审核状态" value={review} options={[{ value: 'all', label: '全部状态' }, ...Object.entries(REVIEW_NAMES).map(([value, label]) => ({ value, label }))]}
                   onValueChange={value => setReview(value as 'all' | ReviewState)} />
               </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-xs text-ink-2">载流量入口</span>
+                <Pick label="载流量入口" value={availability}
+                  options={[{ value: 'all', label: '全部' }, { value: 'reference', label: '已存工况参考' },
+                    { value: 'candidate', label: '工程候选' }, { value: 'blocked', label: '不作载流量输入' },
+                    { value: 'unknown', label: '入口未确认' }]}
+                  onValueChange={value => setAvailability(value as 'all' | Availability)} />
+              </div>
             </PopoverContent>
             </Popover>
             {narrowed && <Button variant="ghost" size="sm" onClick={clear}>重置</Button>}
           </div>}
         </div>
+        {!library.isPending && list.length > 0 && <p className="my-2 px-1 text-xs text-ink-2">
+          目录尺寸按来源登记。工程候选不代表已算通；已存参考仅适用于原工况，不是厂方额定值。
+        </p>}
         {body}
       </section>
     </div>

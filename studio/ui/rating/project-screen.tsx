@@ -23,6 +23,7 @@ import { circuitPair } from '@shared/circuit-layouts';
 import { KIND_NAMES } from '@shared/format';
 import type { RunRecord } from '@shared/types';
 import { CorrectionDialog } from './correction-dialog';
+import { DuctGridDialog } from './duct-grid-dialog';
 import { Conclusion, type ConclusionState } from './conclusion';
 import { change, messageOf, redo, undo, useHistory, type Edit } from './edit';
 import { changedGivens, Premise } from './premise';
@@ -70,7 +71,7 @@ export function ProjectScreen({ projectId, runId, input, expectedRevision }: {
     setInspection('inputs');
     requestAnimationFrame(() => document.getElementById('project-inspector')?.scrollIntoView({ block: 'nearest' }));
   };
-  const [panel, setPanel] = useState<'runs' | 'sweep' | 'select' | 'correction' | null>(null);
+  const [panel, setPanel] = useState<'runs' | 'sweep' | 'select' | 'correction' | 'duct-grid' | null>(null);
   useEffect(() => useView.getState().select(null), [projectId, shown?.id]);
 
   const toNow = () => void navigate({ to: '/p/$projectId', params: { projectId }, search: {} });
@@ -227,7 +228,7 @@ export function ProjectScreen({ projectId, runId, input, expectedRevision }: {
 
   // The newest record of any kind names the switcher when there is no rating to show.
   const marked = shown ?? runs[0];
-  const openTool = (tool: 'sweep' | 'select' | 'correction') => { setTools(false); setPanel(tool); };
+  const openTool = (tool: 'sweep' | 'select' | 'correction' | 'duct-grid') => { setTools(false); setPanel(tool); };
   // Keep the name and marks on their own row at narrow sizes; the controls wrap without squeezing the title.
   return <>
     <PageHeader trail={[{ label: '载流量工程', onClick: () => void navigate({ to: '/workbench', search: { list: true } }) }]} title={view?.meta.name ?? '载流量计算'}
@@ -248,6 +249,9 @@ export function ProjectScreen({ projectId, runId, input, expectedRevision }: {
         <Popover open={tools} onOpenChange={setTools}>
           <PopoverTrigger render={<Button variant="outline" size="sm" />}><Icon name="nav/settings" data-icon="inline-start" />工程操作<Icon name="action/chevron-down" data-icon="inline-end" /></PopoverTrigger>
           <PopoverContent align="end" className="flex w-44 flex-col gap-1 p-1">
+            {!runId && view.parts.cable.summary.construction === 'three_core' && <Button variant="ghost" className="justify-start" onClick={() => openTool('duct-grid')}>
+              <Icon name="object/section" data-icon="inline-start" />自定义排管
+            </Button>}
             <Button variant="ghost" className="justify-start" disabled={!view.preview} onClick={() => openTool('sweep')}><Icon name="calc/sweep" data-icon="inline-start" />扫一个条件</Button>
             <Button variant="ghost" className="justify-start" disabled={!view.preview} onClick={() => openTool('select')}><Icon name="calc/selection" data-icon="inline-start" />选截面</Button>
             <Button variant="ghost" className="justify-start" onClick={() => openTool('correction')}>GB 50217 校正</Button>
@@ -258,6 +262,8 @@ export function ProjectScreen({ projectId, runId, input, expectedRevision }: {
       </>}
       primary={view && next} />
     {body}
+    {view && !runId && panel === 'duct-grid' && <DuctGridDialog projectId={projectId}
+      defaultDepthMm={Math.round(view.parts.installation.depth_m * 1000)} onClose={() => setPanel(null)} />}
     {view && panel === 'correction' && <CorrectionDialog key={view.inputs_sha256} view={view} onClose={() => setPanel(null)} />}
     {view && panel === 'runs' && <RunsDialog runs={runs} shown={shown?.id} current={view.inputs_sha256} onClose={() => setPanel(null)} onOpen={run => { setPanel(null); toRun(run); }} />}
     {view && panel === 'sweep' && <SweepDialog view={view} onClose={() => setPanel(null)} onDone={async made => { await saved(made); setPanel(null); toRun(made.id); }} />}

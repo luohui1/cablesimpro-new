@@ -10,6 +10,7 @@ import { parseProjectScope } from './agent-scope.ts';
 import { cadCoverage } from './cad-coverage.ts';
 import { designCadExamples } from './cad-examples.ts';
 import { ARCHIVE_FILENAME, deliveryArchive } from './delivery-archive.ts';
+import { ductGridPreview } from './duct-grid.ts';
 import { Core, StudioError } from './core.ts';
 import { Library } from './library.ts';
 import { Studio } from './operations.ts';
@@ -149,6 +150,10 @@ export function createApp(options: { home?: string; runtime?: ModelConfig | null
       return send(response, 200, agent.decide(id, decision.accept === true, typeof decision.note === 'string' ? decision.note : undefined, typeof decision.session === 'string' ? decision.session : undefined));
     }
     if (head === 'projects' && id) {
+      if (method === 'POST' && section === 'duct-grid-preview' && !item) {
+        const input = await body(request);
+        return send(response, 200, ductGridPreview(store.parts(id).cable, input));
+      }
       if (method === 'GET' && !section) return send(response, 200, await studio.view(id));
       if (method === 'GET' && section === 'runs' && item) return send(response, 200, store.run(id, item));
       if (method === 'GET' && section === 'reports' && item) {

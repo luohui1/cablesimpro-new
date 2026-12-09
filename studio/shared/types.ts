@@ -487,6 +487,8 @@ export interface SpecRow {
   dimensions: Record<string, { value: number; origin: StructureValue['origin']; revised?: boolean }>;
   check: Record<string, number> | null; ac_resistance_ohm_km: number | null; short_circuit_ka: number | null; ampacity_a: number | null;
   computed: Partial<Record<ResultKind, 'done' | 'error'>>;
+  /** Exact latest-version restriction from the rating picker; absence is not engineering eligibility or approval. */
+  rating_restriction?: string;
 }
 export interface LibraryJob {
   id: string; series_id: string; title: string; done: number; total: number; state: 'running' | 'done' | 'failed' | 'cancelled'; error?: Issue; cancel_requested?: boolean;
