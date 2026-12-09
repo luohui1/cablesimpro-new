@@ -390,7 +390,7 @@ export function ComponentsTab({ view }: Props) {
       </section>}
       {assembly.revision > 1 && <section className="grid gap-2 rounded-lg border border-line p-3">
         <h4 className="text-sm font-semibold">发布为型号新版本</h4>
-        <p className="text-xs text-ink-2">将结构表可表达的尺寸变化提交给原型号校验流程，生成新的草稿版本；材料变化和结构表未覆盖的制造参数会明确拒绝，不会丢失组件修订。</p>
+        <p className="text-xs text-ink-2">将当前不可变组件装配完整写入新的型号草稿版本：材料、逐芯 SI 尺寸及制造参数一并保存；原版本与其计算结果保持不变。</p>
         <Input value={publishNote} onChange={event => setPublishNote(event.target.value)} placeholder="填写本次修改原因" />
         <div className="flex justify-end"><Button size="sm" onClick={() => publishMutation.mutate()} disabled={publishMutation.isPending || !publishNote.trim()}>
           {publishMutation.isPending ? '正在验证并发布…' : '验证并创建型号新版本'}

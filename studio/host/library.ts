@@ -9,6 +9,7 @@ import type {
   ReviewState, SeriesDeclaration, SeriesSummary, SeriesView, SpecRow, SpecView, StructureValue, ValueRow, VersionHeader,
 } from '../shared/types.ts';
 import { REVIEW_NAMES } from '../shared/format.ts';
+import { cableShape } from '../shared/geometry.ts';
 import type { ManualDerivation } from '../shared/model-types.ts';
 import { StudioError } from './core.ts';
 import { digest } from './store.ts';
@@ -492,6 +493,30 @@ export class Library {
       this.#event(actor, 'version', `${spec}@1`, 'created', { entry: 'manual', note });
     })();
     return spec;
+  }
+
+  /** Publish a complete component assembly as a new product version, preserving component-only manufacturing facts. */
+  reviseComponents(spec: string, expectedVersion: number, materialized: LibraryEntry,
+    componentValues: StructureValue[], note: string, actor: string): VersionHeader {
+    const latest = this.#version(spec);
+    if (latest.number !== expectedVersion) throw new StudioError({ code: 'VERSION_CHANGED', message: '规格已产生新版本，请重新核对组件装配。' }, 409);
+    if (!note.trim()) throw new StudioError({ code: 'REVISION_INVALID', message: '请填写修改原因。' });
+    if (materialized.id !== spec) throw new StudioError({ code: 'COMPONENT_PUBLISH_SPEC_MISMATCH', message: '组件装配与目标规格不一致。' }, 409);
+    const payload = structuredClone(materialized.payload);
+    const content_sha256 = digest(payload);
+    const shape = cableShape(payload.cable_type, payload.materials, { schematic: true });
+    const entry: LibraryEntry = {
+      ...materialized, payload, content_sha256,
+      summary: { ...materialized.summary, outer_diameter_m: shape.radius * 2 },
+    };
+    const previous = parse<StructureValue[]>(latest.structure);
+    const structure = [...previous.filter(value => !value.key.startsWith('component:')), ...componentValues];
+    const row = {
+      ok: true as const, row: 1, key: spec, name: entry.name, area_mm2: entry.summary.area_mm2,
+      entry, structure, closure: parse<Closure | null>(latest.closure) as Closure,
+      derivation: parse<Derivation>(latest.derivation), warnings: parse<Issue[]>(latest.warnings),
+    };
+    return this.revise(spec, row, note.trim(), actor);
   }
 
   /** A changed structure is a new draft; the versions before it stay as they were. */

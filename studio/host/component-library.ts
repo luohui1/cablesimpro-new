@@ -33,7 +33,7 @@ const ROLE_TEMPLATES: ComponentCatalog['roles'] = [
   { component_id: 'component/insulation-screen', name: '绝缘屏蔽', semantic_role: 'insulation_screen', family: 'polymer', geometry_capability: 'concentric_layer' },
   { component_id: 'component/metallic-screen', name: '金属屏蔽', semantic_role: 'metallic_screen', family: 'metallic', geometry_capability: 'helical_wire' },
   { component_id: 'component/metallic-sheath', name: '金属护套', semantic_role: 'metallic_sheath', family: 'metallic', geometry_capability: 'concentric_layer' },
-  { component_id: 'component/corrugated-sheath', name: '波纹金属护套（几何未实现）', semantic_role: 'metallic_sheath', family: 'metallic', geometry_capability: 'not_implemented' },
+  { component_id: 'component/corrugated-sheath', name: '波纹金属护套（周期 BRep）', semantic_role: 'metallic_sheath', family: 'metallic', geometry_capability: 'corrugated_shell' },
   { component_id: 'component/filler', name: '填充', semantic_role: 'filler', family: 'filling', geometry_capability: 'profile_offset' },
   { component_id: 'component/water-blocking', name: '阻水层（几何未实现）', semantic_role: 'water_blocking', family: 'barrier', geometry_capability: 'not_implemented' },
   { component_id: 'component/binder', name: '包带', semantic_role: 'binder', family: 'mechanical', geometry_capability: 'helical_tape' },
@@ -435,6 +435,27 @@ function updateAssembly(studio: Studio, params: {
       if (key === 'sector_angle_deg' && (typeof value !== 'number' || value <= 0 || value > 180)) fail('COMPONENT_MANUFACTURING_INVALID', 'sector_angle_deg 必须在 (0,180] 范围内。');
       if (key === 'sector_rotation_deg' && (typeof value !== 'number' || value < -360 || value > 360)) fail('COMPONENT_MANUFACTURING_INVALID', 'sector_rotation_deg 必须在 [-360,360] 范围内。');
     }
+    const selectedDefinition = update.component_id && update.component_version
+      ? JSON.parse((studio.library.db.prepare('SELECT body FROM component_definition WHERE component_id = ? AND version = ?')
+        .get(update.component_id, update.component_version) as { body: string }).body) as ComponentDefinition
+      : null;
+    const nextDimensions = { ...instance.dimensions_m, ...(selectedDefinition?.dimensions_m ?? {}), ...(update.dimensions_m ?? {}) };
+    const nextManufacturing = { ...instance.manufacturing, ...(selectedDefinition?.manufacturing ?? {}), ...(update.manufacturing ?? {}) };
+    const currentDefinitionRow = studio.library.db.prepare('SELECT body FROM component_definition WHERE component_id = ? AND version = ?')
+      .get(instance.component_id, instance.component_version) as { body: string } | undefined;
+    const nextCapability = selectedDefinition?.geometry_capability
+      ?? (currentDefinitionRow ? (JSON.parse(currentDefinitionRow.body) as ComponentDefinition).geometry_capability : 'not_implemented');
+    if (nextManufacturing.form === 'corrugated' || nextCapability === 'corrugated_shell') {
+      const depth = nextDimensions.corrugation_depth, pitch = nextDimensions.corrugation_pitch, thickness = nextDimensions.thickness;
+      if (instance.semantic_role !== 'metallic_sheath' || nextManufacturing.form !== 'corrugated' || nextCapability !== 'corrugated_shell'
+          || ![depth, pitch, thickness].every(value => typeof value === 'number' && Number.isFinite(value) && value > 0)
+          || pitch! < .002 || pitch! > .2 || depth! > .02 || depth! > pitch! * .5) {
+        fail('COMPONENT_CORRUGATION_DIMENSIONS_REQUIRED', '波纹护套必须同时锁定真实 BRep 能力、金属护套角色、壁厚、波纹深度和节距；节距 2–200 mm，深度不超过节距一半。');
+      }
+    }
+    if (nextCapability === 'corrugated_shell' && nextManufacturing.form !== 'corrugated') {
+      fail('COMPONENT_GEOMETRY_FORM_MISMATCH', '周期波纹 BRep 定义必须使用 corrugated 制造构造。');
+    }
     const componentChanged = Boolean(update.component_id && (update.component_id !== instance.component_id || update.component_version !== instance.component_version));
     const materialChanged = Boolean(update.material_ref && update.material_ref !== instance.material_ref);
     const dimensionsChanged = Object.entries(update.dimensions_m ?? {}).some(([key, value]) => instance.dimensions_m[key] !== value);
@@ -502,65 +523,15 @@ function applyAssembly(entry: LibraryEntry, assembly: ComponentAssembly): Librar
   return copy;
 }
 
-function structureValuesFromAssembly(entry: LibraryEntry, assembly: ComponentAssembly): Record<string, number> {
-  const values: Record<string, number> = {};
-  const put = (field: string, value: number, scale: number) => {
-    const tableValue = value * scale;
-    if (!Number.isFinite(tableValue) || tableValue <= 0) fail('COMPONENT_PUBLISH_VALUE_INVALID', '组件参数无法转换为有效结构表数值：' + field);
-    if (field in values && Math.abs(values[field] - tableValue) > 1e-9) {
-      fail('COMPONENT_PUBLISH_NONUNIFORM', '多个线芯的 ' + field + ' 不一致；当前型号结构表无法表达逐芯差异。');
-    }
-    values[field] = tableValue;
-  };
-  for (const instance of assembly.instances) {
-    const original = componentTarget(entry, instance);
-    if (instance.material_ref !== original.material) fail('COMPONENT_PUBLISH_MATERIAL_UNSUPPORTED', '产品型号修订接口尚不能更换材料；材料变更保留在组件装配草稿中，未发布为型号版本。');
-    const dimensionField = (key: string): { field: string; scale: number } | null => {
-      if (instance.semantic_role === 'conductor') {
-        const fields: Record<string, { field: string; scale: number }> = {
-          diameter: { field: 'conductor_diameter', scale: 1000 },
-          nominal_area: { field: 'area', scale: 1e6 },
-          wire_diameter: { field: 'conductor_wire_diameter', scale: 1000 },
-        };
-        return fields[key] ?? null;
-      }
-      if (instance.semantic_role === 'conductor_screen' && key === 'thickness') return { field: 'conductor_screen_thickness', scale: 1000 };
-      if (instance.semantic_role === 'insulation' && key === 'thickness') return { field: 'insulation_thickness', scale: 1000 };
-      if (instance.semantic_role === 'insulation_screen' && key === 'thickness') return { field: 'insulation_screen_thickness', scale: 1000 };
-      if (instance.semantic_role === 'metallic_screen') {
-        if (key === 'nominal_tape_thickness' || key === 'thickness') return { field: 'screen_tape_thickness', scale: 1000 };
-        if (key === 'tape_width') return { field: 'screen_tape_width', scale: 1000 };
-      }
-      if (instance.semantic_role === 'binder' && key === 'thickness') return { field: 'binder_thickness', scale: 1000 };
-      if ((instance.semantic_role === 'bedding' || instance.semantic_role === 'separator') && key === 'thickness') return { field: 'bedding_thickness', scale: 1000 };
-      if (instance.semantic_role === 'oversheath' && key === 'thickness') return { field: 'oversheath_thickness', scale: 1000 };
-      if (instance.semantic_role === 'armour') {
-        if (instance.manufacturing.form === 'tape') {
-          if (key === 'nominal_tape_thickness' || key === 'thickness') return { field: 'armour_tape_thickness', scale: 1000 };
-          if (key === 'tape_width') return { field: 'armour_tape_width', scale: 1000 };
-        }
-        if (key === 'wire_diameter') return { field: 'armour_wire_diameter', scale: 1000 };
-      }
-      return null;
-    };
-    for (const [key, value] of Object.entries(instance.dimensions_m)) {
-      if (original[key] === value) continue;
-      const mapping = dimensionField(key);
-      if (!mapping) fail('COMPONENT_PUBLISH_FIELD_UNSUPPORTED', '型号结构表不能表达组件字段 ' + instance.semantic_role + '.' + key + '；修订仍保留在组件装配中。');
-      if (mapping.field === 'area') fail('COMPONENT_PUBLISH_IDENTITY_LOCKED', '标称截面属于型号身份，不能通过组件装配修改；请另建规格。');
-      put(mapping.field, value, mapping.scale);
-    }
-    for (const [key, value] of Object.entries(instance.manufacturing)) {
-      if (original[key] === value) continue;
-      if (instance.semantic_role === 'conductor' && key === 'wire_count') put('conductor_wire_count', Number(value), 1);
-      else if (instance.semantic_role === 'conductor' && key === 'r20') put('r20', Number(value), 1000);
-      else if (instance.semantic_role === 'metallic_screen' && key === 'overlap') put('screen_tape_overlap', Number(value), 100);
-      else if (instance.semantic_role === 'armour' && key === 'wire_count') put('armour_wire_count', Number(value), 1);
-      else fail('COMPONENT_PUBLISH_FIELD_UNSUPPORTED', '型号结构表不能表达制造参数 ' + instance.semantic_role + '.' + key + '；修订仍保留在组件装配中。');
-    }
-  }
-  if (!Object.keys(values).length) fail('COMPONENT_PUBLISH_UNCHANGED', '当前组件修订没有可发布到型号结构表的变化。');
-  return values;
+function componentStructureValues(assembly: ComponentAssembly): import('../shared/types.ts').StructureValue[] {
+  return assembly.instances.flatMap(instance => Object.entries(instance.dimensions_m).map(([key, value]) => ({
+    key: 'component:' + instance.instance_id + ':' + key,
+    label: (ROLE_LABELS[instance.semantic_role] ?? instance.semantic_role) + ' · ' + key,
+    unit: key === 'nominal_area' ? 'mm²' : 'mm',
+    value: value * (key === 'nominal_area' ? 1e6 : 1000),
+    origin: 'component' as const,
+    basis: '组件 ' + instance.component_id + '@' + instance.component_version + ' · ' + instance.source.reference,
+  })));
 }
 
 async function publishAssembly(studio: Studio, params: { spec: string; version: number; expected_assembly_sha256: string; note: string }, context: Context) {
@@ -570,12 +541,12 @@ async function publishAssembly(studio: Studio, params: { spec: string; version: 
   const entry = studio.library.entry(params.spec, params.version);
   if (entry.content_sha256 !== assembly.source_content_sha256) fail('COMPONENT_SOURCE_MOVED', '型号内容摘要与组件快照不一致；拒绝发布。', 409);
   if (!params.note.trim()) fail('COMPONENT_PUBLISH_NOTE_REQUIRED', '请填写本次型号修订原因。');
-  const revision = studio.operations.get('library.revise');
-  if (!revision) fail('COMPONENT_PUBLISH_UNAVAILABLE', '型号版本修订操作不可用。', 503);
-  const values = structureValuesFromAssembly(entry, assembly);
-  const result = await revision.execute({ spec: params.spec, version: params.version, values, note: params.note.trim() }, context) as { version: { number: number } };
-  const nextAssembly = importAssembly(studio, { spec: params.spec, version: result.version.number }, context);
-  return { spec: params.spec, previous_version: params.version, version: result.version.number, assembly: nextAssembly };
+  const materialized = applyAssembly(entry, assembly);
+  const version = studio.library.reviseComponents(params.spec, params.version, materialized,
+    componentStructureValues(assembly), params.note.trim(), context.by === 'agent' ? 'Agent' : studio.user);
+  studio.emit({ type: 'library', series_id: studio.library.seriesOfSpec(params.spec) as string });
+  const nextAssembly = importAssembly(studio, { spec: params.spec, version: version.number }, context);
+  return { spec: params.spec, previous_version: params.version, version: version.number, assembly: nextAssembly };
 }
 function geometryDirectory(studio: Studio, assemblySha: string): string {
   return join(studio.home, 'component-cad', assemblySha);
@@ -724,7 +695,7 @@ export function componentOperations(studio: Studio): Operation[] {
         return { title: '修改 ' + params.spec + ' 第 ' + params.version + ' 版的组件装配', changes, version: params.version };
       },
       execute: async (params: Parameters<typeof updateAssembly>[1], context: Context) => updateAssembly(studio, params, context) },
-    { id: 'components.assembly.publish', title: '发布组件修订为型号新版本', description: '仅把可映射到原结构表字段的尺寸/制造参数提交给既有型号修订流程；重新校验后生成新草稿型号版本，并为新版本建立组件快照。材料变更或结构表不能表达的参数会明确拒绝。',
+    { id: 'components.assembly.publish', title: '发布组件修订为型号新版本', description: '把当前完整组件装配（材料、逐芯尺寸、逐层制造参数和来源）写入新的型号草稿版本；原版本及其计算结果保持不可变，并为新版本建立新的组件快照。',
       kind: 'write', human_only: true, parameters: publishInput,
       review: async (params: { spec: string; version: number; expected_assembly_sha256: string; note: string }) => {
         const assembly = readAssembly(studio, params.spec, params.version);
@@ -732,9 +703,25 @@ export function componentOperations(studio: Studio): Operation[] {
         if (assembly.assembly_sha256 !== params.expected_assembly_sha256) fail('COMPONENT_ASSEMBLY_MOVED', '审阅前组件装配已更新，请重新读取。', 409);
         if (!params.note.trim()) fail('COMPONENT_PUBLISH_NOTE_REQUIRED', '请填写本次型号修订原因。');
         const entry = studio.library.entry(params.spec, params.version);
-        const values = structureValuesFromAssembly(entry, assembly);
-        const changes = Object.entries(values).map(([field, value]) => ({ part: 'spec', field, label: field + '（结构表）', before: '当前型号值', after: String(value) }));
-        return { title: '将组件装配修订发布为 ' + params.spec + ' 的新型号版本', changes, version: params.version };
+        const materialized = applyAssembly(entry, assembly);
+        const changes = assembly.instances.flatMap(instance => {
+          const before = componentTarget(entry, instance);
+          const after = componentTarget(materialized, instance);
+          const rows: { part: string; field: string; label: string; before: string; after: string }[] = [];
+          for (const [key, value] of Object.entries(instance.dimensions_m)) {
+            if (before[key] !== value) rows.push({ part: 'component', field: key, label: ROLE_LABELS[instance.semantic_role] + ' · ' + key,
+              before: String(before[key] ?? '未声明'), after: String(value) + (key === 'nominal_area' ? ' m²' : ' m') });
+          }
+          for (const [key, value] of Object.entries(instance.manufacturing)) {
+            if (before[key] !== value) rows.push({ part: 'component', field: key, label: ROLE_LABELS[instance.semantic_role] + ' · ' + key,
+              before: String(before[key] ?? '未声明'), after: String(value) });
+          }
+          if (before.material !== after.material) rows.push({ part: 'component', field: 'material', label: ROLE_LABELS[instance.semantic_role] + ' · 材料',
+            before: String(before.material), after: String(after.material) });
+          return rows;
+        });
+        if (!changes.length) fail('COMPONENT_PUBLISH_UNCHANGED', '当前组件装配没有相对原型号的变化。');
+        return { title: '将完整组件装配发布为 ' + params.spec + ' 的新型号版本', changes, version: params.version };
       },
       execute: async (params: { spec: string; version: number; expected_assembly_sha256: string; note: string }, context: Context) => publishAssembly(studio, params, context) },
     { id: 'components.geometry', title: '生成组件关联 CAD', description: '对已保存组件快照调用现有 CadQuery/OpenCASCADE 几何插件，将每个 BRep 实体层绑定到稳定 component UID，并保存不可变 STEP/CAD 工件。未实现的结构明确拒绝。',
