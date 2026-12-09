@@ -35,7 +35,8 @@ def example(*, solar=False):
         },
         "oversheath": {"thickness_m": 0.002, "rho_k_m_w": 3.5},
         "installation": {
-            "support": "ladder_cleats",\n            "wall_clearance_m": 0.02,
+            "support": "ladder_cleats",
+            "wall_clearance_m": 0.02,
             "direct_solar": solar,
             "solar_surface_material": "pvc" if solar else None,
             "solar_irradiance_w_m2": 1000.0,
