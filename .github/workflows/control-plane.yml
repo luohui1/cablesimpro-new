@@ -68,8 +68,9 @@ jobs:
           VITE_OIDC_REDIRECT_URI: http://127.0.0.1:4173/auth/callback
           VITE_OIDC_AUDIENCE: cablesim-preview
         run: npm run build
-      - name: Verify preinstalled Chrome
-        run: google-chrome --version
+      - name: Install Chromium
+        working-directory: platform/control-plane/web
+        run: npx playwright install --with-deps chromium
       - name: Start preview server
         working-directory: platform/control-plane/web
         run: npm run preview -- --host 127.0.0.1 --port 4173 > /tmp/control-center-preview.log 2>&1 &
