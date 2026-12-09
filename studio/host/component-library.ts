@@ -267,7 +267,7 @@ function importAssembly(studio: Studio, params: { spec: string; version?: number
 const EDITABLE_DIMENSIONS = new Set(DIMENSION_KEYS);
 const EDITABLE_MANUFACTURING = new Set([
   'wire_count', 'lay_direction', 'tape_count', 'overlap', 'lay_factor', 'tape_gap',
-  'reverse_binder_count', 'insulated_wires', 'minimum_overlap', 'sector_angle_deg', 'sector_rotation_deg', 'sector_angle_deg', 'sector_rotation_deg',
+  'reverse_binder_count', 'insulated_wires', 'minimum_overlap', 'sector_angle_deg', 'sector_rotation_deg',
 ]);
 
 
@@ -289,7 +289,7 @@ function registerDefinition(studio: Studio, params: {
   for (const [key, value] of Object.entries(params.dimensions_m ?? {})) {
     if (!EDITABLE_DIMENSIONS.has(key) || !Number.isFinite(value) || value <= 0 || value >= 10) fail('COMPONENT_DIMENSION_INVALID', '尺寸 ' + key + ' 必须是受支持的正 SI 数值。');
   }
-  const allowedManufacturing = new Set(['form', 'wire_count', 'lay_direction', 'tape_count', 'overlap', 'lay_factor', 'tape_gap', 'reverse_binder_count', 'insulated_wires', 'minimum_overlap']);
+  const allowedManufacturing = new Set(['form', 'wire_count', 'lay_direction', 'tape_count', 'overlap', 'lay_factor', 'tape_gap', 'reverse_binder_count', 'insulated_wires', 'minimum_overlap', 'sector_angle_deg', 'sector_rotation_deg']);
   for (const [key, value] of Object.entries(params.manufacturing ?? {})) {
     if (!allowedManufacturing.has(key)) fail('COMPONENT_MANUFACTURING_LOCKED', '组件定义制造字段不在允许词汇表中：' + key);
     if (key === 'form' && (typeof value !== 'string' || !['smooth', 'solid_round', 'stranded_round', 'stranded_round_compacted', 'sectoral', 'segmental', 'hollow', 'wires', 'tape', 'corrugated', 'unspecified'].includes(value))) fail('COMPONENT_MANUFACTURING_INVALID', '组件 form 必须使用受支持的构造词汇。');
@@ -421,6 +421,8 @@ function updateAssembly(studio: Studio, params: {
       if (key === 'overlap' && (typeof value !== 'number' || value < 0 || value >= 1)) fail('COMPONENT_MANUFACTURING_INVALID', 'overlap 必须在 [0,1) 范围内。');
       if (key === 'lay_factor' && (typeof value !== 'number' || value < 1)) fail('COMPONENT_MANUFACTURING_INVALID', 'lay_factor 不得小于 1。');
       if (key === 'insulated_wires' && typeof value !== 'boolean') fail('COMPONENT_MANUFACTURING_INVALID', 'insulated_wires 必须为布尔值。');
+      if (key === 'sector_angle_deg' && (typeof value !== 'number' || value <= 0 || value > 180)) fail('COMPONENT_MANUFACTURING_INVALID', 'sector_angle_deg 必须在 (0,180] 范围内。');
+      if (key === 'sector_rotation_deg' && (typeof value !== 'number' || value < -360 || value > 360)) fail('COMPONENT_MANUFACTURING_INVALID', 'sector_rotation_deg 必须在 [-360,360] 范围内。');
     }
     const componentChanged = Boolean(update.component_id && (update.component_id !== instance.component_id || update.component_version !== instance.component_version));
     const materialChanged = Boolean(update.material_ref && update.material_ref !== instance.material_ref);
