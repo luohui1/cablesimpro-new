@@ -134,6 +134,11 @@ class CableComponentInstance(StrictModel):
     def target_is_explicit(self):
         if (self.target == "core") != (self.core_id is not None):
             raise ValueError("core 组件必须明确 core_id；公共组件不得带 core_id")
+        if self.source_key != "component":
+            valid = (self.target == "core" and (self.source_key == "conductor" or self.source_key.startswith("layer:"))) \\
+                or (self.target == "common" and self.source_key.startswith("common:"))
+            if not valid:
+                raise ValueError("source_key 必须与组件 target 范围一致")
         return self
 
 
