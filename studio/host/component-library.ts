@@ -307,8 +307,11 @@ function updateAssembly(studio: Studio, params: {
       if (key === 'lay_factor' && (typeof value !== 'number' || value < 1)) fail('COMPONENT_MANUFACTURING_INVALID', 'lay_factor 不得小于 1。');
       if (key === 'insulated_wires' && typeof value !== 'boolean') fail('COMPONENT_MANUFACTURING_INVALID', 'insulated_wires 必须为布尔值。');
     }
-    if (!update.material_ref && !Object.keys(update.dimensions_m ?? {}).length && !Object.keys(update.manufacturing ?? {}).length) {
-      fail('COMPONENT_UPDATE_EMPTY', '组件修改没有提供材料、尺寸或制造参数。');
+    const materialChanged = Boolean(update.material_ref && update.material_ref !== instance.material_ref);
+    const dimensionsChanged = Object.entries(update.dimensions_m ?? {}).some(([key, value]) => instance.dimensions_m[key] !== value);
+    const manufacturingChanged = Object.entries(update.manufacturing ?? {}).some(([key, value]) => instance.manufacturing[key] !== value);
+    if (!materialChanged && !dimensionsChanged && !manufacturingChanged) {
+      fail('COMPONENT_UPDATE_EMPTY', '组件修改没有产生材料、尺寸或制造参数变化。');
     }
   }
   const newDefinitions = new Map<string, ComponentDefinition>();

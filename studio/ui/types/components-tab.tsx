@@ -226,7 +226,7 @@ export function ComponentsTab({ view }: Props) {
         </div>}
         {Object.keys(draftManufacturing).length > 0 && <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
           {Object.entries(draftManufacturing).map(([key, value]) => <label key={key} className="grid gap-1 text-xs text-ink-2">
-            <span>{key} · 制造参数</span>
+            <span>{key} · {key === 'overlap' || key === 'minimum_overlap' ? '比例' : key === 'tape_gap' ? 'm' : key === 'lay_factor' ? '系数' : key === 'lay_direction' ? '方向' : '制造参数'}</span>
             <Input type="number" step="any" value={value} onChange={event => setDraftManufacturing(current => ({ ...current, [key]: event.target.value }))} />
           </label>)}
         </div>}
