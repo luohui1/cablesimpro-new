@@ -43,6 +43,8 @@ python scripts/build_studio_release.py --studio-dist studio/dist \
 
 输出包括程序 ZIP、同一提交的源码 ZIP，以及记录包摘要、构建身份和平台的 JSON 凭据。构建机需要联网准备锁定运行时及依赖；安装端仅使用包内文件。构建成功证明本机平台上的构建与安装检查通过，Windows/Linux 的实际启动与界面验收仍需各自在对应系统执行。
 
+`scripts/verify_studio_installation.py --archive artifacts/CableStudio.zip --expected-commit <完整提交SHA> --output artifacts/studio-installation` 验收真实 ZIP 及同伴 `.zip.json` 凭据。它核对提交、构建身份、完整文件摘要和 Linux 包来源证明，在新目录中经公开启动器完成安装检查、启动、真实 IEC 代数校核和计算书，再停服执行工作区快照、摘要校验、错误摘要拒绝、恢复及重启一致性检查。应用进程的 PATH 不含系统 Python/Node；不读取用户工程库，不调用有限元求解器，不证明浏览器布局或网络隔离。JSON 结果、计算书和日志写入指定的新目录。现有 CI 的 Linux/Windows 发行任务在旧平台验收前独立构建并执行此门禁，产物保存在 `CableStudio-release-Linux` / `CableStudio-release-Windows`。缺正常 dpkg 来源记录的精简开发容器不能生成合格 Linux 包，局部测试夹具也不能作为门禁通过依据。
+
 完整解压后，Linux 运行 `sh start.sh --home ~/CableStudio-data`，Windows 运行 `start.cmd --home C:\CableStudio-data`。`--check` 只准备离线依赖并检查程序，`--no-browser` 不自动打开浏览器，`--port` 修改默认 8200 端口。工程目录必须与程序目录相互独立。
 
 升级前停止 Studio 并创建完整工作区快照；把新包解压到新的程序目录，再指定原 `--home`。程序拒绝不支持的数据库版本，不自动降级或迁移。需要回退数据时使用下节的整工作区恢复，不能只替换 `library.sqlite`。
