@@ -203,6 +203,78 @@ ${sensitivity.length ? `<table><thead><tr><th>环境温度</th><th>允许电流<
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function AirComparison({ records, onRemove, onClear }: {
+  records: AirRatingRecord[];
+  onRemove: (id: string) => void;
+  onClear: () => void;
+}) {
+  if (!records.length) return null;
+  const base = records[0];
+  const sameBoundary = records.every(record =>
+    record.conditions.frequency_hz === base.conditions.frequency_hz
+    && record.conditions.ambient_temperature_c === base.conditions.ambient_temperature_c
+    && record.parameters.ks === base.parameters.ks
+    && record.parameters.kp === base.parameters.kp
+    && record.parameters.eddy === base.parameters.eddy
+    && record.parameters.air_support === base.parameters.air_support
+    && record.parameters.wall_clearance_m === base.parameters.wall_clearance_m
+    && record.parameters.direct_solar === base.parameters.direct_solar
+    && record.parameters.solar_surface_material === base.parameters.solar_surface_material
+    && record.parameters.solar_irradiance_w_m2 === base.parameters.solar_irradiance_w_m2
+    && record.document.circuits?.[0]?.bonding?.kind === base.document.circuits?.[0]?.bonding?.kind);
+  const maximum = Math.max(...records.map(record => record.result.rating.ampacity_a), 1e-9);
+  return <section className="grid min-w-0 gap-3 border-b border-line pb-5" aria-labelledby="air-comparison-title">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 id="air-comparison-title" className="m-0 text-base font-semibold">方案对比</h2>
+        <p className="mt-1 text-xs text-ink-2">基于已保存的真实运行记录 · {records.length} 个方案</p>
+      </div>
+      <Button type="button" variant="ghost" size="sm" onClick={onClear}>清空对比</Button>
+    </div>
+    <div className={sameBoundary ? "text-xs text-ink-2" : "rounded-md border border-line bg-subtle/50 px-3 py-2 text-xs text-ink-2"}>
+      {sameBoundary
+        ? "环境、电气和敷设边界一致；可用于同工况型号方案对比。"
+        : "所选方案的环境、电气或敷设条件存在差异；仅比较各自工况结果，不应直接作为型号排名。"}
+    </div>
+    <div className="overflow-x-auto rounded-lg border border-line">
+      <table className="w-full min-w-[720px] text-sm">
+        <thead className="bg-subtle/60 text-left text-xs text-ink-2">
+          <tr><th className="px-3 py-2">型号 / 工况</th><th className="px-3 py-2">允许电流</th><th className="px-3 py-2">环境</th><th className="px-3 py-2">负荷</th><th className="px-3 py-2">T₄</th><th className="px-3 py-2">总损耗</th><th className="px-3 py-2">温度裕度</th><th className="px-3 py-2"></th></tr>
+        </thead>
+        <tbody>
+          {records.map(record => {
+            const rating = record.result.rating;
+            const operating = record.result.operating;
+            const load = record.parameters.target_current_a;
+            const bonding = record.document.circuits?.[0]?.bonding?.kind;
+            return <tr key={record.id} className="border-t border-line align-top">
+              <td className="px-3 py-2">
+                <div className="font-medium">{record.model.name}</div>
+                <div className="text-xs text-ink-2">{record.model.version} · {bonding === 'single_point' ? '单点接地' : bonding === 'both_ends' ? '两端接地' : '接地未知'}</div>
+                <div className="text-xs text-ink-2">{record.parameters.direct_solar ? '直射日照' : '遮阳'} · {record.parameters.air_support === 'ladder_cleats' ? '非连续梯架/夹具' : record.parameters.air_support}</div>
+              </td>
+              <td className="px-3 py-2">
+                <div className="font-semibold tabular-nums">{rating.ampacity_a.toFixed(1)} A</div>
+                <div className="mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-subtle">
+                  <div className="h-full rounded-full bg-current" style={{ width: `${Math.max(0, Math.min(100, rating.ampacity_a / maximum * 100))}%` }} />
+                </div>
+              </td>
+              <td className="px-3 py-2 tabular-nums">{rating.ambient_temperature_c.toFixed(1)} °C</td>
+              <td className="px-3 py-2 tabular-nums">{typeof load === 'number' ? `${load.toFixed(1)} A` : '—'}</td>
+              <td className="px-3 py-2 tabular-nums">{rating.t4_air_k_m_w.toFixed(4)} K·m/W</td>
+              <td className="px-3 py-2 tabular-nums">{rating.total_loss_w_m.toFixed(2)} W/m</td>
+              <td className="px-3 py-2 tabular-nums">{operating?.status === 'within_limit' && typeof operating.temperature_margin_k === 'number'
+                ? `${operating.temperature_margin_k.toFixed(1)} K`
+                : operating?.status === 'above_limit' ? '负荷超限' : '—'}</td>
+              <td className="px-3 py-2"><Button type="button" variant="ghost" size="sm" onClick={() => onRemove(record.id)}>移除</Button></td>
+            </tr>;
+          })}
+        </tbody>
+      </table>
+    </div>
+  </section>;
+}
+
 function ResultView({ record, sensitivity, sensitivityPending, onRunSensitivity }: {
   record: AirRatingRecord; sensitivity: AirSensitivityPoint[]; sensitivityPending: boolean; onRunSensitivity: () => void;
 }) {
@@ -281,7 +353,12 @@ export function AirRatingPage() {
   const [source, setSource] = useState('');
   const [record, setRecord] = useState<AirRatingRecord | null>(null);
   const [sensitivity, setSensitivity] = useState<AirSensitivityPoint[]>([]);
+  const [selectedCompareIds, setSelectedCompareIds] = useState<string[]>([]);
   const history = useQuery({ queryKey: ['air-rating-runs'], queryFn: () => api.op<AirRatingRecord[]>('air-rating.list', {}) });
+  const comparisonRecords = useMemo(
+    () => (history.data ?? []).filter(item => selectedCompareIds.includes(item.id)),
+    [history.data, selectedCompareIds],
+  );
   useEffect(() => { if (models.length && !models.some(entry => entry.id === modelId)) setModelId(models[0].id); }, [models, modelId]);
   const mutation = useMutation({
     mutationFn: () => {
@@ -424,13 +501,29 @@ export function AirRatingPage() {
             <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink-2"><li>三根等负荷单芯电缆接触品字形。</li><li>非连续梯架/夹具；至墙面净距不小于 0.5D*e。</li><li>单层、自然散热；无相邻热源。</li><li>不把等效热阻结果伪装成 FEM 温度场。</li></ul>
             <Badge variant="attention" className="mt-4">独立基准复算尚未完成</Badge>
           </div>}
+          <AirComparison records={comparisonRecords}
+            onRemove={id => setSelectedCompareIds(ids => ids.filter(value => value !== id))}
+            onClear={() => setSelectedCompareIds([])} />
           <div className="grid gap-2">
             <div className="flex items-center justify-between"><h2 className="m-0 text-sm font-semibold">最近空气敷设计算</h2><Button variant="ghost" size="sm" onClick={() => void history.refetch()}>刷新</Button></div>
-            {(history.data ?? []).slice(0, 8).map(item => <button key={item.id} type="button" onClick={() => { setRecord(item); setSensitivity([]); }} className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2 text-left hover:bg-hover">
-              <span className="min-w-0"><span className="block truncate text-sm font-medium">{item.model.name}</span><span className="block text-xs text-ink-2">{dateText(item.created)}</span></span>
-              <span className="shrink-0 text-sm font-semibold tabular-nums">{item.result.rating.ampacity_a.toFixed(1)} A</span>
-            </button>)}
+            {(history.data ?? []).slice(0, 8).map(item => {
+              const selected = selectedCompareIds.includes(item.id);
+              const full = selectedCompareIds.length >= 4 && !selected;
+              return <div key={item.id} className="flex min-w-0 items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2">
+                <button type="button" onClick={() => { setRecord(item); setSensitivity([]); }}
+                  className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left hover:text-ink">
+                  <span className="min-w-0"><span className="block truncate text-sm font-medium">{item.model.name}</span><span className="block text-xs text-ink-2">{dateText(item.created)}</span></span>
+                  <span className="shrink-0 text-sm font-semibold tabular-nums">{item.result.rating.ampacity_a.toFixed(1)} A</span>
+                </button>
+                <Button type="button" variant={selected ? "secondary" : "outline"} size="sm" disabled={full}
+                  aria-pressed={selected}
+                  onClick={() => setSelectedCompareIds(ids => selected ? ids.filter(value => value !== item.id) : ids.length >= 4 ? ids : [...ids, item.id])}>
+                  {selected ? '已加入' : '对比'}
+                </Button>
+              </div>;
+            })}
             {!history.isPending && !history.data?.length && <p className="m-0 text-sm text-ink-2">暂无保存的空气敷设运行记录。</p>}
+            {history.data?.length ? <p className="m-0 text-xs text-ink-2">最多选择 4 条运行记录；点击型号打开结果，点击“对比”加入方案对比。</p> : null}
           </div>
         </aside>
       </div>
