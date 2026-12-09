@@ -631,10 +631,19 @@ export function componentOperations(studio: Studio): Operation[] {
       kind: 'read', parameters: obj({}), execute: async (): Promise<ComponentCatalog> => ({ roles: ROLE_TEMPLATES, definitions: listDefinitions(studio) }) },
     { id: 'components.definition.register', title: '注册新的电缆组件定义版本', description: '注册带有明确材料、SI 尺寸、制造参数、来源和核验状态的组件定义；同一组件版本不可覆盖，升级必须使用新语义版本。',
       kind: 'write', human_only: true, parameters: definitionInput,
-      review: async (params: { component_id: string; version: string; name: string; material_ref: string; source: { reference: string } }) => ({
+      review: async (params: { component_id: string; version: string; name: string; semantic_role: string; geometry_capability: string;
+        material_ref: string; dimensions_m?: Record<string, number>; manufacturing?: Record<string, string | number | boolean>;
+        source: { kind: string; reference: string; document_revision?: string; page_or_clause?: string }; verification: string }) => ({
         title: '注册组件 ' + params.name + ' · ' + params.component_id + '@' + params.version,
-        changes: [{ part: 'component', field: 'material_ref', label: '材料引用', before: '—', after: params.material_ref },
-          { part: 'component', field: 'source', label: '数据来源', before: '—', after: params.source.reference }],
+        changes: [
+          { part: 'component', field: 'semantic_role', label: '组件角色', before: '—', after: params.semantic_role },
+          { part: 'component', field: 'geometry_capability', label: '几何能力', before: '—', after: params.geometry_capability },
+          { part: 'component', field: 'material_ref', label: '材料引用', before: '—', after: params.material_ref },
+          { part: 'component', field: 'dimensions_m', label: '尺寸（SI）', before: '—', after: JSON.stringify(params.dimensions_m ?? {}) },
+          { part: 'component', field: 'manufacturing', label: '制造参数', before: '—', after: JSON.stringify(params.manufacturing ?? {}) },
+          { part: 'component', field: 'source', label: '来源依据', before: '—', after: [params.source.kind, params.source.reference, params.source.document_revision ?? '', params.source.page_or_clause ?? ''].filter(Boolean).join(' · ') },
+          { part: 'component', field: 'verification', label: '核验状态', before: '—', after: params.verification },
+        ],
       }),
       execute: async (params: Parameters<typeof registerDefinition>[1], context: Context) => registerDefinition(studio, params, context) },
     { id: 'components.assembly.get', title: '读取组件装配快照', description: '读取绑定到精确型号版本的不可变组件装配与来源摘要。',
