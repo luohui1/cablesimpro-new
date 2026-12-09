@@ -4,6 +4,7 @@ import { ROLE_NAMES } from './format.ts';
 import type { CableType, DomainDocument, Material, Section } from './types.ts';
 
 export type Tone = 'conductor' | 'aluminium' | 'semi' | 'insulation' | 'metal' | 'sheath' | 'fill';
+export interface SectorProfile { angle_rad: number; rotation_rad: number }
 export interface Ring {
   id: string;
   number: number;
@@ -18,6 +19,7 @@ export interface Ring {
   /** Radial thickness, or the diameter for a conductor. */
   size: number;
   core?: string;
+  profile?: SectorProfile;
 }
 export interface CableShape { radius: number; rings: Ring[] }
 
@@ -34,26 +36,45 @@ export function cableShape(cable: CableType, materials: readonly Material[]): Ca
     rings.push({ ...ring, number: rings.length + 1, name: prefix + (ROLE_NAMES[ring.role] ?? ring.role), tone: ring.role === 'conductor' && material.standard_kind === 'aluminium' ? 'aluminium' : TONES[material.category] ?? 'fill' });
   };
   for (const core of cable.cores) {
-    if (core.conductor.form !== 'solid_round') {
-      throw new Error('二维圆环断面仅支持实心圆导体；' + core.id + ' 的构造为 ' + core.conductor.form + '，不会以圆形包络冒充真实截面。');
+    const form = core.conductor.form;
+    if (form !== 'solid_round' && form !== 'sectoral') {
+      throw new Error('二维断面仅支持实心圆或显式扇形导体；' + core.id + ' 的构造为 ' + form + '，不会以圆形包络冒充真实截面。');
+    }
+    let profile: SectorProfile | undefined;
+    if (form === 'sectoral') {
+      const angle = Number((core.conductor as typeof core.conductor & { sector_angle_deg?: number }).sector_angle_deg);
+      const rotation = Number((core.conductor as typeof core.conductor & { sector_rotation_deg?: number }).sector_rotation_deg);
+      if (!Number.isFinite(angle) || angle <= 0 || angle > 180 || !Number.isFinite(rotation)) {
+        throw new Error(core.id + ' 扇形导体必须明确提供 0–180° 夹角和旋转角。');
+      }
+      profile = { angle_rad: angle * Math.PI / 180, rotation_rad: rotation * Math.PI / 180 };
     }
     let outer = core.conductor.diameter / 2;
     add({ id: `${core.id}/conductor`, role: 'conductor', material: core.conductor.material, inner: 0, outer, cx: core.x, cz: core.z,
-          size: core.conductor.diameter, core: core.id });
+          size: core.conductor.diameter, core: core.id, ...(profile ? { profile } : {}) });
     for (const layer of core.layers) {
-      const form = layer.form ?? 'unspecified';
-      if (['tape', 'wires', 'corrugated'].includes(form) || (layer.corrugation_depth ?? 0) > 0) {
-        throw new Error('二维断面尚未实现 ' + layer.role + ' 的 ' + form + ' 真实轮廓，不会用圆环包络替代。');
+      const layerForm = layer.form ?? 'unspecified';
+      if (['tape', 'wires', 'corrugated'].includes(layerForm) || (layer.corrugation_depth ?? 0) > 0) {
+        throw new Error('二维断面尚未实现 ' + layer.role + ' 的 ' + layerForm + ' 真实轮廓，不会用圆环包络替代。');
       }
-      if (['metallic_screen', 'metallic_sheath', 'armour'].includes(layer.role) && form !== 'smooth') {
-        throw new Error(layer.role + ' 尚未提供连续圆环轮廓，二维断面已拒绝绘制。');
+      if (['metallic_screen', 'metallic_sheath', 'armour'].includes(layer.role) && layerForm !== 'smooth') {
+        throw new Error(layer.role + ' 尚未提供连续轮廓，二维断面已拒绝绘制。');
       }
       const inner = outer;
-      outer += layer.thickness + (layer.corrugation_depth ?? 0);
+      outer += layer.thickness;
       add({ id: `${core.id}/${layer.role}`, role: layer.role, material: layer.material, inner, outer, cx: core.x, cz: core.z,
-            size: layer.thickness, core: core.id });
+            size: layer.thickness, core: core.id, ...(profile ? { profile } : {}) });
     }
-    envelope = Math.max(envelope, Math.hypot(core.x, core.z) + outer);
+    if (profile) {
+      const distance = Math.hypot(core.x, core.z);
+      const delta = ((Math.atan2(core.z, core.x) - profile.rotation_rad + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+      if (Math.abs(delta) <= profile.angle_rad / 2) envelope = Math.max(envelope, distance + outer);
+      else {
+        const a = profile.rotation_rad - profile.angle_rad / 2, b = profile.rotation_rad + profile.angle_rad / 2;
+        envelope = Math.max(envelope, Math.hypot(core.x + outer * Math.cos(a), core.z + outer * Math.sin(a)),
+          Math.hypot(core.x + outer * Math.cos(b), core.z + outer * Math.sin(b)));
+      }
+    } else envelope = Math.max(envelope, Math.hypot(core.x, core.z) + outer);
   }
   let radius = envelope;
   for (const layer of cable.common_layers) {

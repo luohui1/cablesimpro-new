@@ -32,8 +32,18 @@ test('DXF refuses strand geometry rather than exporting a circular envelope', ()
   assert.throws(() => buildCableDxf(cable('stranded_round'), materials), /不会以圆形包络冒充真实截面/);
 });
 
+test('2D section draws explicitly dimensioned sectoral conductors as sector profiles', () => {
+  const sector = cable('sectoral');
+  sector.cores[0].conductor.sector_angle_deg = 90;
+  sector.cores[0].conductor.sector_rotation_deg = 0;
+  const shape = cableShape(sector, materials);
+  assert.equal(shape.rings[0].profile?.angle_rad, Math.PI / 2);
+  assert.ok(shape.radius > sector.cores[0].conductor.diameter / 2);
+});
+
 test('2D section refuses stranded conductors and helical layers rather than drawing circular substitutes', () => {
   assert.throws(() => cableShape(cable('stranded_round'), materials), /不会以圆形包络冒充真实截面/);
+  assert.throws(() => cableShape(cable('sectoral'), materials), /必须明确提供/);
   const taped = cable('solid_round');
   taped.cores[0].layers[0].form = 'tape';
   assert.throws(() => cableShape(taped, materials), /不会用圆环包络替代/);

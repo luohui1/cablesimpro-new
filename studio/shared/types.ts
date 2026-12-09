@@ -26,7 +26,7 @@ export interface Core {
   id: string;
   x: number;
   z: number;
-  conductor: { material: string; form: string; nominal_area: number; diameter: number; r20?: number | null };
+  conductor: { material: string; form: string; nominal_area: number; diameter: number; r20?: number | null; sector_angle_deg?: number; sector_rotation_deg?: number };
   layers: Layer[];
 }
 
