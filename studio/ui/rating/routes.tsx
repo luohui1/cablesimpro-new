@@ -15,7 +15,12 @@ export function ratingRoutes<Parent extends AnyRoute>(parent: Parent) {
     }),
     component: lazyRouteComponent(() => import('./entry-page'), 'EntryPage'),
   });
-  const air = createRoute({\n    getParentRoute: () => parent,\n    path: '/air-rating',\n    component: lazyRouteComponent(() => import('./air-rating-page'), 'AirRatingPage'),\n  });\n  const project = createRoute({
+  const air = createRoute({
+    getParentRoute: () => parent,
+    path: '/air-rating',
+    component: lazyRouteComponent(() => import('./air-rating-page'), 'AirRatingPage'),
+  });
+  const project = createRoute({
     getParentRoute: () => parent,
     path: '/p/$projectId',
     validateSearch: validateProjectSearch,
