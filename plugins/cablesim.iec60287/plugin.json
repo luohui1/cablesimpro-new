@@ -483,9 +483,10 @@
         }
       ],
       "validation": {
-        "level": "input-contract",
+        "level": "analytical-check",
         "cases": [
-          "给定阶跃响应线性叠加与周期稳态收敛；不宣称完整 IEC 60853 热网络参数推导"
+          "恒定负荷响应达到给定稳态温升的解析极限",
+          "50%占空比方波在20 s线性阶跃响应窗内的移动平均极限"
         ]
       },
       "limitations": [
