@@ -4009,7 +4009,7 @@ export interface components {
              * Property
              * @enum {string}
              */
-            property: "density" | "volumetric_heat_capacity" | "electrical_resistivity_20" | "relative_permittivity" | "thermal_resistivity";
+            property: "density" | "volumetric_heat_capacity" | "electrical_resistivity_20" | "relative_permittivity" | "loss_tangent" | "thermal_resistivity";
             /**
              * Resource Id
              * Format: uuid
@@ -5868,6 +5868,15 @@ export interface components {
              */
             reason: string;
         };
+        /** DeclaredMaterialProperty */
+        DeclaredMaterialProperty: {
+            /** Value */
+            value: number;
+            /** Reference */
+            reference: string;
+            /** Unit */
+            unit?: string | null;
+        };
         /** DeclaredParameter */
         DeclaredParameter: {
             /** Value */
@@ -7688,7 +7697,7 @@ export interface components {
              * Property
              * @enum {string}
              */
-            property: "density" | "volumetric_heat_capacity" | "electrical_resistivity_20" | "relative_permittivity" | "thermal_resistivity";
+            property: "density" | "volumetric_heat_capacity" | "electrical_resistivity_20" | "relative_permittivity" | "loss_tangent" | "thermal_resistivity";
             /**
              * Resource Id
              * Format: uuid
@@ -7703,7 +7712,7 @@ export interface components {
              * Parameter
              * @enum {string}
              */
-            parameter: "density" | "volumetric_heat_capacity" | "electrical_resistivity_20" | "relative_permittivity" | "thermal_resistivity";
+            parameter: "density" | "volumetric_heat_capacity" | "electrical_resistivity_20" | "relative_permittivity" | "loss_tangent" | "thermal_resistivity";
             selection: components["schemas"]["backend__kernel__resource_data__Selection"];
         };
         /** MaterialTemperatureState */
@@ -10058,7 +10067,7 @@ export interface components {
             /** Material Properties */
             material_properties?: {
                 [key: string]: {
-                    [key: string]: components["schemas"]["DeclaredParameter"];
+                    [key: string]: components["schemas"]["DeclaredMaterialProperty"];
                 };
             };
         };
