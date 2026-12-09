@@ -88,8 +88,8 @@ export function ComponentsTab({ view }: Props) {
   const [newComponentDocumentRevision, setNewComponentDocumentRevision] = useState('');
   const [newComponentClause, setNewComponentClause] = useState('');
   const [newComponentVerification, setNewComponentVerification] = useState('unverified');
-  const [newComponentDimensions, setNewComponentDimensions] = useState('{\n  "thickness": 0.0034\n}');
-  const [newComponentManufacturing, setNewComponentManufacturing] = useState('{\n  "form": "smooth"\n}');
+  const [newComponentDimensions, setNewComponentDimensions] = useState('{}');
+  const [newComponentManufacturing, setNewComponentManufacturing] = useState('{}');
   const assemblyQuery = useQuery({
     queryKey: assemblyKey,
     queryFn: () => api.op<ComponentAssembly | null>('components.assembly.get', { spec, version }),

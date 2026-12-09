@@ -414,8 +414,8 @@ function updateAssembly(studio: Studio, params: {
       if (!row) fail('COMPONENT_DEFINITION_NOT_FOUND', '组件定义版本不存在：' + update.component_id + '@' + update.component_version, 404);
       const definition = JSON.parse(row.body) as ComponentDefinition;
       next = { ...next, component_id: definition.component_id, component_version: definition.version,
-        material_ref: definition.material_ref, dimensions_m: { ...definition.dimensions_m, ...(update.dimensions_m ?? {}) },
-        manufacturing: { ...definition.manufacturing, ...(update.manufacturing ?? {}) },
+        material_ref: definition.material_ref, dimensions_m: { ...instance.dimensions_m, ...definition.dimensions_m, ...(update.dimensions_m ?? {}) },
+        manufacturing: { ...instance.manufacturing, ...definition.manufacturing, ...(update.manufacturing ?? {}) },
         source: definition.source, definition_digest: row.definition_sha256 };
     }
     if (update.material_ref && update.material_ref !== instance.material_ref && !update.component_id) {
