@@ -1,0 +1,92 @@
+.page {
+  width: min(100%, 1320px);
+  margin-inline: auto;
+  padding: 0 clamp(1rem, 4.5vw, 4rem) 5rem;
+}
+.hero {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, .79fr);
+  align-items: center;
+  gap: clamp(1.5rem, 5vw, 5rem);
+  padding: clamp(2.5rem, 7vw, 6.5rem) 0 clamp(2.25rem, 6vw, 5rem);
+  border-bottom: 1px solid var(--color-fd-border);
+}
+.kicker {
+  margin: 0;
+  color: var(--color-fd-muted-foreground);
+  font: 600 .75rem/1.5 var(--font-mono);
+  letter-spacing: .095em;
+}
+.kicker span { color: var(--color-brand); margin-inline: .3em; }
+.hero h1 {
+  margin: .25em 0 .26em;
+  font-size: clamp(2.7rem, 6.9vw, 6.9rem);
+  font-weight: 700;
+  line-height: .98;
+  letter-spacing: -.075em;
+}
+.hero h1 span {
+  display: block;
+  margin-top: .28em;
+  color: var(--color-brand);
+  font-size: .55em;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -.045em;
+}
+.intro, .sectionLead > p:last-child, .archive > p {
+  max-width: 32em;
+  font-size: clamp(.94rem, 1.4vw, 1.12rem);
+  line-height: 1.8;
+  color: var(--color-fd-muted-foreground);
+}
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem 1.6rem; margin-top: 1.65rem; }
+.primary, .textLink { display: inline-flex; align-items: center; gap: .6rem; min-height: 44px; font-weight: 650; }
+.primary { padding: .65rem 1.05rem; background: var(--color-fd-foreground); color: var(--color-fd-background); }
+.primary:hover { background: var(--color-brand); color: var(--color-fd-background); }
+.textLink:hover, .paths a:hover strong, .references a:hover strong { color: var(--color-brand); }
+.page :is(a, summary):focus-visible { outline: 2px solid var(--color-brand); outline-offset: 4px; }
+.drawing { margin: 0; min-width: 0; background: #17272d; color: #ebded1; border: 1px solid #30494f; }
+.drawing svg { display: block; width: 100%; height: auto; max-height: 390px; }
+.drawingLabel, .drawing figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .35rem;
+  padding: .75rem clamp(.75rem, 2vw, 1.25rem);
+  font: 500 .75rem/1.5 var(--font-mono);
+}
+.drawingLabel { border-bottom: 1px solid #30494f; }
+.drawing figcaption { border-top: 1px solid #30494f; }
+.drawingLabel span:first-child { color: #f1ad7f; }
+.chapter { padding-top: clamp(2.2rem, 5vw, 4.4rem); }
+.sectionLead { margin-bottom: 1.4rem; }
+.sectionLead h2 { margin: .35em 0 .25em; font-size: clamp(1.7rem, 3.8vw, 3rem); font-weight: 660; line-height: 1.2; letter-spacing: -.05em; }
+.paths { padding: 0; margin: 0; list-style: none; border-top: 1px solid var(--color-fd-border); }
+.paths a {
+  min-height: 76px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(.65rem, 3vw, 2rem);
+  padding: .8rem clamp(.3rem, 1.5vw, 1rem);
+  border-bottom: 1px solid var(--color-fd-border);
+}
+.paths a:hover, .references a:hover { background: var(--color-fd-accent); }
+.routeCode { color: var(--color-brand); font: 600 .8rem/1 var(--font-mono); }
+.paths strong, .references strong { display: block; margin-bottom: .18rem; font-size: 1rem; font-weight: 650; }
+.paths small, .references small { display: block; color: var(--color-fd-muted-foreground); font-size: .875rem; line-height: 1.55; }
+.references { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); border: 1px solid var(--color-fd-border); }
+.references a { padding: 1rem; }
+.references a + a { border-left: 1px solid var(--color-fd-border); }
+.references strong { display: flex; align-items: center; justify-content: space-between; gap: .35rem; }
+.archive { margin-top: 1rem; padding: 1rem; border: 1px solid var(--color-fd-border); scroll-margin-top: 5rem; }
+.archive summary { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-weight: 650; cursor: pointer; }
+.archive[open] > p { margin: 1rem 0; }
+@media (max-width: 720px) {
+  .hero { grid-template-columns: minmax(0,1fr); }
+  .drawing svg { max-height: 285px; }
+  .references { grid-template-columns: minmax(0,1fr); }
+  .references a + a { border-left: 0; border-top: 1px solid var(--color-fd-border); }
+}
