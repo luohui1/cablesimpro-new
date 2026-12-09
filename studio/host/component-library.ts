@@ -267,7 +267,7 @@ function importAssembly(studio: Studio, params: { spec: string; version?: number
 const EDITABLE_DIMENSIONS = new Set(DIMENSION_KEYS);
 const EDITABLE_MANUFACTURING = new Set([
   'wire_count', 'lay_direction', 'tape_count', 'overlap', 'lay_factor', 'tape_gap',
-  'reverse_binder_count', 'insulated_wires', 'minimum_overlap',
+  'reverse_binder_count', 'insulated_wires', 'minimum_overlap', 'sector_angle_deg', 'sector_rotation_deg', 'sector_angle_deg', 'sector_rotation_deg',
 ]);
 
 
@@ -301,6 +301,8 @@ function registerDefinition(studio: Studio, params: {
     if (key === 'lay_factor' && (typeof value !== 'number' || value < 1)) fail('COMPONENT_MANUFACTURING_INVALID', 'lay_factor 不得小于 1。');
     if (key === 'tape_gap' && (typeof value !== 'number' || value < 0 || value >= 1)) fail('COMPONENT_MANUFACTURING_INVALID', 'tape_gap 必须是有效 SI 间隙。');
     if (key === 'insulated_wires' && typeof value !== 'boolean') fail('COMPONENT_MANUFACTURING_INVALID', 'insulated_wires 必须为布尔值。');
+    if (key === 'sector_angle_deg' && (typeof value !== 'number' || value <= 0 || value > 180)) fail('COMPONENT_MANUFACTURING_INVALID', 'sector_angle_deg 必须在 (0,180] 范围内。');
+    if (key === 'sector_rotation_deg' && (typeof value !== 'number' || value < -360 || value > 360)) fail('COMPONENT_MANUFACTURING_INVALID', 'sector_rotation_deg 必须在 [-360,360] 范围内。');
   }
   const role = params.semantic_role, cap = params.geometry_capability;
   if (role === 'conductor' && !['solid_round', 'helical_wire', 'explicit_profile', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '导体几何能力与角色不匹配。');

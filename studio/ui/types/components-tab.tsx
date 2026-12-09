@@ -44,8 +44,8 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : '操作失败，请查看服务端日志。';
 }
 
-const editableManufacturing = new Set(['wire_count', 'tape_count', 'overlap', 'lay_factor', 'tape_gap', 'reverse_binder_count', 'minimum_overlap', 'insulated_wires']);
-const numericManufacturing = new Set(['wire_count', 'tape_count', 'overlap', 'lay_factor', 'tape_gap', 'reverse_binder_count', 'minimum_overlap']);
+const editableManufacturing = new Set(['wire_count', 'tape_count', 'overlap', 'lay_factor', 'tape_gap', 'reverse_binder_count', 'minimum_overlap', 'insulated_wires', 'sector_angle_deg', 'sector_rotation_deg']);
+const numericManufacturing = new Set(['wire_count', 'tape_count', 'overlap', 'lay_factor', 'tape_gap', 'reverse_binder_count', 'minimum_overlap', 'sector_angle_deg', 'sector_rotation_deg']);
 const dimensionScale = (key: string) => key === 'nominal_area' ? 1e6 : 1000;
 function materializedCable(view: SpecView, assembly: ComponentAssembly | null) {
   const cable = JSON.parse(JSON.stringify(view.entry.payload.cable_type)) as typeof view.entry.payload.cable_type;
