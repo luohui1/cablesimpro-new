@@ -31,8 +31,8 @@ class Periodic(StrictModel):
     initial_current_a: float = Field(ge=0)
     initial_to_reference_resistance_ratio: float = Field(gt=0, le=1)
     steady_joule_rise_k: float = Field(gt=0)
-    rated_response: list[ResponsePoint] = Field(min_length=2, max_length=10000)
-    load_cycle: list[LoadSegment] = Field(min_length=1, max_length=1000)
+    rated_response: list[ResponsePoint] = Field(min_length=2, max_length=2000)
+    load_cycle: list[LoadSegment] = Field(min_length=1, max_length=100)
     response_source: str = Field(min_length=1)
     source: str = Field(min_length=1)
 
