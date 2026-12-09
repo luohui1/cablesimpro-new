@@ -134,7 +134,11 @@ function capabilityFor(role: string, form: string, raw: Raw): GeometryCapability
     if (form === 'solid_round') return 'solid_round';
     return 'not_implemented';
   }
-  if (form === 'corrugated') return role === 'metallic_sheath' ? 'corrugated_shell' : 'not_implemented';
+  if (form === 'corrugated') {
+    const thickness = Number(raw.thickness), depth = Number(raw.corrugation_depth), pitch = Number(raw.corrugation_pitch);
+    return role === 'metallic_sheath' && thickness > 0 && depth > 0 && depth <= .02
+      && pitch >= .002 && pitch <= .2 && depth <= pitch * .5 ? 'corrugated_shell' : 'not_implemented';
+  }
   if (form === 'wires') return 'helical_wire';
   if (form === 'tape') {
     if (raw.tape_application === 'two_tape_gap' && role === 'armour') return 'two_tape';
@@ -163,7 +167,7 @@ function makeDefinition(role: string, form: string, material: string, raw: Raw):
           ? ['仅表示已声明外径包络；单丝构造未指定，不代表真实绞线实体。'] : [];
   const definition: ComponentDefinition = {
     schema_version: 'cablesim.component-definition/1',
-    component_id: 'component/' + slug(role + '-' + form + '-' + (typeof raw.tape_application === 'string' ? raw.tape_application : '') + '-' + material),
+    component_id: 'component/' + slug(role + '-' + form + (capability === 'corrugated_shell' ? '-declared' : '') + '-' + (typeof raw.tape_application === 'string' ? raw.tape_application : '') + '-' + material),
     version: '1.0.0', name: `${ROLE_LABELS[role] ?? role} · ${form}`.slice(0, 120),
     family: familyFor(role), semantic_role: role as ComponentRole, geometry_capability: capability,
     material_ref: material, dimensions_m: {}, manufacturing: form === 'corrugated' ? { form } : {}, source: SOURCE,
@@ -495,7 +499,7 @@ function updateAssembly(studio: Studio, params: {
         source: definition.source, definition_digest: row.definition_sha256 };
     }
     if (update.material_ref && update.material_ref !== instance.material_ref && !update.component_id) {
-      const definition = makeDefinition(instance.semantic_role, String(next.manufacturing.form ?? 'unspecified'), update.material_ref, next.manufacturing);
+      const definition = makeDefinition(instance.semantic_role, String(next.manufacturing.form ?? 'unspecified'), update.material_ref, { ...next.manufacturing, ...next.dimensions_m });
       newDefinitions.set(definition.component_id + '@' + definition.version, definition);
       next = { ...next, component_id: definition.component_id, component_version: definition.version,
         material_ref: update.material_ref, definition_digest: digest(definition) };

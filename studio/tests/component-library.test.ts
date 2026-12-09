@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createApp, type App } from '../host/server.ts';
+import { digest } from '../host/store.ts';
 import type { ComponentAssembly, ComponentCatalog } from '../shared/component-types.ts';
 import type { LibraryEntry } from '../shared/types.ts';
 
@@ -13,7 +14,19 @@ let app: App;
 before(async () => {
   app = createApp({ home, runtime: null });
   const bundled = await app.studio.core.call<LibraryEntry[]>('library.bundled');
-  app.studio.library.seed(bundled, 'component-test');
+  const original = bundled.find(item => item.id === 'public.qifan.yjlw03-110kv-800');
+  assert.ok(original);
+  const noPitch = structuredClone(original);
+  noPitch.id = 'test.corrugation-without-pitch';
+  noPitch.name = '波纹缺节距测试样件';
+  noPitch.family = '波纹缺节距试验';
+  noPitch.state = 'demo';
+  noPitch.source = '由测试构造，非厂家资料';
+  const sheath = noPitch.payload.cable_type.cores[0].layers.find(layer => layer.role === 'metallic_sheath');
+  assert.ok(sheath);
+  delete sheath.corrugation_pitch;
+  noPitch.content_sha256 = digest(noPitch.payload);
+  app.studio.library.seed([...bundled, noPitch], 'component-test');
 });
 
 after(async () => {
@@ -23,7 +36,7 @@ after(async () => {
 
 test('component assembly revisions are immutable and pinned to a product version', async () => {
   const entry = app.studio.library.entries().find(item =>
-    item.payload.cable_type.construction === 'single_core' && item.payload.cable_type.cores.some(core => core.layers.some(layer => layer.role === 'insulation' && layer.thickness > 0)));
+    item.id === 'public.qifan.yjlw03-110kv-800' && item.payload.cable_type.cores.some(core => core.layers.some(layer => layer.role === 'insulation' && layer.thickness > 0)));
   assert.ok(entry, 'bundled product library should contain an insulated cable');
   const version = Number(entry.version);
   const registerOperation = app.studio.operations.get('components.definition.register');
@@ -159,4 +172,38 @@ test('component assembly revisions are immutable and pinned to a product version
     .run(JSON.stringify({ ...(registered as object), name: 'tampered' }), 'component/test-engineer-defined', '1.0.0');
   await assert.rejects(() => catalogOperation.execute({}, { by: 'human' }),
     error => (error as { code?: string }).code === 'COMPONENT_DEFINITION_CORRUPT');
+  app.studio.library.db.prepare('UPDATE component_definition SET body = ? WHERE component_id = ? AND version = ?')
+    .run(JSON.stringify(registered), 'component/test-engineer-defined', '1.0.0');
+});
+
+test('known corrugation stays unavailable until a complete, sourced profile is attached', async () => {
+  const spec = 'test.corrugation-without-pitch';
+  const version = 1;
+  const params = { spec, version };
+  const byHuman = { by: 'human' as const };
+  const original = await app.studio.invoke('components.assembly.import', params, byHuman) as ComponentAssembly;
+  const sheath = original.instances.find(instance => instance.semantic_role === 'metallic_sheath');
+  assert.ok(sheath);
+  assert.equal(sheath.manufacturing.form, 'corrugated');
+  assert.equal(sheath.dimensions_m.corrugation_pitch, undefined, 'legacy-style test record omits pitch');
+  const catalog = await app.studio.invoke('components.catalog', {}, byHuman) as ComponentCatalog;
+  assert.equal(catalog.definitions.find(item => item.component_id === sheath.component_id)?.geometry_capability, 'not_implemented');
+  const declared = {
+    component_id: 'component/test-corrugated-shell', version: '1.0.0', name: '尺寸明确的波纹护套试验用例',
+    family: 'metallic', semantic_role: 'metallic_sheath', geometry_capability: 'corrugated_shell',
+    material_ref: sheath.material_ref, dimensions_m: { thickness: .001, corrugation_depth: .001, corrugation_pitch: .008 },
+    manufacturing: { form: 'corrugated' }, source: { kind: 'drawing', reference: '测试图纸 DRAW-CORR-DEMO' },
+    verification: 'unverified',
+  };
+  await assert.rejects(app.studio.invoke('components.definition.register',
+    { ...declared, dimensions_m: { ...declared.dimensions_m, corrugation_pitch: .001 } }, byHuman),
+  error => (error as { code?: string }).code === 'COMPONENT_CORRUGATION_DIMENSIONS_REQUIRED');
+  await app.studio.invoke('components.definition.register', declared, byHuman);
+  const revised = await app.studio.invoke('components.assembly.update', {
+    ...params, expected_assembly_sha256: original.assembly_sha256,
+    updates: [{ instance_id: sheath.instance_id, component_id: declared.component_id, component_version: declared.version }],
+  }, byHuman) as ComponentAssembly;
+  const updated = revised.instances.find(instance => instance.instance_id === sheath.instance_id);
+  assert.deepEqual(updated?.dimensions_m, { ...sheath.dimensions_m, ...declared.dimensions_m });
+  assert.equal(updated?.source.reference, declared.source.reference);
 });

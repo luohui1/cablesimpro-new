@@ -351,7 +351,15 @@ export function ComponentsTab({ view }: Props) {
             const key = value ?? '';
             setDraftComponentKey(key);
             const definition = compatibleDefinitions.find(item => item.component_id + '@' + item.version === key);
-            if (definition) setDraftMaterialRef(definition.material_ref);
+            if (!definition) return;
+            setDraftMaterialRef(definition.material_ref);
+            const sameDefinition = key === selected.component_id + '@' + selected.component_version;
+            const dimensions = sameDefinition ? selected.dimensions_m : { ...selected.dimensions_m, ...definition.dimensions_m };
+            setDraftDimensions(Object.fromEntries(Object.entries(dimensions).map(([name, number]) => [name, String(number * dimensionScale(name))])));
+            const manufacturing = sameDefinition ? selected.manufacturing : { ...selected.manufacturing, ...definition.manufacturing };
+            setDraftManufacturing(Object.fromEntries(Object.entries(manufacturing).filter(([name]) => editableManufacturing.has(name))
+              .map(([name, value]) => [name, String(value)])));
+            setDraftLayDirection(typeof manufacturing.lay_direction === 'string' ? manufacturing.lay_direction : '');
           }}>
             <SelectTrigger className="w-full"><SelectValue placeholder="选择组件定义" /></SelectTrigger>
             <SelectContent>{compatibleDefinitions.map(item => <SelectItem key={item.component_id + '@' + item.version} value={item.component_id + '@' + item.version}>{item.name} · {item.component_id}@{item.version}</SelectItem>)}</SelectContent>
