@@ -566,7 +566,7 @@ function saveGeometry(studio: Studio, record: ComponentGeometry): ComponentGeome
 async function buildGeometry(studio: Studio, assembly: ComponentAssembly, entry: LibraryEntry): Promise<ComponentGeometry> {
   const definitions = new Map(listDefinitions(studio).map(item => [`${item.component_id}@${item.version}`, item]));
   const unsupported = assembly.instances.map(instance => ({ instance, definition: definitions.get(`${instance.component_id}@${instance.component_version}`) }))
-    .filter(({ instance, definition }) => !definition || definition.geometry_capability === 'not_implemented'
+    .filter(({ instance, definition }) => !definition || digest(definition) !== instance.definition_digest || definition.geometry_capability === 'not_implemented'
       || (instance.semantic_role === 'conductor' && !['solid_round', 'stranded_round', 'sectoral'].includes(String(instance.manufacturing.form)))
       || (instance.manufacturing.form === 'tape' && (instance.manufacturing.tape_application !== 'single_gap' && instance.manufacturing.tape_application !== 'two_tape_gap'
         || Number(instance.manufacturing.overlap ?? 0) > 0)));

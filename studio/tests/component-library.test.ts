@@ -36,7 +36,9 @@ test('component assembly revisions are immutable and pinned to a product version
     'component operations must be registered by the production Studio host');
   const catalog = await catalogOperation.execute({}, { by: 'human' }) as ComponentCatalog;
   assert.ok(catalog.roles.length >= 15, 'component role templates should be exposed to the UI');
-  const material = entry.payload.materials[0]!;
+  const insulationLayer = entry.payload.cable_type.cores.flatMap(core => core.layers).find(layer => layer.role === 'insulation' && layer.thickness > 0);
+  assert.ok(insulationLayer);
+  const material = entry.payload.materials.find(item => item.id === insulationLayer.material)!;
   const registered = await registerOperation.execute({ component_id: 'component/test-engineer-defined', version: '1.0.0',
     name: '工程师自定义绝缘组件', family: 'polymer', semantic_role: 'insulation', geometry_capability: 'concentric_layer',
     material_ref: material.id, dimensions_m: { thickness: .002 }, manufacturing: { form: 'smooth' },
@@ -52,20 +54,29 @@ test('component assembly revisions are immutable and pinned to a product version
   assert.ok(insulation, 'assembly should include a dimensioned insulation component');
   const originalThickness = insulation.dimensions_m.thickness;
   const alternateMaterial = entry.payload.materials.find(material => material.id !== insulation.material_ref);
-  const revised = await updateOperation.execute({
+  const attached = await updateOperation.execute({
     spec: entry.id, version, expected_assembly_sha256: original.assembly_sha256,
-    updates: [{ instance_id: insulation.instance_id, dimensions_m: { thickness: originalThickness * 1.05 },
-      ...(alternateMaterial ? { material_ref: alternateMaterial.id } : {}) }],
+    updates: [{ instance_id: insulation.instance_id, component_id: 'component/test-engineer-defined', component_version: '1.0.0',
+      dimensions_m: { thickness: originalThickness * 1.05 } }],
   }, { by: 'human' }) as ComponentAssembly;
+  const attachedInsulation = attached.instances.find(item => item.instance_id === insulation.instance_id)!;
+  assert.equal(attachedInsulation.component_id, 'component/test-engineer-defined');
+  assert.equal(attachedInsulation.component_version, '1.0.0');
+  assert.equal(attachedInsulation.material_ref, insulation.material_ref);
+  assert.equal(attachedInsulation.definition_digest.length, 64);
+  assert.equal(attachedInsulation.dimensions_m.thickness, originalThickness * 1.05);
 
-  assert.equal(revised.revision, original.revision + 1);
+  const revised = alternateMaterial ? await updateOperation.execute({
+    spec: entry.id, version, expected_assembly_sha256: attached.assembly_sha256,
+    updates: [{ instance_id: insulation.instance_id, material_ref: alternateMaterial.id }],
+  }, { by: 'human' }) as ComponentAssembly : attached;
+
+  assert.equal(revised.revision, original.revision + (alternateMaterial ? 2 : 1));
   assert.notEqual(revised.assembly_sha256, original.assembly_sha256);
-  assert.equal(revised.instances.find(item => item.instance_id === insulation.instance_id)?.dimensions_m.thickness,
-    originalThickness * 1.05);
   if (alternateMaterial) {
     const changed = revised.instances.find(item => item.instance_id === insulation.instance_id)!;
     assert.equal(changed.material_ref, alternateMaterial.id);
-    assert.notEqual(changed.component_id, insulation.component_id);
+    assert.notEqual(changed.component_id, attachedInsulation.component_id);
     assert.equal(changed.definition_digest.length, 64);
   }
 
