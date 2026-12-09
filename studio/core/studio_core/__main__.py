@@ -12,7 +12,7 @@ import threading
 from backend.kernel.catalogue_core import mainstream, mainstream_lv, mainstream_lv_mixed, mainstream_mv_pilot
 
 from . import CoreError
-from . import catalogue, correction, designation, geometry, layouts, library, methods, product, proposal, rating_preflight, scene, specification, structure, study, tables, air_rating
+from . import catalogue, correction, designation, geometry, layouts, library, methods, product, proposal, rating_preflight, scene, specification, structure, study, tables, air_rating, periodic_rating
 
 _library_lock = threading.Lock()
 _write_lock = threading.Lock()
@@ -78,6 +78,7 @@ HANDLERS = {
     'scene.preview': lambda scene: study.preview(scene),
     'study.rate': lambda scene: study.rate(scene),
     'air-rating.run': air_rating.run,
+    'periodic-rating.run': periodic_rating.run,
     'study.preflight': rating_preflight.preflight,
     'study.sweep': lambda scene, variable, values: study.sweep(scene, variable, values),
     'study.select': lambda scene, candidates, target_current_a: study.select(scene, candidates, target_current_a),
