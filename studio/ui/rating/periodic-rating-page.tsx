@@ -292,7 +292,7 @@ function Summary({ record }: { record: PeriodicRatingRecord }) {
       return <div className="rounded-xl border border-line p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="m-0 text-sm font-semibold">导体温限对照</h3>
-          <Badge variant={margin >= 0 ? 'success' : 'danger'}>{margin >= 0 ? '在声明温限内' : '超过声明温限'}</Badge>
+          <Badge variant={margin >= 0 ? 'success' : 'error'}>{margin >= 0 ? '在声明温限内' : '超过声明温限'}</Badge>
         </div>
         <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3">
           <div><div className="text-xs text-ink-2">周期峰值绝对温度</div><div className="mt-1 text-xl font-semibold tabular-nums">{absolutePeak.toFixed(2)} °C</div></div>
@@ -337,8 +337,8 @@ export function PeriodicRatingPage() {
   const [initialCurrent, setInitialCurrent] = useState('');
   const [resistanceRatio, setResistanceRatio] = useState('');
   const [steadyRise, setSteadyRise] = useState('');
-  const [ambientTemperature, setAmbientTemperature] = useState('25');
-  const [conductorLimit, setConductorLimit] = useState('90');
+  const [ambientTemperature, setAmbientTemperature] = useState('');
+  const [conductorLimit, setConductorLimit] = useState('');
   const [temperatureLimitSource, setTemperatureLimitSource] = useState('');
   const [response, setResponse] = useState<ResponsePoint[]>([{ time_s: '0', rise_k: '0' }, { time_s: '', rise_k: '' }]);
   const [segments, setSegments] = useState<LoadSegment[]>([{ duration_s: '', current_a: '' }]);
