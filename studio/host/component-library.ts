@@ -312,6 +312,16 @@ function registerDefinition(studio: Studio, params: {
   if (role === 'binder' && !['concentric_layer', 'helical_tape', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '包带几何能力与角色不匹配。');
   if (role === 'tape' && !['helical_tape', 'two_tape', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '带材几何能力与角色不匹配。');
   if (role === 'water_blocking' && !['profile_offset', 'helical_tape', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '阻水层几何能力与角色不匹配。');
+  const form = String(params.manufacturing?.form ?? '');
+  const tapeApplication = String(params.manufacturing?.tape_application ?? '');
+  const overlap = params.manufacturing?.overlap;
+  if (cap === 'solid_round' && !(role === 'conductor' && form === 'solid_round')) fail('COMPONENT_GEOMETRY_FORM_MISMATCH', 'solid_round 必须对应实心圆导体构造。');
+  if (cap === 'helical_wire' && !((role === 'conductor' && form === 'stranded_round') || (['metallic_screen', 'armour'].includes(role) && form === 'wires'))) fail('COMPONENT_GEOMETRY_FORM_MISMATCH', 'helical_wire 必须对应圆绞导体或真实螺旋金属丝构造。');
+  if (cap === 'explicit_profile' && !(role === 'conductor' && form === 'sectoral')) fail('COMPONENT_GEOMETRY_FORM_MISMATCH', 'explicit_profile 当前只开放扇形导体显式轮廓。');
+  if (cap === 'helical_tape' && !(form === 'tape' && tapeApplication === 'single_gap' && overlap == null && role !== 'armour')) fail('COMPONENT_GEOMETRY_FORM_MISMATCH', 'helical_tape 必须对应无搭盖单带间隙绕包。');
+  if (cap === 'two_tape' && !(role === 'armour' && form === 'tape' && tapeApplication === 'two_tape_gap' && overlap == null)) fail('COMPONENT_GEOMETRY_FORM_MISMATCH', 'two_tape 必须对应双带间隙铠装。');
+  if (cap === 'concentric_layer' && form === 'corrugated') fail('COMPONENT_GEOMETRY_FORM_MISMATCH', '波纹层不能声明为连续同心圆环实体。');
+  if (cap === 'profile_offset' && role !== 'filler') fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', 'profile_offset 当前仅开放填充组件。');
   const definition: ComponentDefinition = {
     schema_version: 'cablesim.component-definition/1', component_id: params.component_id, version: params.version,
     name: params.name, family: params.family as ComponentDefinition['family'], semantic_role: role as ComponentRole,

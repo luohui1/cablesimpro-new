@@ -98,7 +98,7 @@ export function ComponentsTab({ view }: Props) {
   const [newComponentClause, setNewComponentClause] = useState('');
   const [newComponentVerification, setNewComponentVerification] = useState('unverified');
   const [newComponentDimensions, setNewComponentDimensions] = useState('{}');
-  const [newComponentManufacturing, setNewComponentManufacturing] = useState('{}');
+  const [newComponentManufacturing, setNewComponentManufacturing] = useState('{\n  "form": "smooth"\n}');
   const assemblyQuery = useQuery({
     queryKey: assemblyKey,
     queryFn: () => api.op<ComponentAssembly | null>('components.assembly.get', { spec, version }),
@@ -244,6 +244,11 @@ export function ComponentsTab({ view }: Props) {
             setNewComponentCapability(role === 'conductor' ? 'solid_round' : role === 'metallic_screen' || role === 'armour' ? 'helical_wire'
               : role === 'filler' ? 'profile_offset' : role === 'binder' || role === 'tape' ? 'helical_tape'
                 : role === 'water_blocking' ? 'not_implemented' : 'concentric_layer');
+            setNewComponentManufacturing(role === 'conductor' ? '{\n  "form": "solid_round"\n}'
+              : role === 'metallic_screen' || role === 'armour' ? '{\n  "form": "wires"\n}'
+                : role === 'binder' || role === 'tape' ? '{\n  "form": "tape",\n  "tape_application": "single_gap"\n}'
+                  : role === 'filler' || role === 'water_blocking' ? '{}' : '{\n  "form": "smooth"\n}');
+            setNewComponentDimensions('{}');
           }}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent>{(catalogQuery.data?.roles ?? []).filter((item, index, all) => all.findIndex(other => other.semantic_role === item.semantic_role) === index).map(item => <SelectItem key={item.semantic_role} value={item.semantic_role}>{ROLE_NAMES[item.semantic_role] ?? item.semantic_role}</SelectItem>)}</SelectContent></Select></label>
           <label className="grid gap-1 text-xs text-ink-2"><span>几何能力</span><Select value={newComponentCapability} onValueChange={value => setNewComponentCapability(value ?? 'not_implemented')}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent>{['solid_round','concentric_layer','profile_offset','helical_wire','helical_tape','two_tape','explicit_profile','not_implemented'].map(value => <SelectItem key={value} value={value}>{capabilityNames[value] ?? value}</SelectItem>)}</SelectContent></Select></label>
           <label className="grid gap-1 text-xs text-ink-2"><span>材料引用</span><Select value={newComponentMaterial} onValueChange={value => setNewComponentMaterial(value ?? '')}><SelectTrigger className="w-full"><SelectValue placeholder="选择已登记材料" /></SelectTrigger><SelectContent>{view.entry.payload.materials.map(material => <SelectItem key={material.id} value={material.id}>{material.label} · {material.id}</SelectItem>)}</SelectContent></Select></label>
