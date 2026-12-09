@@ -118,8 +118,6 @@ def prepare_air(document: dict, parameters: dict) -> AirRating:
     points = section["placements"]
     if {point.get("cable") for point in points} != {row["id"] for row in circuit["cables"]}:
         raise FieldValueError("布置对象与回路三相不一致。", "input.sections.0.placements")
-    if any(abs(point.get("z", 0.0) - points[0].get("z", 0.0)) > 1e-9 for point in points):
-        raise FieldValueError("当前自由空气 trefoil 只接受同一水平截面，垂直分层排列明确未覆盖。", "input.sections.0.placements")
     cond = cable["cores"][0]["conductor"]
     if cond.get("form") not in ("stranded_round", "stranded_round_compacted") or cond.get("r20") is None:
         raise FieldValueError("需要有来源的圆绞合导体直径与 20 °C 直流电阻。", "input.cable_types.0.cores.0.conductor")
@@ -148,13 +146,16 @@ def prepare_air(document: dict, parameters: dict) -> AirRating:
             distance = ((left["x"] - right["x"]) ** 2 + (left["z"] - right["z"]) ** 2) ** .5
             if abs(distance - diameter) > max(1e-8, diameter * 1e-5):
                 raise FieldValueError("IEC 表3 trefoil 布置要求三根电缆相切；当前间距不满足。", "input.sections.0.placements")
-    parameters_required = ("ks", "kp", "eddy", "source")
+    parameters_required = ("ks", "kp", "eddy", "source", "wall_clearance_m")
     missing = [key for key in parameters_required if key not in parameters]
     if missing:
         raise FieldValueError("缺少电气参数或其来源：" + "、".join(missing), "parameters")
     if parameters["eddy"] not in ("ignored", "trefoil"):
         raise FieldValueError("护套涡流选项无效。", "parameters.eddy")
-    ambient = section["medium"]["surface_temperature"] - 273.15
+    air_temperature = section["medium"].get("air_temperature")
+    if air_temperature is None:
+        raise FieldValueError("空气敷设必须明确提供空气温度，不能复用地下工况的地表温度。", "input.sections.0.medium.air_temperature")
+    ambient = air_temperature - 273.15
     installation = {
         "support": parameters.get("air_support", "ladder_cleats"),
         "surface_condition": "served_or_nonmetallic",
