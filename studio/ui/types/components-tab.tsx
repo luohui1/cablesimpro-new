@@ -51,12 +51,17 @@ function materializedCable(view: SpecView, assembly: ComponentAssembly | null) {
   if (!assembly) return cable;
   for (const instance of assembly.instances) {
     const core = instance.target === 'core' ? cable.cores.find(item => item.id === instance.core_id) : undefined;
-    const target = instance.semantic_role === 'conductor'
-      ? core?.conductor
-      : instance.target === 'core'
-        ? core?.layers.find(layer => layer.role === instance.semantic_role)
-        : cable.common_layers.find(layer => layer.role === instance.semantic_role);
-    if (target) Object.assign(target, instance.dimensions_m, instance.manufacturing, { material: instance.material_ref });
+    let target: Record<string, unknown> | undefined;
+    if (instance.target === 'core' && instance.source_key === 'conductor') target = core?.conductor as unknown as Record<string, unknown>;
+    else if (instance.target === 'core' && instance.source_key.startsWith('layer:')) {
+      const index = Number(instance.source_key.slice('layer:'.length));
+      target = Number.isSafeInteger(index) && index >= 0 ? core?.layers[index] as unknown as Record<string, unknown> : undefined;
+    } else if (instance.target === 'common' && instance.source_key.startsWith('common:')) {
+      const index = Number(instance.source_key.slice('common:'.length));
+      target = Number.isSafeInteger(index) && index >= 0 ? cable.common_layers[index] as unknown as Record<string, unknown> : undefined;
+    }
+    if (!target || target.role !== instance.semantic_role) throw new Error('组件实例无法映射到原始型号结构：' + instance.instance_id);
+    Object.assign(target, instance.dimensions_m, instance.manufacturing, { material: instance.material_ref });
   }
   return cable;
 }
