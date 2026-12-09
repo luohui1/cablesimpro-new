@@ -318,7 +318,9 @@ export function PeriodicRatingPage() {
   });
   const importFemArtifact = () => {
     try {
-      const value = JSON.parse(femArtifactText) as Record<string, unknown>;
+      const parsed = JSON.parse(femArtifactText) as Record<string, unknown>;
+      const value = (parsed['x-cablesim.emergency-input'] && typeof parsed['x-cablesim.emergency-input'] === 'object'
+        ? parsed['x-cablesim.emergency-input'] : parsed) as Record<string, unknown>;
       if (value.schema_version !== 'cablesim.iec60853-emergency/1' || value.scope !== 'thermally_isolated_circuit') {
         throw new Error('工件版本或热对象范围不匹配；请粘贴 cablesim.simulation 的 x-cablesim.emergency-input JSON。');
       }
@@ -375,7 +377,7 @@ export function PeriodicRatingPage() {
               <p className="mt-1 text-sm text-ink-2">将 cablesim.simulation 的 x-cablesim.emergency-input 工件粘贴到这里，载入真实仿真阶跃响应；只有响应末点达到声明稳态温升时才接受。</p>
             </div>
             <Textarea rows={4} value={femArtifactText} onChange={event => setFemArtifactText(event.target.value)}
-              placeholder="粘贴 x-cablesim.emergency-input JSON 工件" />
+              placeholder="粘贴 x-cablesim.emergency-input JSON 工件或其 artifact 对象" />
             <div><Button type="button" variant="outline" size="sm" disabled={!femArtifactText.trim()} onClick={importFemArtifact}>导入 FEM 响应工件</Button></div>
           </section>
           <section className="grid gap-3 border-b border-line pb-5">
