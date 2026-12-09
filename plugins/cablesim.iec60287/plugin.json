@@ -3221,14 +3221,14 @@
         "cases": []
       },
       "limitations": [
-        "仅三根等负荷单芯电缆接触品字形排列；支持 IEC 表3非连续梯架/夹具或垂直墙面对应分支。",
+        "仅三根等负荷单芯电缆接触品字形排列；支持 IEC 表3非连续梯架/夹具且至相邻墙面净距不小于0.5D*e。",
         "不覆盖连续托架、平排/垂直排列、桥架多层、封闭沟道、强迫通风、风速影响或相邻热源。",
         "不覆盖铠装、皱纹护套、三芯成缆、多芯电缆、非等负荷及不相切布置。",
         "IEC 60287-2-1:2023 §4.2.1.2 直射日照仅接受表4表面材料或有来源的吸收系数及显式辐照度。",
         "当前方法尚无独立公开载流量基准复算；完成基准校核前不作为已验证交付方法。"
       ],
       "category": "calculation",
-      "description": "IEC 60287-2-1:2023 §4.2.1 自由空气热边界；当前仅覆盖三根等负荷单芯电缆接触品字形，非连续梯架/夹具或垂直墙面表3分支；支持有依据的直射日照输入。",
+      "description": "IEC 60287-2-1:2023 §4.2.1 自由空气热边界；当前仅覆盖三根等负荷单芯电缆接触品字形，非连续梯架/夹具及表3 installation 3 墙面净距要求；支持有依据的直射日照输入。",
       "parameter_schema": {
         "type": "object",
         "additionalProperties": false,
@@ -3298,11 +3298,10 @@
           "air_support": {
             "type": "string",
             "enum": [
-              "ladder_cleats",
-              "vertical_wall"
+              "ladder_cleats"
             ],
             "title": "支承方式",
-            "description": "仅限 IEC 表3 installation 3 梯架/夹具，或 installation 10 垂直墙面。",
+            "description": "仅限 IEC 表3 installation 3 非连续梯架/夹具。",
             "x-unit": {
               "si": null,
               "display": null,
@@ -3383,9 +3382,9 @@
             "type": "number",
             "exclusiveMinimum": 0,
             "maximum": 2000,
-            "default": 1030,
+            "default": 1000,
             "title": "太阳辐照度",
-            "description": "IEC 60287-2-1:2023 §4.2.1.2 对多数纬度采用1030 W/m²；优先采用当地测量/设计值。",
+            "description": "IEC 60287-2-1:2023 §4.2.1.2 对多数纬度采用 10^3 W/m²；优先采用当地测量/设计值。",
             "x-unit": {
               "si": "W/m²",
               "display": "W/m²",
@@ -3397,7 +3396,7 @@
             "x-level": "advanced",
             "x-default-basis": {
               "kind": "standard",
-              "reference": "IEC 60287-2-1:2023 §4.2.1.2；默认值可被当地有来源数值覆盖。"
+              "reference": "IEC 60287-2-1:2023 §4.2.1.2；默认值为1000 W/m²，可被当地有来源数值覆盖。"
             }
           },
           "target_current_a": {
@@ -3443,6 +3442,21 @@
             "x-group": "evidence",
             "x-order": 1,
             "x-level": "basic"
+          },
+          "wall_clearance_m": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "title": "墙面净距",
+            "description": "梯架/夹具至相邻墙面的净距；IEC 表3 installation 3 要求不小于 0.5D*e。",
+            "x-unit": {
+              "si": "m",
+              "display": "mm",
+              "scale": 1000,
+              "offset": 0
+            },
+            "x-group": "operating",
+            "x-order": 1,
+            "x-level": "basic"
           }
         },
         "required": [
@@ -3451,7 +3465,8 @@
           "eddy",
           "air_support",
           "direct_solar",
-          "source"
+          "source",
+          "wall_clearance_m"
         ],
         "$defs": {
           "contract_Solver": {
