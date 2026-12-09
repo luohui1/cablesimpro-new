@@ -43,7 +43,7 @@ function ProjectList({ items, remembered }: { items: ProjectMeta[]; remembered?:
     <div className="min-h-0 min-w-0 flex-1 overflow-auto px-4 pb-6 sm:px-6">
       <EntryHero title="载流量工程"
         search={<EntrySearch label="搜索载流量工程" placeholder="搜索已保存的工程" value={query} onChange={setQuery} />}
-        actions={<><NewCalculation /><Link to="/air-rating" className={buttonVariants({ variant: 'outline' })}><Icon name="action/play" data-icon="inline-start" />空气敷设计算</Link><Link to="/library" className={buttonVariants({ variant: 'outline' })}><Icon name="nav/library" data-icon="inline-start" />打开型号库</Link></>} />
+        actions={<><NewCalculation /><Link to="/air-rating" className={buttonVariants({ variant: 'outline' })}><Icon name="action/play" data-icon="inline-start" />空气敷设计算</Link><Link to="/periodic-rating" className={buttonVariants({ variant: 'outline' })}><Icon name="action/history" data-icon="inline-start" />周期负荷温升</Link><Link to="/library" className={buttonVariants({ variant: 'outline' })}><Icon name="nav/library" data-icon="inline-start" />打开型号库</Link></>} />
       <section className="mx-auto w-full max-w-2xl" aria-labelledby="saved-projects">
         <div className="mb-1 flex min-w-0 items-center justify-between gap-3 border-b border-line px-2 pb-2">
           <h2 id="saved-projects" className="m-0 text-sm font-semibold text-ink">{term ? '搜索结果' : '最近工程'}</h2>
