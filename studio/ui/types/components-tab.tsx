@@ -44,7 +44,12 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : '操作失败，请查看服务端日志。';
 }
 
-const editableManufacturing = new Set(['wire_count', 'tape_count', 'overlap', 'lay_factor', 'tape_gap', 'reverse_binder_count', 'minimum_overlap']);
+const editableManufacturing = new Set(['form', 'tape_application', 'wire_count', 'tape_count', 'overlap', 'lay_factor', 'tape_gap', 'reverse_binder_count', 'minimum_overlap', 'insulated_wires']);
+const numericManufacturing = new Set(['wire_count', 'tape_count', 'overlap', 'lay_factor', 'tape_gap', 'reverse_binder_count', 'minimum_overlap']);
+const enumManufacturing: Record<string, string[]> = {
+  form: ['smooth', 'solid_round', 'stranded_round', 'stranded_round_compacted', 'segmental', 'sectoral', 'hollow', 'wires', 'tape', 'corrugated', 'unspecified'],
+  tape_application: ['single_gap', 'two_tape_gap', 'helical_overlap'],
+};
 const dimensionScale = (key: string) => key === 'nominal_area' ? 1e6 : 1000;
 function materializedCable(view: SpecView, assembly: ComponentAssembly | null) {
   const cable = JSON.parse(JSON.stringify(view.entry.payload.cable_type)) as typeof view.entry.payload.cable_type;
@@ -165,7 +170,7 @@ export function ComponentsTab({ view }: Props) {
       const dimensions_m = Object.fromEntries(Object.entries(draftDimensions).filter(([, value]) => value.trim() !== '')
         .map(([key, value]) => [key, Number(value) / dimensionScale(key)]));
       const manufacturing = Object.fromEntries(Object.entries(draftManufacturing).filter(([, value]) => value.trim() !== '')
-        .map(([key, value]) => [key, Number(value)]));
+        .map(([key, value]) => [key, key === 'insulated_wires' ? value === 'true' : numericManufacturing.has(key) ? Number(value) : value]));
       if (draftLayDirection && draftLayDirection !== selected.manufacturing.lay_direction) manufacturing.lay_direction = draftLayDirection;
       const [component_id, component_version] = draftComponentKey.split('@');
       return api.op<ComponentAssembly>('components.assembly.update', { spec, version, expected_assembly_sha256: assembly.assembly_sha256,
@@ -197,14 +202,15 @@ export function ComponentsTab({ view }: Props) {
     || draftComponentKey !== selected.component_id + '@' + selected.component_version
     || draftLayDirection !== (typeof selected.manufacturing.lay_direction === 'string' ? selected.manufacturing.lay_direction : '')
     || Object.entries(draftDimensions).some(([key, value]) => value.trim() !== '' && Number(value) / dimensionScale(key) !== selected.dimensions_m[key])
-    || Object.entries(draftManufacturing).some(([key, value]) => value.trim() !== '' && Number(value) !== Number(selected.manufacturing[key]))));
+    || Object.entries(draftManufacturing).some(([key, value]) => value.trim() !== '' && String(selected.manufacturing[key]) !== value)));
   useEffect(() => {
     if (!selected) { setDraftDimensions({}); setDraftManufacturing({}); setDraftMaterialRef(''); setDraftLayDirection(''); setDraftComponentKey(''); return; }
     setDraftMaterialRef(selected.material_ref);
     setDraftComponentKey(selected.component_id + '@' + selected.component_version);
     setDraftLayDirection(typeof selected.manufacturing.lay_direction === 'string' ? selected.manufacturing.lay_direction : '');
     setDraftDimensions(Object.fromEntries(Object.entries(selected.dimensions_m).map(([key, value]) => [key, String(value * dimensionScale(key))])));
-    setDraftManufacturing(Object.fromEntries(Object.entries(selected.manufacturing).filter(([key, value]) => editableManufacturing.has(key) && typeof value === 'number')
+    setDraftManufacturing(Object.fromEntries(Object.entries(selected.manufacturing).filter(([key, value]) => editableManufacturing.has(key)
+      && (typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean'))
       .map(([key, value]) => [key, String(value)])));
   }, [selectedInstance, assembly?.assembly_sha256]);
   const materialized = useMemo(() => materializedCable(view, assembly), [view, assembly]);
@@ -332,8 +338,11 @@ export function ComponentsTab({ view }: Props) {
         </div>}
         {Object.keys(draftManufacturing).length > 0 && <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
           {Object.entries(draftManufacturing).map(([key, value]) => <label key={key} className="grid gap-1 text-xs text-ink-2">
-            <span>{key} · {key === 'overlap' || key === 'minimum_overlap' ? '比例' : key === 'tape_gap' ? 'm' : key === 'lay_factor' ? '系数' : key === 'lay_direction' ? '方向' : '制造参数'}</span>
-            <Input type="number" step="any" value={value} onChange={event => setDraftManufacturing(current => ({ ...current, [key]: event.target.value }))} />
+            <span>{key} · {key === 'overlap' || key === 'minimum_overlap' ? '比例' : key === 'tape_gap' ? 'm' : key === 'lay_factor' ? '系数' : '制造参数'}</span>
+            {enumManufacturing[key] ? <Select value={value} onValueChange={next => setDraftManufacturing(current => ({ ...current, [key]: next ?? '' }))}>
+              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent>{enumManufacturing[key].map(option => <SelectItem key={option} value={option}>{option}</SelectItem>)}</SelectContent>
+            </Select> : key === 'insulated_wires' ? <div className="flex h-9 items-center gap-2"><Checkbox checked={value === 'true'} onCheckedChange={checked => setDraftManufacturing(current => ({ ...current, [key]: checked ? 'true' : 'false' }))} /><span>{value === 'true' ? '是' : '否'}</span></div>
+              : <Input type="number" step="any" value={value} onChange={event => setDraftManufacturing(current => ({ ...current, [key]: event.target.value }))} />}
           </label>)}
         </div>}
         {updateError && <Alert variant="destructive"><AlertTitle>组件修订保存失败</AlertTitle><AlertDescription>{updateError}</AlertDescription></Alert>}
