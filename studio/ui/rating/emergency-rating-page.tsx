@@ -75,7 +75,6 @@ function EmergencyCurve({ rows }: { rows: EmergencyCurvePoint[] }) {
     <div className="rounded-lg border border-line bg-subtle/40 p-3">
       <svg viewBox="0 0 620 150" role="img" aria-label="各已提供阶跃响应节点对应的允许应急电流" className="h-36 w-full">
         <path d="M42 34 H578 M42 76 H578 M42 118 H578" stroke="currentColor" opacity=".12" fill="none" />
-        {rows.length > 1 && <path d={path} stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />}
         {plotted.map(row => <g key={row.time_s}>
           <circle cx={row.x} cy={row.y} r="4.5" fill="currentColor">
             <title>{secondsText(row.time_s)} · {row.permissible_current_a.toFixed(1)} A</title>
