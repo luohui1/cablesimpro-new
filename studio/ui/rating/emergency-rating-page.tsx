@@ -91,6 +91,38 @@ function EmergencyCurve({ rows }: { rows: EmergencyCurvePoint[] }) {
   </section>;
 }
 
+function EmergencyStepResponseChart({ rows }: { rows: EmergencyRatingRecord['input']['rated_response'] }) {
+  if (!rows.length) return null;
+  const maxTime = Math.max(...rows.map(row => row.time_s), 1);
+  const maxRise = Math.max(...rows.map(row => row.rise_k), 1e-9);
+  const points = rows.map(row => ({
+    x: 42 + (row.time_s / maxTime) * 536,
+    y: 118 - (row.rise_k / maxRise) * 84,
+  }));
+  const path = points.map((point, index) => (index ? 'L' : 'M') + point.x.toFixed(1) + ' ' + point.y.toFixed(1)).join(' ');
+  return <section className="grid gap-2">
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="m-0 text-sm font-semibold">输入阶跃温升响应</h3>
+      <span className="text-xs text-ink-2">来源曲线 · K / s</span>
+    </div>
+    <div className="rounded-lg border border-line bg-subtle/40 p-3">
+      <svg viewBox="0 0 620 150" role="img" aria-label="输入额定阶跃响应温升随时间变化" className="h-36 w-full">
+        <path d="M42 34 H578 M42 76 H578 M42 118 H578" stroke="currentColor" opacity=".12" fill="none" />
+        {rows.length > 1 && <path d={path} stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />}
+        {points.map((point, index) => <g key={rows[index].time_s}>
+          <circle cx={point.x} cy={point.y} r="4" fill="currentColor">
+            <title>{secondsText(rows[index].time_s)} · {rows[index].rise_k.toFixed(2)} K</title>
+          </circle>
+        </g>)}
+        <text x="42" y="143" fontSize="10" fill="currentColor" opacity=".65">0 s</text>
+        <text x="578" y="143" fontSize="10" textAnchor="end" fill="currentColor" opacity=".65">{secondsText(maxTime)}</text>
+        <text x="42" y="25" fontSize="10" fill="currentColor" opacity=".65">{maxRise.toFixed(2)} K</text>
+      </svg>
+      <p className="m-0 text-xs text-ink-2">只显示已提供响应节点；单节点参考算例不在节点之间插值，也不对未观测尾部外推。</p>
+    </div>
+  </section>;
+}
+
 function escapeHtml(value: unknown): string {
   const escaped: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   return String(value ?? '').replace(/[&<>"']/g, character => escaped[character] ?? character);
@@ -175,6 +207,7 @@ function EmergencySummary({ record }: { record: EmergencyRatingRecord }) {
           ? <p className="mt-2 mb-0 text-sm text-ink-2">安全时间下界 {secondsText(duration.safe_duration_s ?? 0)}；按已提供节点线性插值的阈值估计为 {secondsText(duration.estimated_time_s ?? 0)}；括区 {duration.bracket_s ? duration.bracket_s.map(secondsText).join(' – ') : '—'}。插值时刻是估计，不是额外验证点。</p>
           : <p className="mt-2 mb-0 text-sm text-ink-2">在已提供响应范围内未达到阈值；只记录观察范围 {secondsText(duration.observed_duration_s ?? 0)}，不对响应尾部外推。</p>}
     </div>}
+    <EmergencyStepResponseChart rows={record.input.rated_response} />
     <EmergencyCurve rows={result.current_curve} />
     <div className="overflow-x-auto rounded-lg border border-line">
       <table className="w-full min-w-[420px] text-sm">
