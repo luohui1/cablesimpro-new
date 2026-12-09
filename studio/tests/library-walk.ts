@@ -57,6 +57,10 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
   };
   const tab = (name: string) => page.getByRole('tab', { name, exact: true }).click();
   const title = (key: string) => page.getByRole('heading', { level: 1, name: new RegExp(key) }).waitFor();
+  const openDetails = async (name: RegExp) => {
+    const details = page.getByRole('button', { name });
+    if (await details.getAttribute('aria-expanded') !== 'true') await details.click();
+  };
 
   try {
     // ---- The library and the import ----
@@ -148,10 +152,7 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
     // ---- The workspace of one size ----
     await page.getByRole('img', { name: '3×240 实际尺寸断面' }).waitFor();
     // These detailed values are intentionally disclosed from the compact summary.
-    for (const name of [/^完整结构参数/, /^分层结构/]) {
-      const details = page.getByRole('button', { name });
-      if (await details.getAttribute('aria-expanded') !== 'true') await details.click();
-    }
+    for (const name of [/^完整结构参数/, /^分层结构/]) await openDetails(name);
     await page.getByRole('row', { name: /^绝缘标称厚度/ }).waitFor();
     assert.ok(await page.locator('main tbody tr').count() >= 9, 'the layers table lists every layer of the construction');
     await page.getByText('结构与重量', { exact: true }).waitFor();
@@ -169,6 +170,7 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
     assert.equal(await page.locator('dl dd').nth(1).innerText(), '0', 'the published structure fails nothing');
     await capture('series-check');
     await tab('载流量表');
+    await openDetails(/^基准工况明细/);
     await page.getByText('479.4', { exact: true }).waitFor();
     await capture('series-rating');
     await tab('参数');
@@ -224,6 +226,8 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
     await page.reload();
     await title('3×240');
     await tab('载流量表');
+    await openDetails(/^已写入的载流量表/);
+    await openDetails(/^走查载流量表/);
     await page.getByText('走查载流量表', { exact: true }).waitFor();
     await page.getByText('夏季 30 °C 干土').waitFor();
     await page.getByText(table.rows[1].ampacity_a!.toFixed(1), { exact: true }).waitFor();
@@ -310,6 +314,7 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
     await page.goto(`${base}/library/${armoured.id}?spec=${encodeURIComponent(spec('3×50').id)}`);
     await title('3×50');
     await tab('载流量表');
+    await openDetails(/^基准工况明细/);
     await page.getByText('拒算', { exact: true }).first().waitFor();
     await capture('series-method-refusal');
 
