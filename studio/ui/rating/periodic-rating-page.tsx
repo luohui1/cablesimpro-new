@@ -18,6 +18,7 @@ type LoadSegment = { duration_s: string; current_a: string };
 type PeriodicRatingRecord = {
   schema: string; id: string; created: string;
   run: { plugin_version?: string; method_version?: string };
+  assessment?: { ambient_temperature_c: number; conductor_limit_c: number; source: string };
   input: {
     circuit_id: string; reference_current_a: number; initial_current_a: number;
     initial_to_reference_resistance_ratio: number; steady_joule_rise_k: number;
@@ -243,6 +244,11 @@ button{border:0;background:#2d7f80;color:#fff;padding:10px 16px;border-radius:7p
 <tr><th>收敛周期数</th><td>${result.converged_cycles}</td></tr>
 <tr><th>参考电流 / 初始电流</th><td>${input.reference_current_a.toFixed(3)} A / ${input.initial_current_a.toFixed(3)} A</td></tr>
 <tr><th>参考稳态焦耳温升</th><td>${input.steady_joule_rise_k.toFixed(3)} K</td></tr>
+${record.assessment ? `<tr><th>环境温度</th><td>${record.assessment.ambient_temperature_c.toFixed(2)} °C</td></tr>
+<tr><th>导体温限</th><td>${record.assessment.conductor_limit_c.toFixed(2)} °C</td></tr>
+<tr><th>周期峰值绝对温度</th><td>${(record.assessment.ambient_temperature_c + result.peak_temperature_rise_k).toFixed(2)} °C</td></tr>
+<tr><th>温度裕度</th><td>${(record.assessment.conductor_limit_c - record.assessment.ambient_temperature_c - result.peak_temperature_rise_k).toFixed(2)} K</td></tr>
+<tr><th>温限来源</th><td>${escapePeriodicReportHtml(record.assessment.source)}</td></tr>` : '<tr><th>温限校核</th><td>未记录；本记录仅为温升响应</td></tr>'}
 <tr><th>插件 / 方法版本</th><td>${escapePeriodicReportHtml(record.run.plugin_version ?? '未记录')} / ${escapePeriodicReportHtml(record.run.method_version ?? '未记录')}</td></tr>
 </tbody></table>
 <h2>二、周期负荷分段</h2>
@@ -280,6 +286,22 @@ function Summary({ record }: { record: PeriodicRatingRecord }) {
       <div className="mt-1 text-4xl font-semibold tabular-nums">{result.peak_temperature_rise_k.toFixed(2)} <span className="text-lg font-normal text-ink-2">K</span></div>
       <div className="mt-2 text-sm text-ink-2">周期 {result.period_s.toFixed(1)} s · 峰值时刻 {result.peak_time_in_cycle_s.toFixed(1)} s · 初始过渡 {result.converged_cycles} 个周期</div>
     </div>
+    {record.assessment ? (() => {
+      const absolutePeak = record.assessment.ambient_temperature_c + result.peak_temperature_rise_k;
+      const margin = record.assessment.conductor_limit_c - absolutePeak;
+      return <div className="rounded-xl border border-line p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="m-0 text-sm font-semibold">导体温限对照</h3>
+          <Badge variant={margin >= 0 ? 'success' : 'danger'}>{margin >= 0 ? '在声明温限内' : '超过声明温限'}</Badge>
+        </div>
+        <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div><div className="text-xs text-ink-2">周期峰值绝对温度</div><div className="mt-1 text-xl font-semibold tabular-nums">{absolutePeak.toFixed(2)} °C</div></div>
+          <div><div className="text-xs text-ink-2">导体温限</div><div className="mt-1 text-xl font-semibold tabular-nums">{record.assessment.conductor_limit_c.toFixed(2)} °C</div></div>
+          <div><div className="text-xs text-ink-2">温度裕度</div><div className="mt-1 text-xl font-semibold tabular-nums">{margin.toFixed(2)} K</div></div>
+        </div>
+        <p className="mt-2 mb-0 text-xs text-ink-2">环境 {record.assessment.ambient_temperature_c.toFixed(2)} °C · 温限来源：{record.assessment.source}</p>
+      </div>;
+    })() : <p className="m-0 rounded-lg border border-line p-3 text-xs text-ink-2">本条历史记录没有保存导体温限，不能据此判断是否满足温限。</p>}
     <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
       <div className="border-b border-line py-2"><div className="text-xs text-ink-2">参考电流</div><div className="mt-1 text-lg font-semibold tabular-nums">{record.input.reference_current_a.toFixed(1)} A</div></div>
       <div className="border-b border-line py-2"><div className="text-xs text-ink-2">稳态焦耳温升</div><div className="mt-1 text-lg font-semibold tabular-nums">{record.input.steady_joule_rise_k.toFixed(2)} K</div></div>
@@ -315,6 +337,9 @@ export function PeriodicRatingPage() {
   const [initialCurrent, setInitialCurrent] = useState('');
   const [resistanceRatio, setResistanceRatio] = useState('');
   const [steadyRise, setSteadyRise] = useState('');
+  const [ambientTemperature, setAmbientTemperature] = useState('25');
+  const [conductorLimit, setConductorLimit] = useState('90');
+  const [temperatureLimitSource, setTemperatureLimitSource] = useState('');
   const [response, setResponse] = useState<ResponsePoint[]>([{ time_s: '0', rise_k: '0' }, { time_s: '', rise_k: '' }]);
   const [segments, setSegments] = useState<LoadSegment[]>([{ duration_s: '', current_a: '' }]);
   const [responseSource, setResponseSource] = useState('');
@@ -326,10 +351,13 @@ export function PeriodicRatingPage() {
     mutationFn: () => {
       const reference = numeric(referenceCurrent), initial = numeric(initialCurrent);
       const ratio = numeric(resistanceRatio), rise = numeric(steadyRise);
+      const ambient = numeric(ambientTemperature), limit = numeric(conductorLimit);
       if (!circuitId.trim() || reference === null || reference <= 0 || initial === null || initial < 0
           || ratio === null || ratio <= 0 || ratio > 1 || rise === null || rise <= 0
-          || !responseSource.trim() || !source.trim()) {
-        throw new Error('请填写回路、参考电流、初始电流、电阻比、稳态焦耳温升和全部来源。');
+          || ambient === null || !Number.isFinite(ambient) || ambient < -20 || ambient > 80
+          || limit === null || !Number.isFinite(limit) || limit <= ambient || limit > 250
+          || !temperatureLimitSource.trim() || !responseSource.trim() || !source.trim()) {
+        throw new Error('请填写回路、参考电流、初始电流、电阻比、稳态温升、环境温度、导体温限及其来源。导体温限必须高于环境温度。');
       }
       const ratedResponse = response.map(row => ({ time_s: numeric(row.time_s), rise_k: numeric(row.rise_k) }));
       if (ratedResponse.some(row => row.time_s === null || row.rise_k === null || !Number.isFinite(row.time_s) || !Number.isFinite(row.rise_k))) {
@@ -351,6 +379,8 @@ export function PeriodicRatingPage() {
         initial_to_reference_resistance_ratio: ratio, steady_joule_rise_k: rise,
         rated_response: points, load_cycle: loadCycle,
         response_source: responseSource.trim(), source: source.trim(),
+        ambient_temperature_c: ambient, conductor_limit_c: limit,
+        temperature_limit_source: temperatureLimitSource.trim(),
       });
     },
     onSuccess: async made => { setRecord(made); await history.refetch(); },
@@ -459,7 +489,12 @@ export function PeriodicRatingPage() {
             </div>)}
           </section>
           <section className="grid gap-3">
-            <div><h2 className="m-0 text-base font-semibold">工况来源与计算</h2><p className="mt-1 text-sm text-ink-2">保存参考响应、初始状态和周期负荷的依据；结果只用于温升响应复核。</p></div>
+            <div><h2 className="m-0 text-base font-semibold">温限评估与工况来源</h2><p className="mt-1 text-sm text-ink-2">温升计算使用已提供阶跃响应；环境温度与导体温限仅用于把周期峰值温升换算为绝对温度并核对裕度，不改变插件求解结果。</p></div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <NumberField id="periodic-ambient" label="阶跃响应环境温度" unit="°C" value={ambientTemperature} onChange={setAmbientTemperature} />
+              <NumberField id="periodic-limit" label="导体最高允许温度" unit="°C" value={conductorLimit} onChange={setConductorLimit} />
+            </div>
+            <div className="grid gap-1.5"><Label htmlFor="periodic-limit-source">导体温限来源</Label><Input id="periodic-limit-source" value={temperatureLimitSource} onChange={event => setTemperatureLimitSource(event.target.value)} placeholder="电缆型号绝缘等级、适用标准或项目技术条件" /></div>
             <div className="grid gap-1.5"><Label htmlFor="periodic-source">工况及参数来源</Label><Input id="periodic-source" value={source} onChange={event => setSource(event.target.value)} placeholder="项目编号、试验报告、热模型版本、负荷曲线来源" /></div>
             <div className="flex flex-wrap items-center gap-3">
               <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? <><Icon name="status/pending" />正在计算</> : <><Icon name="action/play" />计算周期稳态温升</>}</Button>
