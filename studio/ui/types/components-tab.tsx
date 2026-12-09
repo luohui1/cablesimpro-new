@@ -36,7 +36,7 @@ function dimensionsText(instance: ComponentInstance): string {
     : (dimensionNames[key] ?? key) + ' ' + (value * 1000).toFixed(3) + ' mm').join(' · ');
 }
 function manufacturingText(instance: ComponentInstance): string {
-  const keys = ['form', 'wire_count', 'lay_direction', 'tape_application', 'tape_count', 'overlap', 'lay_factor', 'tape_gap', 'minimum_overlap', 'reverse_binder_count'];
+  const keys = ['form', 'wire_count', 'lay_direction', 'tape_application', 'tape_count', 'overlap', 'lay_factor', 'tape_gap', 'minimum_overlap', 'reverse_binder_count', 'sector_angle_deg', 'sector_rotation_deg'];
   return Object.entries(instance.manufacturing).filter(([key]) => keys.includes(key))
     .map(([key, value]) => key + ': ' + String(value)).join(' · ');
 }
@@ -350,7 +350,7 @@ export function ComponentsTab({ view }: Props) {
         </div>}
         {Object.keys(draftManufacturing).length > 0 && <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
           {Object.entries(draftManufacturing).map(([key, value]) => <label key={key} className="grid gap-1 text-xs text-ink-2">
-            <span>{key} · {key === 'overlap' || key === 'minimum_overlap' ? '比例' : key === 'tape_gap' ? 'm' : key === 'lay_factor' ? '系数' : '制造参数'}</span>
+            <span>{key} · {key === 'overlap' || key === 'minimum_overlap' ? '比例' : key === 'tape_gap' ? 'm' : key === 'lay_factor' ? '系数' : key === 'sector_angle_deg' || key === 'sector_rotation_deg' ? '°' : '制造参数'}</span>
             {key === 'insulated_wires' ? <div className="flex h-9 items-center gap-2"><Checkbox checked={value === 'true'} onCheckedChange={checked => setDraftManufacturing(current => ({ ...current, [key]: checked ? 'true' : 'false' }))} /><span>{value === 'true' ? '是' : '否'}</span></div>
               : <Input type="number" step="any" value={value} onChange={event => setDraftManufacturing(current => ({ ...current, [key]: event.target.value }))} />}
           </label>)}
