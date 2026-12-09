@@ -53,8 +53,9 @@ export function CableGlyph({ shape, x, y, scale, conductor }: { shape: CableShap
         ? <path key={ring.id} d={ringPath(ring, x, y, scale)} fill={colour(ring)} />
         : <circle key={ring.id} cx={x + ring.cx * scale} cy={y - ring.cz * scale} r={ring.outer * scale} fill={colour(ring)} />)}
       {/* A layer thinner than a pixel would vanish; it is drawn as a line at its real radius. */}
-      {ordered.filter(ring => ring.inner > 0 && (ring.outer - ring.inner) * scale < 1.1).map(ring =>
-        <circle key={`${ring.id}/line`} cx={x + ring.cx * scale} cy={y - ring.cz * scale} r={((ring.inner + ring.outer) / 2) * scale}
+      {ordered.filter(ring => ring.inner > 0 && (ring.outer - ring.inner) * scale < 1.1).map(ring => ring.profile
+        ? <path key={`${ring.id}/line`} d={ringPath(ring, x, y, scale)} fill="none" stroke={colour(ring)} strokeWidth={1.1} />
+        : <circle key={`${ring.id}/line`} cx={x + ring.cx * scale} cy={y - ring.cz * scale} r={((ring.inner + ring.outer) / 2) * scale}
           fill="none" stroke={colour(ring)} strokeWidth={1.1} />)}
     </>;
   };
