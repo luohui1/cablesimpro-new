@@ -68,6 +68,34 @@ function savePeriodicRating(home: string, record: Omit<PeriodicRatingRecord, 'id
   return saved;
 }
 
+type EmergencyRatingRecord = {
+  schema: 'cablesim.studio.emergency-rating-run/1';
+  id: string; created: string;
+  run: Record<string, unknown>; case: Record<string, any>;
+  input: Record<string, unknown>; result: Record<string, any>;
+};
+const emergencyRoot = (home: string) => join(home, 'emergency-ratings');
+function listEmergencyRatings(home: string): EmergencyRatingRecord[] {
+  const root = emergencyRoot(home);
+  if (!existsSync(root)) return [];
+  return readdirSync(root).filter(name => /^emergency-[a-f0-9]{8}\.json$/.test(name)).flatMap(name => {
+    try {
+      const value = JSON.parse(readFileSync(join(root, name), 'utf-8')) as EmergencyRatingRecord;
+      return value.schema === 'cablesim.studio.emergency-rating-run/1' && value.id === name.slice(0, -5) ? [value] : [];
+    } catch { return []; }
+  }).sort((a, b) => b.created.localeCompare(a.created));
+}
+function saveEmergencyRating(home: string, record: Omit<EmergencyRatingRecord, 'id' | 'created'>): EmergencyRatingRecord {
+  const root = emergencyRoot(home); mkdirSync(root, { recursive: true });
+  let id = '';
+  do { id = 'emergency-' + randomBytes(4).toString('hex'); } while (existsSync(join(root, id + '.json')));
+  const saved: EmergencyRatingRecord = { ...record, id, created: new Date().toISOString() };
+  const path = join(root, id + '.json'), staging = path + '.' + randomBytes(4).toString('hex') + '.part';
+  writeFileSync(staging, JSON.stringify(saved, null, 2) + '\n', 'utf-8');
+  renameSync(staging, path);
+  return saved;
+}
+
 export function ratingOperations(studio: Studio): Operation[] {
   return [
     { id: 'rating.start', title: '新建工程的起点', kind: 'read', parameters: obj({ model_id: str({ description: '型号库标识' }) }),
@@ -180,6 +208,53 @@ export function ratingOperations(studio: Studio): Operation[] {
         }
         return savePeriodicRating(studio.home, {
           schema: 'cablesim.studio.periodic-rating-run/1',
+          run: computed.run, case: computed.case, input: computed.input, result: computed.result,
+        });
+      } },
+
+    { id: 'emergency-rating.list', title: '应急负荷计算记录', kind: 'read', parameters: obj({}),
+      description: '列出本机保存的 IEC 60853-2 §8.1 应急响应记录；每条记录保留来源阶跃响应、计算工件和插件版本。',
+      execute: async (): Promise<EmergencyRatingRecord[]> => listEmergencyRatings(studio.home) },
+    { id: 'emergency-rating.run', title: '运行 IEC 60853 应急电流校核', kind: 'run',
+      parameters: obj({
+        circuit_id: str({ minLength: 1, maxLength: 128, description: '热对象 / 回路追溯标识' }),
+        reference_current_a: num({ exclusiveMinimum: 0, description: '额定阶跃响应参考电流，A' }),
+        initial_current_a: num({ minimum: 0, description: '应急前稳态电流，A' }),
+        initial_to_reference_resistance_ratio: num({ exclusiveMinimum: 0, maximum: 1, description: '初始温度电阻与参考温度电阻之比' }),
+        steady_joule_rise_k: num({ exclusiveMinimum: 0, description: '参考电流对应的稳态焦耳温升，K' }),
+        rated_response: arr(obj({
+          time_s: num({ exclusiveMinimum: 0, description: '额定阶跃响应时间，s' }),
+          rise_k: num({ exclusiveMinimum: 0, description: '额定阶跃温升，K' }),
+        }), { minItems: 1, maxItems: 10000 }),
+        overload_current_a: opt(num({ exclusiveMinimum: 0, description: '待校核恒定应急电流，A' })),
+        response_source: str({ minLength: 1, maxLength: 1000, description: '额定阶跃响应的计算、试验或标准算例来源' }),
+        source: str({ minLength: 1, maxLength: 1000, description: '初始状态、电阻比、稳态温升和工况来源' }),
+      }),
+      description: '按 IEC 60853-2 §8.1 / AMD1:2008 附录 F.6.2 已实现子集计算给定热独立回路的应急电流响应。必须提供同一热路的有来源额定阶跃响应；不自动生成电缆/管内热网络，不覆盖三回路组或完整 IEC 60853 应急推导。',
+      execute: async (params: {
+        circuit_id: string; reference_current_a: number; initial_current_a: number;
+        initial_to_reference_resistance_ratio: number; steady_joule_rise_k: number;
+        rated_response: { time_s: number; rise_k: number }[];
+        overload_current_a?: number; response_source: string; source: string;
+      }): Promise<EmergencyRatingRecord> => {
+        const input = {
+          schema_version: 'cablesim.iec60853-emergency/1',
+          scope: 'thermally_isolated_circuit',
+          ...params,
+          rated_response: params.rated_response.map(row => ({ ...row })),
+          response_source: params.response_source.trim(), source: params.source.trim(),
+        };
+        const computed = await studio.core.call<any>('emergency-rating.run', { input });
+        if (computed.case?.status !== 'succeeded') {
+          const error = computed.case?.error ?? { code: 'EMERGENCY_RATING_FAILED', message: '应急响应计算失败；未保存结果。' };
+          throw new StudioError({ code: error.code ?? 'EMERGENCY_RATING_FAILED', message: error.message ?? '应急响应计算失败。', ...(error.path ? { path: error.path } : {}) }, 422);
+        }
+        if (!computed.result || !Array.isArray(computed.result.current_curve)
+            || !Number.isFinite(computed.result.current_curve[0]?.permissible_current_a)) {
+          throw new StudioError({ code: 'EMERGENCY_ARTIFACT_MISSING', message: '插件未返回有效的应急电流曲线；未保存结果。' }, 500);
+        }
+        return saveEmergencyRating(studio.home, {
+          schema: 'cablesim.studio.emergency-rating-run/1',
           run: computed.run, case: computed.case, input: computed.input, result: computed.result,
         });
       } },
