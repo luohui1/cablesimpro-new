@@ -129,8 +129,10 @@ function escapeHtml(value: unknown): string {
 
 function downloadEmergencyReport(record: EmergencyRatingRecord) {
   const input = record.input, result = record.result;
+  const hasOverload = typeof input.overload_current_a === 'number';
   const curveRows = result.current_curve.map(row =>
-    `<tr><td>${secondsText(row.time_s)}</td><td>${row.rated_rise_k.toFixed(3)} K</td><td><strong>${row.permissible_current_a.toFixed(2)} A</strong></td></tr>`).join('');
+    `<tr><td>${secondsText(row.time_s)}</td><td>${row.rated_rise_k.toFixed(3)} K</td><td><strong>${row.permissible_current_a.toFixed(2)} A</strong></td>${hasOverload ? `<td>${input.overload_current_a!.toFixed(2)} A</td><td>${(row.permissible_current_a - input.overload_current_a!).toFixed(2)} A</td>` : ''}</tr>`).join('');
+  const overloadHeaders = hasOverload ? '<th>待校核电流</th><th>该节点电流裕度</th>' : '';
   const responseRows = input.rated_response.map(row =>
     `<tr><td>${secondsText(row.time_s)}</td><td>${row.rise_k.toFixed(3)} K</td></tr>`).join('');
   const duration = result.duration ? JSON.stringify(result.duration, null, 2) : '未提供应急电流，未计算持续时间。';
@@ -163,7 +165,8 @@ button{border:0;background:#2d7f80;color:#fff;padding:10px 16px;border-radius:7p
 <tr><th>插件 / 方法版本</th><td>${escapeHtml(record.run.plugin_version ?? '未记录')} / ${escapeHtml(record.run.method_version ?? '未记录')}</td></tr>
 </tbody></table>
 <h2>二、允许应急电流响应</h2>
-<table><thead><tr><th>时间</th><th>额定温升响应</th><th>允许应急电流</th></tr></thead><tbody>${curveRows}</tbody></table>
+<table><thead><tr><th>时间</th><th>额定温升响应</th><th>允许应急电流</th>${overloadHeaders}</tr></thead><tbody>${curveRows}</tbody></table>
+<p class="muted">节点电流裕度 = 允许应急电流 − 待校核电流；负值表示该响应节点不满足电流条件。持续时间仍以单独的安全下界/括区判断为准。</p>
 <h2>三、持续时间括区</h2><pre>${escapeHtml(duration)}</pre>
 <h2>四、额定阶跃响应输入</h2>
 <table><thead><tr><th>时间</th><th>温升</th></tr></thead><tbody>${responseRows}</tbody></table>
@@ -185,6 +188,7 @@ button{border:0;background:#2d7f80;color:#fff;padding:10px 16px;border-radius:7p
 function EmergencySummary({ record }: { record: EmergencyRatingRecord }) {
   const result = record.result, duration = result.duration;
   const headline = result.current_curve[0];
+  const overload = record.input.overload_current_a;
   return <section className="grid min-w-0 gap-4">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div><h2 className="m-0 text-base font-semibold">应急电流校核结果</h2><p className="mt-1 text-sm text-ink-2">{record.input.circuit_id} · {dateText(record.created)}</p></div>
@@ -197,6 +201,7 @@ function EmergencySummary({ record }: { record: EmergencyRatingRecord }) {
       <div className="text-sm text-ink-2">首个已提供响应节点的允许应急电流</div>
       <div className="mt-1 text-4xl font-semibold tabular-nums">{headline.permissible_current_a.toFixed(1)} <span className="text-lg font-normal text-ink-2">A</span></div>
       <div className="mt-2 text-sm text-ink-2">{secondsText(headline.time_s)} · 参考电流 {record.input.reference_current_a.toFixed(1)} A · 额定温升 {headline.rated_rise_k.toFixed(2)} K</div>
+      {typeof overload === 'number' && <div className="mt-2 text-sm text-ink-2">待校核 {overload.toFixed(1)} A · 首节点电流裕度 {(headline.permissible_current_a - overload).toFixed(1)} A</div>}
     </div>
     {duration && <div className="rounded-lg border border-line p-3">
       <h3 className="m-0 text-sm font-semibold">应急持续时间判断</h3>
@@ -210,11 +215,15 @@ function EmergencySummary({ record }: { record: EmergencyRatingRecord }) {
     <EmergencyCurve rows={result.current_curve} />
     <div className="overflow-x-auto rounded-lg border border-line">
       <table className="w-full min-w-[420px] text-sm">
-        <thead className="bg-subtle/60 text-left text-xs text-ink-2"><tr><th className="px-3 py-2">时间</th><th className="px-3 py-2">额定温升</th><th className="px-3 py-2">允许应急电流</th></tr></thead>
+        <thead className="bg-subtle/60 text-left text-xs text-ink-2"><tr><th className="px-3 py-2">时间</th><th className="px-3 py-2">额定温升</th><th className="px-3 py-2">允许应急电流</th>{typeof overload === 'number' && <><th className="px-3 py-2">待校核电流</th><th className="px-3 py-2">电流裕度</th></>}</tr></thead>
         <tbody>{result.current_curve.map(row => <tr key={row.time_s} className="border-t border-line">
           <td className="px-3 py-2 tabular-nums">{secondsText(row.time_s)}</td>
           <td className="px-3 py-2 tabular-nums">{row.rated_rise_k.toFixed(3)} K</td>
           <td className="px-3 py-2 font-semibold tabular-nums">{row.permissible_current_a.toFixed(2)} A</td>
+          {typeof overload === 'number' && <>
+            <td className="px-3 py-2 tabular-nums">{overload.toFixed(2)} A</td>
+            <td className="px-3 py-2 font-semibold tabular-nums">{(row.permissible_current_a - overload).toFixed(2)} A</td>
+          </>}
         </tr>)}</tbody>
       </table>
     </div>
