@@ -495,10 +495,11 @@
       "limitations": [
         "仅热独立回路和用户提供、来源可追溯的额定阶跃响应；不自动生成电缆/管内热网络。",
         "不覆盖多回路互热、完整周期载流量推导及温限批准；输出周期温升供工程师复核。",
-        "阶跃响应必须包含与声明稳态焦耳温升一致的末点；不对未观测尾部作外推。"
+        "阶跃响应必须包含与声明稳态焦耳温升一致的末点；不对未观测尾部作外推。",
+        "为保证本机计算资源可控，响应曲线最多2000节点、周期负荷最多100段、历史记忆最多2000周期；采样节点和估算工作量超限时明确拒算。"
       ],
       "category": "calculation",
-      "description": "仅热独立回路和用户提供、来源可追溯的额定阶跃响应；不自动生成电缆/管内热网络。不覆盖多回路互热、完整周期载流量推导及温限批准；输出周期温升供工程师复核。阶跃响应必须包含与声明稳态焦耳温升一致的末点；不对未观测尾部作外推。",
+      "description": "仅热独立回路和用户提供、来源可追溯的额定阶跃响应；采用有界有限记忆线性叠加求周期稳态温升，不自动生成电缆/管内热网络。不覆盖多回路互热、完整周期载流量推导及温限批准；响应必须从零时刻零温升开始并达到声明稳态末点。",
       "parameter_schema": {
         "type": "object",
         "additionalProperties": false
@@ -561,7 +562,7 @@
               "minLength": 1,
               "title": "回路",
               "type": "string",
-              "description": "从保存工程选择已有回路，须与电缆型号一致。",
+              "description": "本次周期温升响应所对应的回路标识。",
               "x-unit": {
                 "si": null,
                 "display": null,
@@ -571,13 +572,6 @@
               "x-group": "model",
               "x-order": 1,
               "x-level": "basic",
-              "x-bind": {
-                "type": "circuit",
-                "scope": "workspace",
-                "multiple": false,
-                "keyed": false,
-                "read_only": false
-              },
               "x-range-basis": {
                 "kind": "engineering",
                 "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
@@ -679,7 +673,7 @@
               "items": {
                 "$ref": "#/$defs/contract_ResponsePoint"
               },
-              "maxItems": 10000,
+              "maxItems": 2000,
               "minItems": 2,
               "title": "额定热响应",
               "type": "array",
@@ -739,9 +733,9 @@
             "load_cycle": {
               "type": "array",
               "minItems": 1,
-              "maxItems": 1000,
+              "maxItems": 100,
               "title": "周期负荷分段",
-              "description": "一个周期内依次执行的电流和持续时间；必须覆盖完整周期。",
+              "description": "一个完整周期内依次执行的负荷段；最多100段。",
               "items": {
                 "type": "object",
                 "additionalProperties": false,
