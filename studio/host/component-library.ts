@@ -77,7 +77,8 @@ const geometryInput = obj({ spec: str({ minLength: 1, maxLength: 160 }), version
 const assemblyUpdateInput = obj({
   spec: str({ minLength: 1, maxLength: 160 }), version: int({ minimum: 1 }),
   expected_assembly_sha256: str({ pattern: '^[a-f0-9]{64}$' }),
-  updates: arr(obj({ instance_id: str({ minLength: 1, maxLength: 160 }), material_ref: opt(str({ minLength: 1, maxLength: 160 })),
+  updates: arr(obj({ instance_id: str({ minLength: 1, maxLength: 160 }), component_id: opt(str({ minLength: 1, maxLength: 160 })),
+    component_version: opt(str({ pattern: '^[0-9]+\\.[0-9]+\\.[0-9]+$' })), material_ref: opt(str({ minLength: 1, maxLength: 160 })),
     dimensions_m: opt(map(num())), manufacturing: opt(map(union([str(), num(), bool()]))) }), { minItems: 1, maxItems: 128 }),
 });
 const publishInput = obj({ spec: str({ minLength: 1, maxLength: 160 }), version: int({ minimum: 1 }),
@@ -334,7 +335,7 @@ function componentTarget(entry: LibraryEntry, instance: ComponentInstance): Raw 
 
 function updateAssembly(studio: Studio, params: {
   spec: string; version: number; expected_assembly_sha256: string;
-  updates: { instance_id: string; material_ref?: string; dimensions_m?: Record<string, number>; manufacturing?: Record<string, string | number | boolean> }[];
+  updates: { instance_id: string; component_id?: string; component_version?: string; material_ref?: string; dimensions_m?: Record<string, number>; manufacturing?: Record<string, string | number | boolean> }[];
 }, context: Context): ComponentAssembly {
   const current = readAssembly(studio, params.spec, params.version);
   if (!current) fail('COMPONENT_ASSEMBLY_NOT_FOUND', '此型号版本尚无组件快照。', 404);
@@ -348,8 +349,19 @@ function updateAssembly(studio: Studio, params: {
     seen.add(update.instance_id);
     const instance = byId.get(update.instance_id);
     if (!instance) fail('COMPONENT_INSTANCE_UNKNOWN', '组件实例不存在：' + update.instance_id, 404);
+    if (Boolean(update.component_id) !== Boolean(update.component_version)) fail('COMPONENT_REFERENCE_INCOMPLETE', '组件 ID 与版本必须同时提供。');
     if (update.material_ref && !entry.payload.materials.some(material => material.id === update.material_ref)) {
       fail('COMPONENT_MATERIAL_MISSING', '新材料引用不属于当前型号版本：' + update.material_ref);
+    }
+    if (update.component_id && update.component_version) {
+      const row = studio.library.db.prepare('SELECT body, definition_sha256 FROM component_definition WHERE component_id = ? AND version = ?')
+        .get(update.component_id, update.component_version) as { body: string; definition_sha256: string } | undefined;
+      if (!row) fail('COMPONENT_DEFINITION_NOT_FOUND', '组件定义版本不存在：' + update.component_id + '@' + update.component_version, 404);
+      const definition = JSON.parse(row.body) as ComponentDefinition;
+      if (definition.semantic_role !== instance.semantic_role) fail('COMPONENT_ROLE_MISMATCH', '组件定义角色与目标实例不一致。');
+      if (update.material_ref && update.material_ref !== definition.material_ref) fail('COMPONENT_MATERIAL_CONFLICT', '组件定义的材料引用与本次指定材料不一致。');
+      if (!entry.payload.materials.some(material => material.id === definition.material_ref)) fail('COMPONENT_MATERIAL_MISSING', '目标型号版本没有组件定义所需材料：' + definition.material_ref);
+      if (digest(definition) !== row.definition_sha256) fail('COMPONENT_DEFINITION_CORRUPT', '组件定义摘要不匹配。', 409);
     }
     for (const [key, value] of Object.entries(update.dimensions_m ?? {})) {
       if (!EDITABLE_DIMENSIONS.has(key) || !Number.isFinite(value) || value <= 0 || value >= 10) {
@@ -367,9 +379,11 @@ function updateAssembly(studio: Studio, params: {
       if (key === 'lay_factor' && (typeof value !== 'number' || value < 1)) fail('COMPONENT_MANUFACTURING_INVALID', 'lay_factor 不得小于 1。');
       if (key === 'insulated_wires' && typeof value !== 'boolean') fail('COMPONENT_MANUFACTURING_INVALID', 'insulated_wires 必须为布尔值。');
     }
-    if (!update.material_ref && !Object.keys(update.dimensions_m ?? {}).length && !Object.keys(update.manufacturing ?? {}).length) {
-      fail('COMPONENT_UPDATE_EMPTY', '组件修改没有提供材料、尺寸或制造参数。');
-    }
+    const componentChanged = Boolean(update.component_id && (update.component_id !== instance.component_id || update.component_version !== instance.component_version));
+    const materialChanged = Boolean(update.material_ref && update.material_ref !== instance.material_ref);
+    const dimensionsChanged = Object.entries(update.dimensions_m ?? {}).some(([key, value]) => instance.dimensions_m[key] !== value);
+    const manufacturingChanged = Object.entries(update.manufacturing ?? {}).some(([key, value]) => instance.manufacturing[key] !== value);
+    if (!componentChanged && !materialChanged && !dimensionsChanged && !manufacturingChanged) fail('COMPONENT_UPDATE_EMPTY', '组件修改没有产生实际变化。');
   }
   const newDefinitions = new Map<string, ComponentDefinition>();
   const instances = current.instances.map(instance => {
@@ -380,7 +394,17 @@ function updateAssembly(studio: Studio, params: {
       dimensions_m: { ...instance.dimensions_m, ...(update.dimensions_m ?? {}) },
       manufacturing: { ...instance.manufacturing, ...(update.manufacturing ?? {}) },
     };
-    if (update.material_ref && update.material_ref !== instance.material_ref) {
+    if (update.component_id && update.component_version) {
+      const row = studio.library.db.prepare('SELECT body, definition_sha256 FROM component_definition WHERE component_id = ? AND version = ?')
+        .get(update.component_id, update.component_version) as { body: string; definition_sha256: string } | undefined;
+      if (!row) fail('COMPONENT_DEFINITION_NOT_FOUND', '组件定义版本不存在：' + update.component_id + '@' + update.component_version, 404);
+      const definition = JSON.parse(row.body) as ComponentDefinition;
+      next = { ...next, component_id: definition.component_id, component_version: definition.version,
+        material_ref: definition.material_ref, dimensions_m: { ...definition.dimensions_m, ...(update.dimensions_m ?? {}) },
+        manufacturing: { ...definition.manufacturing, ...(update.manufacturing ?? {}) },
+        source: definition.source, definition_digest: row.definition_sha256 };
+    }
+    if (update.material_ref && update.material_ref !== instance.material_ref && !update.component_id) {
       const definition = makeDefinition(instance.semantic_role, String(next.manufacturing.form ?? 'unspecified'), update.material_ref, next.manufacturing);
       newDefinitions.set(definition.component_id + '@' + definition.version, definition);
       next = { ...next, component_id: definition.component_id, component_version: definition.version,
