@@ -4,6 +4,8 @@ import type { AgentProjectScope } from '@shared/types';
 export const PROJECT_TASKS = {
   inspect: { label: '核对工程上下文', hint: '查看输入、证据与适用范围', icon: 'module/standard-check',
     prompt: '请核对当前工程。如果上下文指定了一条运行记录，请解释该记录的结论、口径、先到温限的电缆和适用边界；如果没有记录，请列出运行校核前需要核对的项目。区分历史与当前输入。不要修改工程，不要启动计算。' },
+  preflight: { label: '校核前检查', hint: '检查已保存输入及所选方法的适用范围', icon: 'module/standard-check',
+    prompt: '请对当前工程做校核前检查：核对已保存输入和计算方法的适用范围，指出阻塞项的位置与限制。只预检，不修改工程、不启动求解。' },
   rate: { label: '校核当前输入', hint: '使用本机求解器，显示保存的结果', icon: 'calc/ampacity',
     prompt: '请校核当前项目的已保存输入。先检查计算方法和输入是否适用；不修改工程参数。使用本机求解器，成功后展示保存的运行记录、允许电流、先到温限的电缆和方法限制。' },
   compare: { label: '比较两条记录', hint: '列出现有候选，区分条件与结果', icon: 'action/history',
@@ -16,7 +18,7 @@ export type ProjectTask = keyof typeof PROJECT_TASKS;
 export type AgentSearch = { project?: string; revision?: number; run?: string; task?: ProjectTask };
 
 function isTask(value: unknown): value is ProjectTask {
-  return value === 'inspect' || value === 'rate' || value === 'compare' || value === 'edit';
+  return value === 'inspect' || value === 'preflight' || value === 'rate' || value === 'compare' || value === 'edit';
 }
 
 const isId = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);

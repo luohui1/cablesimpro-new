@@ -308,6 +308,17 @@ export interface Proposal {
 
 export interface AgentStatus { configured: boolean; model?: string; provider?: string; hint?: string }
 
+export interface RatingPreflight {
+  status: 'ready' | 'limited' | 'blocked';
+  method: { id: string; name: string; version?: string; tier?: string };
+  checks: { label: string; status: 'pass' | 'blocked' | 'note'; detail: string; path?: string }[];
+  constraints: string[];
+  evidence: {
+    inputs_sha256: string; cable_content_sha256: string; source_state: string; source_review?: string;
+    manifest_sha256?: string; phase: 'check';
+  };
+}
+
 export interface RatingComparisonRow {
   run: string; sequence: number; inputs_sha256: string;
   plugin: string; plugin_version: string; method_version: string; manifest_sha256: string;
@@ -322,6 +333,7 @@ export interface RatingComparison {
 export type CardRef =
   | { kind: 'run'; project: string; run: string; href: string }
   | { kind: 'rating_comparison'; project: string; comparison: RatingComparison }
+  | ({ kind: 'rating_preflight'; project: string; expectedRevision: number; href: string } & RatingPreflight)
   | { kind: 'check'; series: string; /** The specifications the agent asked about, when it did not ask about the whole series. */ specs?: string[]; href: string }
   /** status: where the version stands in review (draft or not), so an unreviewed sheet is never taken for an issued one. */
   | { kind: 'file'; url: string; title: string; type: 'pdf' | 'html'; href?: string; status?: string }

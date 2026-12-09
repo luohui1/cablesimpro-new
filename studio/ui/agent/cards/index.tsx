@@ -4,6 +4,7 @@ import { Suspense, lazy } from 'react';
 import type { CardRef, ChatStep } from '@shared/types';
 import { CardAction, ModelCard } from '@/kit/chat/cards';
 import { CheckResult } from './check';
+import { RatingPreflightResult } from './preflight';
 import { RatingComparisonResult } from './comparison';
 import { CorrectionResult } from './correction';
 import { FileResult } from './file';
@@ -25,6 +26,7 @@ function OpenResult({ card }: { card: Extract<CardRef, { kind: 'open' }> }) {
 function ResultCard({ card, step }: { card: CardRef; step: ChatStep }) {
   switch (card.kind) {
     case 'run': return <RunResult card={card} />;
+    case 'rating_preflight': return <RatingPreflightResult card={card} />;
     case 'rating_comparison': return <RatingComparisonResult card={card} />;
     case 'check': return <CheckResult card={card} />;
     case 'file': return <FileResult card={card} />;

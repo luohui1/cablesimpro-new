@@ -47,7 +47,7 @@ export function ProjectContext({ scope, project, error, stale, blocked, savedSes
             className={buttonVariants({ variant: 'outline', size: 'xs' })}>以当前修订开启新对话</Link>}
         </div>
         : <div className="flex flex-wrap gap-1" aria-label="工程任务">
-          {[PROJECT_TASKS.inspect, PROJECT_TASKS.rate, PROJECT_TASKS.edit].map(task => <Button key={task.label} variant="secondary" size="xs" title={task.hint}
+          {[PROJECT_TASKS.preflight, PROJECT_TASKS.inspect, PROJECT_TASKS.rate, PROJECT_TASKS.edit].map(task => <Button key={task.label} variant="secondary" size="xs" title={task.hint}
             disabled={blocked || hasCustomDraft} onClick={() => aui.composer().setText(task.prompt)}><Icon name={task.icon} data-icon="inline-start" className="hidden sm:block" />{task.label}</Button>)}
           <ComparePicker runs={comparable} selected={scope.runId} disabled={blocked || hasCustomDraft}
             onChoose={(baseline, candidate) => aui.composer().setText(

@@ -5,7 +5,7 @@ import { arr, bool, compile, int, nullable, num, obj, oneOf, opt, str, type Sche
 import { compact, describeChanges, describeStart, fixed, KIND_NAMES, PHASE_NAMES } from '../shared/format.ts';
 import type {
   CardRef, Change, Conditions, Installation, Issue, LayoutOption, LibraryEntry, MethodChoice, PartName, Parts, Preview, ProjectMeta,
-  ProjectView, RatingComparison, RunRecord, StudioEvent,
+  ProjectView, RatingComparison, RatingPreflight, RunRecord, StudioEvent,
 } from '../shared/types.ts';
 import { userInfo } from 'node:os';
 import { type Core, StudioError } from './core.ts';
@@ -460,6 +460,26 @@ export class Studio {
         parameters: obj({ project, ks: opt(num({ exclusiveMinimum: 0, maximum: 1 })), kp: opt(num({ exclusiveMinimum: 0, maximum: 1 })),
           eddy: opt(oneOf(['ignored', 'trefoil'], { description: 'ignored 不计，trefoil 计入' })) }),
         plan: planMethod, execute: write(planMethod), brief: briefWrite },
+      { id: 'run.preflight', tool: 'preflight_rating', title: '工程输入与方法预检', kind: 'read', parameters: obj({ project }),
+        description: '对当前保存输入运行原 IEC 稳态方法的封签与准备阶段。报告可检查项、缺失字段和适用限制，不求解载流量、不修改工程、不保存运行。',
+        execute: async (params: { project: string }, context): Promise<RatingPreflight & { expectedRevision: number }> => {
+          const meta = store.meta(params.project);
+          const parts = store.parts(params.project);
+          const { manifest_sha256, ...checked } = await core.call<Omit<RatingPreflight, 'evidence'> & { manifest_sha256?: string }>(
+            'study.preflight', { scene: this.scene(meta.name, parts), method_id: parts.method.method });
+          context.assertScope?.();
+          if (store.meta(params.project).revision !== meta.revision) throw new StudioError({
+            code: 'PREFLIGHT_STALE', message: '预检期间工程修订改变，请重新检查。', path: '/project',
+          }, 409);
+          return { ...checked, expectedRevision: meta.revision, evidence: {
+            inputs_sha256: inputsDigest(parts), cable_content_sha256: parts.cable.content_sha256,
+            source_state: parts.cable.state, phase: 'check',
+            ...(parts.cable.review && { source_review: parts.cable.review }),
+            ...(manifest_sha256 && { manifest_sha256 }),
+          } };
+        },
+        card: (params: { project: string }, preflight: RatingPreflight & { expectedRevision: number }): CardRef =>
+          ({ kind: 'rating_preflight', project: params.project, href: `/p/${params.project}`, ...preflight }) },
       { id: 'run.rate', tool: 'run_rating', title: '运行校核', kind: 'run', parameters: obj({ project }),
         description: '按当前型号、敷设、工况运行 IEC 60287 稳态载流量，生成一条不可改的运行记录。返回允许电流、限制电缆、保存负荷下的温度、损耗、热阻和可信分档。',
         execute: async (params: { project: string }, context) => {

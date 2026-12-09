@@ -10,7 +10,7 @@ import sys
 import threading
 
 from . import CoreError
-from . import catalogue, correction, designation, geometry, layouts, library, methods, product, proposal, scene, specification, structure, study, tables
+from . import catalogue, correction, designation, geometry, layouts, library, methods, product, proposal, rating_preflight, scene, specification, structure, study, tables
 
 _library_lock = threading.Lock()
 _write_lock = threading.Lock()
@@ -71,6 +71,7 @@ HANDLERS = {
     'methods.list': methods.catalogue,
     'scene.preview': lambda scene: study.preview(scene),
     'study.rate': lambda scene: study.rate(scene),
+    'study.preflight': rating_preflight.preflight,
     'study.sweep': lambda scene, variable, values: study.sweep(scene, variable, values),
     'study.select': lambda scene, candidates, target_current_a: study.select(scene, candidates, target_current_a),
     'sweeps.list': lambda: study.SWEEPS,
