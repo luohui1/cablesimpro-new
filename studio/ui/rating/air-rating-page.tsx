@@ -134,9 +134,10 @@ function ConvergenceChart({ history }: { history: AirRatingRecord['result']['rat
   </div>;
 }
 function escapeReportHtml(value: unknown): string {
-  return String(value ?? '').replace(/[&<>"']/g, character => ({
+  const escaped: Record<string, string> = {
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  })[character] ?? character);
+  };
+  return String(value ?? '').replace(/[&<>"']/g, character => escaped[character] ?? character);
 }
 
 function downloadAirReport(record: AirRatingRecord, sensitivity: AirSensitivityPoint[]) {
@@ -156,7 +157,7 @@ function downloadAirReport(record: AirRatingRecord, sensitivity: AirSensitivityP
     ['介质损耗', `${rated.dielectric_loss_w_m.toFixed(4)} W/m`],
     ['总损耗', `${rated.total_loss_w_m.toFixed(4)} W/m`],
     ['插件版本', record.run.plugin_version ?? '未记录'],
-    ['方法版本', record.run.method_version ?? rated && record.result.method_version ?? '未记录'],
+    ['方法版本', record.run.method_version ?? record.result.method_version ?? '未记录'],
     ['插件清单 SHA-256', record.run.manifest_sha256 ?? '未记录'],
     ['型号内容 SHA-256', record.model.content_sha256 ?? '未记录'],
     ['运行记录 ID', record.id],
@@ -218,7 +219,7 @@ function ResultView({ record, sensitivity, sensitivityPending, onRunSensitivity 
           {sensitivityPending ? <><Icon name="status/pending" />正在逐点重算</> : '环境温度敏感性'}
         </Button>
         <Button type="button" variant="outline" size="sm" onClick={() => downloadAirReport(record, sensitivity)}>
-          <Icon name="action/download" />导出计算书
+          导出计算书
         </Button>
       </div>
     </div>
