@@ -6,13 +6,12 @@ import { compact } from '@shared/format';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Icon } from '@/kit/icon';
+import { Icon, Spinner } from '@/kit/icon';
 import { CanvasFrame } from '@/kit/workbench/canvas';
 import { EmptyState } from '@/kit/workbench/premise';
 import { api } from '@/state/api';
@@ -42,60 +41,44 @@ export function CadSampleEntry() {
         <ItemActions className="ml-auto"><Icon name="action/chevron-right" /></ItemActions>
       </DialogTrigger>
     </section>
-    <DialogContent showCloseButton={false} className="flex h-dvh w-full max-w-none flex-col gap-0 overflow-y-auto rounded-none p-0 motion-reduce:animate-none sm:h-11/12 sm:w-11/12 sm:rounded-sheet">
-      <DialogHeader className="shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-        <div className="min-w-0">
-          <DialogTitle>CAD 设计样例</DialogTitle>
-          <DialogDescription>独立样件目录 · 不会将样件加入载流量型号库</DialogDescription>
-        </div>
-        <DialogClose render={<Button size="sm" variant="ghost" />}>返回型号库</DialogClose>
-      </DialogHeader>
+    <DialogContent showCloseButton={false} className="flex h-11/12 max-h-dvh w-11/12 max-w-none flex-row gap-0 overflow-hidden rounded-sheet p-0 motion-reduce:animate-none">
+      <DialogTitle className="sr-only">CAD 样件</DialogTitle>
       <CadExampleBrowser />
     </DialogContent>
   </Dialog>;
 }
 
+function BackToLibrary({ compact = false }: { compact?: boolean }) {
+  return <DialogClose aria-label="返回型号库" title="返回型号库" render={<Button size={compact ? 'icon-sm' : 'sm'} variant="ghost" />}><Icon name="action/close" />{!compact && '返回型号库'}</DialogClose>;
+}
+
 function CadExampleBrowser() {
   const catalog = useQuery({ queryKey: EXAMPLE_QUERY, queryFn: ({ signal }) => loadExamples(signal), staleTime: 60_000, retry: false });
   const [selected, setSelected] = useState<string>();
-  const [galleryVisibility, setGalleryVisibility] = useState<Record<string, boolean>>({});
   const examples = catalog.data ?? [];
   const active = examples.find(example => example.id === selected) ?? examples[0];
-  if (!active) {
-    if (catalog.isPending) return <div role="status" aria-label="正在读取样例目录" className="grid gap-3 p-4"><Skeleton className="h-10 w-full motion-reduce:animate-none" /><Skeleton className="h-32 w-full motion-reduce:animate-none" /></div>;
-    if (catalog.isError) return <div className="p-4"><Alert variant="destructive"><Icon name="status/error" />
-      <AlertTitle>样例清单未加载</AlertTitle><AlertDescription>{catalog.error.message}</AlertDescription>
-      <Button size="sm" variant="outline" onClick={() => void catalog.refetch()}>重新读取清单</Button>
-    </Alert></div>;
-    return <EmptyState icon="tool/view-3d" className="flex-1" title="没有可用的 CAD 设计样例" description="当前本机服务未发布设计样件。"/>;
-  }
-  const showGallery = galleryVisibility[active.id] ?? true;
-  const showFor = (show: boolean) => setGalleryVisibility(visibility => ({ ...visibility, [active.id]: show }));
+  if (!active) return <div className="flex min-w-0 flex-1 flex-col gap-3 p-4">
+    <div className="flex justify-end"><BackToLibrary /></div>
+    {catalog.isPending
+      ? <div role="status" aria-label="正在读取样例目录" className="grid gap-3"><Skeleton className="h-10 w-full motion-reduce:animate-none" /><Skeleton className="h-32 w-full motion-reduce:animate-none" /></div>
+      : catalog.isError
+        ? <Alert variant="destructive"><Icon name="status/error" /><AlertTitle>样例清单未加载</AlertTitle>
+          <AlertDescription>{catalog.error.message}</AlertDescription>
+          <Button size="sm" variant="outline" onClick={() => void catalog.refetch()}>重新读取清单</Button>
+        </Alert>
+        : <EmptyState icon="tool/view-3d" className="flex-1" title="没有可用的 CAD 样件" description="本机样件目录为空。" />}
+  </div>;
   return <>
-    <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-4 py-2">
-      <span className="text-sm font-medium text-ink">样件</span>
-      <Select value={active.id} items={examples.map(example => ({ label: example.title, value: example.id }))}
-        onValueChange={value => { if (value !== null) setSelected(value); }}>
-        <SelectTrigger size="sm" aria-label="选择 CAD 样件" className="max-w-full"><SelectValue /></SelectTrigger>
-        <SelectContent align="start">
-          {examples.map(example => <SelectItem key={example.id} value={example.id}>{example.title}</SelectItem>)}
-        </SelectContent>
-      </Select>
-      <Badge variant="outline">{examples.length} 个已登记样件</Badge>
-      <Button size="sm" variant="ghost" aria-expanded={showGallery} aria-controls="cad-specimen-gallery" onClick={() => showFor(!showGallery)}>
-        {showGallery ? '收起图览' : '展开图览'}<Icon name={showGallery ? 'action/chevron-up' : 'action/chevron-down'} data-icon="inline-end" />
-      </Button>
-    </div>
-    <div id="cad-specimen-gallery" hidden={!showGallery} className="shrink-0 border-b border-line bg-canvas px-3 py-2 sm:px-4">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-1 text-xs text-ink-2">
-        <span className="font-medium text-ink">样件图览</span>
-        <span>结构示意 · 非比例 · 不等于 CAD 截面或实体</span>
+    <aside className="flex w-40 shrink-0 flex-col border-r border-line bg-surface xl:w-48" aria-label="样件图览">
+      <div className="flex min-h-12 shrink-0 items-center justify-between gap-2 px-3">
+        <span className="text-sm font-medium text-ink">样件</span>
+        <span className="text-xs text-ink-2" title="结构示意，不按比例">非比例示意</span>
       </div>
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+      <div className="grid min-h-0 content-start gap-1 overflow-y-auto px-2 pb-2">
         {examples.map(example => <SpecimenTile key={example.id} example={example} active={example.id === active.id} onSelect={() => setSelected(example.id)} />)}
       </div>
-    </div>
-    <CadSampleBody key={active.id} example={active} onReady={() => showFor(false)} />
+    </aside>
+    <CadSampleBody key={active.id} example={active} />
   </>;
 }
 
@@ -106,23 +89,23 @@ const SPECIMEN_FEATURES = new Map<string, string>([
   ['sectoral-4x240', '四扇形芯 · 无铠装'],
 ]);
 
+const SHORT_NAMES = new Map<string, string>([
+  ['yjv72-1x120', 'YJV72 · 1×120'], ['huayuan-yjv22-3x240', '华远 YJV22 · 3×240'],
+  ['yjq02-110kv-1x800', 'YJQ02 · 1×800'], ['sectoral-4x240', '扇形 · 4×240'],
+]);
+
 function SpecimenTile({ example, active, onSelect }: { example: CadDesignExample; active: boolean; onSelect: () => void }) {
   const feature = SPECIMEN_FEATURES.get(example.id);
-  return <Card size="sm" className={active ? 'min-w-0 gap-0 rounded-xl bg-surface py-0 ring-2 ring-ink' : 'min-w-0 gap-0 rounded-xl bg-surface py-0'}>
-    <Button variant="ghost" aria-pressed={active} aria-label={example.title} aria-description={feature ? `${feature}。结构示意，不按比例。` : '暂无结构示意。'} onClick={onSelect}
-      className="h-full min-w-0 flex-col items-stretch justify-start gap-0 overflow-hidden rounded-xl p-0 text-left whitespace-normal motion-reduce:transition-none">
-      {feature ? <SpecimenSilhouette id={example.id} /> : <div className="flex h-16 items-center justify-center bg-canvas px-2 text-xs text-ink-2 sm:h-24">暂无结构示意</div>}
-      <div className="flex min-w-0 flex-col gap-1 p-2">
-        <span className="line-clamp-2 wrap-anywhere text-xs text-ink sm:text-sm">{example.title}</span>
-        {feature && <span className="text-xs text-ink-2">{feature}</span>}
-      </div>
-    </Button>
-  </Card>;
+  return <Button variant="ghost" aria-pressed={active} aria-label={example.title} aria-description={feature ? `${feature}。结构示意，不按比例。` : '暂无结构示意。'} onClick={onSelect}
+    className="h-auto min-w-0 flex-col items-stretch justify-start gap-0 rounded-xl border border-transparent p-1 whitespace-normal aria-pressed:border-line-strong aria-pressed:bg-canvas motion-reduce:transition-none">
+    {feature ? <SpecimenSilhouette id={example.id} /> : <div className="flex h-16 items-center justify-center text-xs text-ink-2">暂无结构示意</div>}
+    <span className="truncate px-1 pb-1 text-center text-xs text-ink">{SHORT_NAMES.get(example.id) ?? example.title}</span>
+  </Button>;
 }
 
 /** Symbolic catalog legend (not a cross-section derived from kernel data, and not proportional). */
 function SpecimenSilhouette({ id }: { id: string }) {
-  return <div className="h-16 w-full bg-canvas sm:h-24"><svg aria-hidden="true" viewBox="0 0 160 80" className="size-full">
+  return <div className="h-16 w-full"><svg aria-hidden="true" viewBox="0 0 160 80" className="size-full">
     <g transform="translate(80 40)">
       <circle r="34" className="fill-subtle stroke-ink-2" />
       <circle r="30" className="fill-surface stroke-line-strong" />
@@ -152,68 +135,56 @@ function SpecimenSilhouette({ id }: { id: string }) {
   </svg></div>;
 }
 
-function CadSampleBody({ example, onReady }: { example: CadDesignExample; onReady: () => void }) {
+const ROLE_NAMES = { conductor: '导体', metallic_screen: '屏蔽层', binder: '扎带', armour: '铠装层' } as Record<string, string>;
+const labelOf = (layer: CadLayer): string => layer.label || ROLE_NAMES[layer.role] || layer.role;
+const mm = (value?: number | null) => typeof value === 'number' && Number.isFinite(value) ? `${compact(value * 1000)} mm` : undefined;
+
+function CadSampleBody({ example }: { example: CadDesignExample }) {
   const [cutaway, setCutaway] = useState(true);
   const [part, setPart] = useState('all');
   const [detail, setDetail] = useState(false);
   const [oneWire, setOneWire] = useState(false);
   const query = useQuery({
     queryKey: ['library', 'cad-design-sample', example.id], queryFn: () => api.op<DesignCad>('cad.example', { id: example.id }),
-    enabled: false, staleTime: Infinity, gcTime: 0, retry: false,
+    enabled: false, staleTime: Infinity, gcTime: 5 * 60_000, retry: false,
   });
   const data = query.data;
-  const generate = <Button onClick={() => void query.refetch().then(result => { if (result.isSuccess) onReady(); })} disabled={query.isFetching}>
-    {query.isFetching ? '正在生成 CAD…' : query.isError ? '重新生成 CAD' : '生成 CAD 实体'}
-  </Button>;
-  if (!data) return <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto bg-canvas p-4">
-    {query.error && <Alert variant="destructive">
-      <Icon name="status/error" /><AlertTitle>未能生成该样件</AlertTitle><AlertDescription>{query.error.message}</AlertDescription>
-    </Alert>}
-    <Card size="sm" className="mx-auto my-auto w-full max-w-2xl border-line bg-surface">
-      <CardHeader>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">仅几何</Badge>
-          <Badge variant="secondary" role="status">{query.isFetching ? '本机正在生成实体' : query.isError ? '生成未完成' : '尚未生成实体'}</Badge>
-          {generate}
-        </div>
-        <CardTitle className="mt-1 text-h2">{example.title}</CardTitle>
-        <CardDescription>{example.subtitle}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <Item size="sm" variant="muted">
-          <ItemMedia variant="icon"><Icon name="object/file" /></ItemMedia>
-          <ItemContent><ItemTitle>样件出处</ItemTitle><ItemDescription className="line-clamp-none">{example.source}</ItemDescription></ItemContent>
-        </Item>
-        <Limits example={example} />
-      </CardContent>
-    </Card>
-  </div>;
-  const picked = data.model.layers.find(layer => layer.entity === part);
+  const picked = data?.model.layers.find(layer => layer.entity === part);
   const canInspectWire = picked?.display_mesh.prototypes.some(prototype => prototype.instances.length > 1)
     && (picked.construction?.form === 'stranded_round' || picked.construction?.form === 'wires');
-  const labelOf = (layer: CadLayer) => layer.label || ({
-    conductor: '导体', metallic_screen: '屏蔽层', binder: '扎带', armour: '铠装层',
-  } as Record<string, string>)[layer.role] || layer.role;
-  const mm = (value?: number | null) => typeof value === 'number' ? `${compact(value * 1000)} mm` : undefined;
-  const info = picked?.construction;
-  const features = [
-    typeof info?.wire_count === 'number' && info.wire_count > 0 ? `单丝 ${info.wire_count}` : undefined,
-    mm(info?.wire_diameter) && `丝径 ${mm(info?.wire_diameter)}`,
-    mm(info?.lay_length) && `节距 ${mm(info?.lay_length)}`,
-    mm(info?.tape_width) && `带宽 ${mm(info?.tape_width)}`,
-    info?.lay_direction === 'left' ? '左向' : info?.lay_direction === 'right'
-      ? '右向' : undefined,
-  ].filter((feature): feature is string => Boolean(feature));
-  return <>
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2">
-      <div className="flex flex-wrap gap-2">
-        <Badge variant="secondary">实体已生成</Badge>
-        <Badge variant="outline">{data.model.layers.length} 层或部件 · {data.solid_count} 个 CAD 实体</Badge>
-        {data.warnings.length > 0 && <Badge variant="attention">{data.warnings.length} 项模型提示</Badge>}
+  return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <header className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-line px-3">
+      <h2 className="m-0 min-w-0 truncate text-sm font-medium text-ink" title={example.title}>{example.title}</h2>
+      <div className="flex shrink-0 items-center gap-1">
+        <SpecimenSource key={example.id} example={example} data={data} picked={picked} />
+        {data
+          ? <Button size="sm" onClick={() => void import('@/components/product-cad').then(({ download }) =>
+            download(data.model.step_text, `${example.id}.step`, 'application/step'))}>
+              <Icon name="action/export" data-icon="inline-start" />下载原始 STEP
+            </Button>
+          : <Button size="sm" onClick={() => void query.refetch()} disabled={query.isFetching}>
+            {query.isFetching && <Spinner />}{query.isFetching ? '正在生成 CAD…' : query.isError ? '重试生成' : '生成 CAD 实体'}
+          </Button>}
+        <BackToLibrary compact />
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Select value={part} onValueChange={value => { if (value) { setPart(value); setOneWire(false); setDetail(false); } }}>
-          <SelectTrigger size="sm" aria-label="检视电缆层"><SelectValue>{picked ? labelOf(picked) : '全部装配'}</SelectValue></SelectTrigger>
+    </header>
+    {!data
+      ? <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-canvas px-4">
+        {query.error
+          ? <Alert variant="destructive" className="max-w-md"><Icon name="status/error" /><AlertTitle>未能生成该样件</AlertTitle><AlertDescription>{query.error.message}</AlertDescription></Alert>
+          : <div role="status" className="flex flex-col items-center gap-2 text-sm text-ink-2">
+            {query.isFetching ? <Spinner className="size-6" /> : <Icon name="tool/view-3d" className="size-7" />}
+            {query.isFetching ? '本机正在生成实体' : '尚未生成实体'}
+          </div>}
+      </div>
+      : <CanvasFrame className="min-h-0" status={<span className="truncate">
+        {picked
+          ? `${oneWire && canInspectWire ? '原模型单股' : labelOf(picked)}${picked.representation ? ` · ${picked.representation}` : ''}`
+          : `Ø ${compact(data.model.outer_diameter_m * 1000)} mm · L ${compact(data.model.length_m * 1000)} mm · ${data.solid_count} 个实体`}
+      </span>} tools={<div aria-label="样件检视" role="group" className="flex items-center gap-1 rounded-lg border border-line bg-surface p-1 shadow-menu">
+        <Select value={part} items={[{ value: 'all', label: '全部装配' }, ...data.model.layers.map(layer => ({ value: layer.entity, label: labelOf(layer) }))]}
+          onValueChange={value => { if (value) { setPart(value); setOneWire(false); setDetail(false); } }}>
+          <SelectTrigger size="sm" aria-label="检视电缆层"><SelectValue /></SelectTrigger>
           <SelectContent align="start">
             <SelectItem value="all">全部装配</SelectItem>
             {data.model.layers.map(layer => <SelectItem key={layer.entity} value={layer.entity}>{labelOf(layer)}</SelectItem>)}
@@ -222,62 +193,57 @@ function CadSampleBody({ example, onReady }: { example: CadDesignExample; onRead
         {!picked && <Button aria-pressed={cutaway} size="sm" variant="ghost" onClick={() => setCutaway(current => !current)}>显示剖切</Button>}
         {picked && <Button aria-pressed={detail} size="sm" variant="ghost" onClick={() => setDetail(current => !current)}>端部特写</Button>}
         {canInspectWire && <Button aria-pressed={oneWire} size="sm" variant="ghost" onClick={() => setOneWire(current => !current)}>只看一股</Button>}
-
-        <Button size="sm" variant="outline" onClick={() => void import('@/components/product-cad').then(({ download }) =>
-          download(data.model.step_text, `${example.id}.step`, 'application/step'))}>
-          <Icon name="action/export" data-icon="inline-start" />下载原始 STEP
-        </Button>
-      </div>
-    </div>
-    {picked && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-subtle px-4 py-2 text-sm" role="status">
-      <span className="font-medium">{oneWire && canInspectWire ? '原模型单股' : `仅显示：${labelOf(picked)}`}</span>
-      {picked.representation && <Badge variant="outline">{picked.representation}</Badge>}
-      {data.presentation_meshes?.[picked.entity] && <Badge variant="outline">原实体细分显示</Badge>}
-      {features.map(feature => <span key={feature} className="text-ink-2">{feature}</span>)}
-      <span className="text-ink-2">设计样例设定</span>
-    </div>}
-    <CanvasFrame className="min-h-64" status={<span>装配 Ø {compact(data.model.outer_diameter_m * 1000)} mm · 名义长度 {compact(data.model.length_m * 1000)} mm · 材质预览 · STEP 不受视图影响</span>}>
-      <Suspense fallback={<div className="p-4 text-ink-2" role="status">正在打开三维视图…</div>}>
-        <CadViewport navigation className="absolute inset-0" data={data} cutaway={cutaway} selected="" isolatedEntity={picked?.entity} singleWire={Boolean(canInspectWire && oneWire)} detail={detail} />
-      </Suspense>
-    </CanvasFrame>
-    <Card size="sm" className="max-h-40 shrink-0 overflow-y-auto rounded-none border-t border-line ring-0">
-      <CardContent className="px-4">
-        <Collapsible>
-          <CollapsibleTrigger render={<Button size="sm" variant="ghost" />}>设计来源与模型限制<Icon name="action/chevron-down" data-icon="inline-end" /></CollapsibleTrigger>
-          <CollapsibleContent>
-            <p className="mt-2 font-medium">{data.example.title}</p>
-            <p className="mt-1 break-words text-ink-2">来源：{data.example.source}</p>
-            <Limits example={data.example} />
-            <dl className="mt-2 grid gap-1 text-sm">
-              <div><dt className="inline font-medium">插件与版本：</dt><dd className="inline">{data.method.plugin_id} · 插件 {data.method.plugin_version} / 方法 {data.method.method_version}</dd></div>
-              <div><dt className="inline font-medium">STEP SHA-256：</dt><dd className="inline break-all font-mono text-xs">{data.step_sha256}</dd></div>
-            </dl>
-            {Object.keys(data.provenance).length > 0 && <Collapsible>
-              <CollapsibleTrigger render={<Button size="sm" variant="ghost" />}>字段与出处对照<Icon name="action/chevron-down" data-icon="inline-end" /></CollapsibleTrigger>
-              <CollapsibleContent>
-                <dl className="grid gap-2">
-                  {Object.entries(data.provenance).map(([field, source]) => <div key={field} className="border-t border-line pt-2">
-                    <dt className="break-all font-mono text-xs">{field}</dt>
-                    <dd className="m-0 break-words text-sm text-ink-2">{source.reference} · {source.reviewed ? '来源带复核标记' : '源记录无复核标记'}</dd>
-                  </div>)}
-                </dl>
-              </CollapsibleContent>
-            </Collapsible>}
-            {data.warnings.length > 0 && <ul className="mt-1 list-disc space-y-1 pl-5 text-ink-2">{data.warnings.map((warning, index) => <li key={index}>{warning.message}</li>)}</ul>}
-          </CollapsibleContent>
-        </Collapsible>
-      </CardContent>
-    </Card>
-  </>;
+      </div>}>
+        <Suspense fallback={<div className="p-4 text-ink-2" role="status">正在打开三维视图…</div>}>
+          <CadViewport navigation className="absolute inset-0" data={data} cutaway={cutaway} selected="" isolatedEntity={picked?.entity} singleWire={Boolean(canInspectWire && oneWire)} detail={detail} />
+        </Suspense>
+      </CanvasFrame>}
+  </div>;
 }
 
-
-function Limits({ example }: { example: CadDesignExample }) {
-  return <Collapsible>
-    <CollapsibleTrigger render={<Button size="sm" variant="ghost" />}>样件使用限制<Icon name="action/chevron-down" data-icon="inline-end" /></CollapsibleTrigger>
-    <CollapsibleContent><ul className="m-0 list-disc space-y-1 pl-5 text-sm text-ink-2">
-      {example.limitations.map((limit, index) => <li key={index}>{limit}</li>)}
-    </ul></CollapsibleContent>
-  </Collapsible>;
+function SpecimenSource({ example, data, picked }: { example: CadDesignExample; data?: DesignCad; picked?: CadLayer }) {
+  const info = picked?.construction;
+  const features = [
+    typeof info?.wire_count === 'number' && info.wire_count > 0 ? `单丝 ${info.wire_count}` : undefined,
+    mm(info?.wire_diameter) && `丝径 ${mm(info?.wire_diameter)}`,
+    mm(info?.lay_length) && `节距 ${mm(info?.lay_length)}`,
+    mm(info?.tape_width) && `带宽 ${mm(info?.tape_width)}`,
+    info?.lay_direction === 'left' ? '左向' : info?.lay_direction === 'right' ? '右向' : undefined,
+  ].filter((feature): feature is string => Boolean(feature));
+  return <Sheet>
+    <SheetTrigger render={<Button size="sm" variant="ghost" />}>
+      模型信息{Boolean(data?.warnings.length) && <Badge title="模型提示" variant="attention">{data!.warnings.length}</Badge>}
+    </SheetTrigger>
+    <SheetContent side="right" className="gap-0 motion-reduce:transition-none">
+      <SheetHeader className="shrink-0 border-b border-line pr-12">
+        <SheetTitle>模型信息</SheetTitle><SheetDescription>{example.title}</SheetDescription>
+      </SheetHeader>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-sm">
+        {picked && <section aria-label="当前部件">
+          <h3 className="m-0 font-medium text-ink">{labelOf(picked)}</h3>
+          {picked.representation && <p className="m-0 text-ink-2">{picked.representation}</p>}
+          {data?.presentation_meshes?.[picked.entity] && <p className="m-0 text-ink-2">原实体细分显示</p>}
+          {features.length > 0 && <p className="m-0 text-ink-2">{features.join(' · ')}</p>}
+        </section>}
+        <section aria-label="来源与限制">
+          <h3 className="m-0 font-medium text-ink">来源与限制</h3>
+          <p className="mt-1 mb-2 break-words text-ink-2">{example.source}</p>
+          <ul className="m-0 list-disc space-y-1 pl-4 text-ink-2">{example.limitations.map((limit, index) => <li key={index}>{limit}</li>)}</ul>
+        </section>
+        {data && <section aria-label="实体与出处">
+          <h3 className="m-0 font-medium text-ink">实体与出处</h3>
+          <dl className="my-2 grid gap-2 text-ink-2">
+            <div><dt className="font-medium text-ink">装配</dt><dd className="m-0">{data.model.layers.length} 层或部件 · {data.solid_count} 个实体</dd></div>
+            <div><dt className="font-medium text-ink">插件与版本</dt><dd className="m-0 wrap-anywhere">{data.method.plugin_id} · 插件 {data.method.plugin_version} / 方法 {data.method.method_version}</dd></div>
+            <div><dt className="font-medium text-ink">STEP SHA-256</dt><dd className="m-0 break-all font-mono text-xs">{data.step_sha256}</dd></div>
+            {Object.entries(data.provenance).map(([field, source]) => <div key={field}>
+              <dt className="break-all font-mono text-xs">{field}</dt>
+              <dd className="m-0 wrap-anywhere">{source.reference} · {source.reviewed ? '来源带复核标记' : '源记录无复核标记'}</dd>
+            </div>)}
+          </dl>
+          {data.warnings.length > 0 && <ul className="m-0 list-disc space-y-1 pl-4 text-attention-ink">{data.warnings.map((warning, index) => <li key={index}>{warning.message}</li>)}</ul>}
+        </section>}
+      </div>
+    </SheetContent>
+  </Sheet>;
 }

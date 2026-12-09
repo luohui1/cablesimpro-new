@@ -9,13 +9,14 @@ import { useEffect, type ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Item, ItemContent, ItemDescription, ItemMedia } from '@/components/ui/item';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
 import { ChatNotice, TaskStarter } from '@/kit/chat/empty';
 import { ComposerAttach, ComposerBar, ComposerFrame, ComposerSend, ComposerStop, FileChip, composerInputClass } from '@/kit/chat/composer';
 import { AssistantMessage, ThreadColumn, Typing, UserMessage, threadViewportClass } from '@/kit/chat/messages';
 import { Icon, ProductMark } from '@/kit/icon';
 import { MarkdownText } from './markdown';
-import { ALL_STARTERS } from './starters';
+import { ALL_STARTERS, STARTERS } from './starters';
 import { StepGroup } from './steps';
 
 // A thread with nothing in it yet shows the welcome and the starting tasks; a thread that is still fetching its history shows neither.
@@ -24,13 +25,13 @@ const isHistoryLoadingView = (state: AssistantState) => state.thread.messages.le
 
 export function Thread({ notice, scoped = false, blocked = false }: { notice?: ReactNode; scoped?: boolean; blocked?: boolean }) {
   const empty = useAuiState(isNewChatView);
-  return <ThreadPrimitive.Root className="relative flex min-h-0 flex-1 flex-col bg-surface">
+  return <ThreadPrimitive.Root className={`relative flex min-h-0 flex-1 flex-col bg-surface ${empty ? 'lg:justify-center lg:overflow-y-auto' : ''}`}>
     <ThreadPrimitive.Viewport turnAnchor="top" scrollToBottomOnInitialize={false} scrollToBottomOnThreadSwitch={false}
-      className={`${threadViewportClass} overscroll-contain`}>
+      className={`${threadViewportClass} overscroll-contain ${empty ? 'lg:flex-none lg:overflow-visible' : ''}`}>
       {empty
-        ? <ThreadColumn className="my-auto max-w-3xl gap-5 px-3 py-5 sm:px-6 sm:py-8">
+        ? <ThreadColumn className="my-auto max-w-3xl gap-5 px-3 py-5 sm:px-6 sm:py-8 lg:my-0 lg:pb-5">
           <Welcome scoped={scoped} />
-          {!scoped && <div className="mx-auto grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2" aria-label="示例任务">
+          {!scoped && <div className="mx-auto grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2 lg:hidden" aria-label="示例任务">
             <Starters first={0} count={ALL_STARTERS.length} disabled={blocked} />
           </div>}
         </ThreadColumn>
@@ -47,14 +48,15 @@ export function Thread({ notice, scoped = false, blocked = false }: { notice?: R
           </ThreadColumn>
         </>}
     </ThreadPrimitive.Viewport>
-    <div className="shrink-0 bg-surface pb-3 sm:pb-5">
-      <ThreadColumn className="relative max-w-4xl gap-2 px-3 pt-2 sm:px-6">
+    <div className={`shrink-0 bg-surface pb-3 sm:pb-5 ${empty ? 'lg:pb-10' : ''}`}>
+      <ThreadColumn className={`relative max-w-4xl gap-2 px-3 pt-2 sm:px-6 ${empty ? 'lg:max-w-3xl lg:gap-3 lg:pt-0' : ''}`}>
         {notice}
         {!empty && <ThreadPrimitive.ScrollToBottom render={<Button variant="outline" size="icon-sm" aria-label="回到最新"
           className="absolute -top-10 left-1/2 z-10 -translate-x-1/2 rounded-full bg-surface shadow-menu disabled:invisible motion-reduce:transition-none" />}>
           <Icon name="action/arrow-down" />
         </ThreadPrimitive.ScrollToBottom>}
         <Composer placeholder={empty ? undefined : '接着交办，或追问这条结果'} blocked={blocked} scoped={scoped} />
+        {empty && !scoped && <DesktopStarters disabled={blocked} />}
       </ThreadColumn>
     </div>
   </ThreadPrimitive.Root>;
@@ -62,9 +64,9 @@ export function Thread({ notice, scoped = false, blocked = false }: { notice?: R
 
 function Welcome({ scoped }: { scoped: boolean }) {
   return <section className="mx-auto flex max-w-xl flex-col items-center gap-3 text-center motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-300">
-    <Item variant="outline" className="w-fit rounded-full bg-surface p-2"><ItemMedia><ProductMark className="size-6" /></ItemMedia></Item>
+    <Item variant="outline" className="w-fit rounded-full bg-surface p-2 lg:hidden"><ItemMedia><ProductMark className="size-6" /></ItemMedia></Item>
     <h1 className="m-0 text-display text-ink">{scoped ? '围绕当前工程继续' : '今天要处理哪款电缆？'}</h1>
-    <Item size="sm" className="justify-center p-0"><ItemContent>
+    <Item size="sm" className="justify-center p-0 lg:hidden"><ItemContent>
       <ItemDescription className="line-clamp-none text-center">{scoped
         ? '校核当前输入，比较保存结果，或提出修改。'
         : '从一份结构表出发，核对标准、计算载流量，或准备交付资料。'}</ItemDescription>
@@ -99,6 +101,55 @@ function Starter({ disabled = false }: { disabled?: boolean }) {
   const task = ALL_STARTERS.find(item => item.title === title);
   if (!task) return null;
   return <SuggestionPrimitive.Trigger disabled={disabled} send render={<TaskStarter className="h-full rounded-2xl border border-line bg-surface motion-reduce:transition-none" icon={task.icon} title={task.title} result={task.result} />} />;
+}
+
+
+// Only the two everyday starting points compete with the composer on desktop. The remaining
+// suggestions still use the same Assistant UI trigger and exact prompts, grouped by purpose.
+const featuredStarters = new Map([
+  [STARTERS[0].tasks[0], '导入并核对结构表'],
+  [STARTERS[1].tasks[0], '计算直埋载流量'],
+]);
+
+function DesktopStarters({ disabled }: { disabled: boolean }) {
+  const suggestion = (task: (typeof ALL_STARTERS)[number], featured = false) => <ThreadPrimitive.SuggestionByIndex
+    key={task.title}
+    index={ALL_STARTERS.indexOf(task)}
+    components={{ Suggestion: featured
+      ? (disabled ? DisabledFeaturedStarter : FeaturedStarter)
+      : (disabled ? DisabledMenuStarter : MenuStarter) }}
+  />;
+  return <div aria-label="建议任务" className="mx-auto hidden flex-wrap items-center justify-center gap-2 lg:flex">
+    {[...featuredStarters.keys()].map(task => suggestion(task, true))}
+    <Popover>
+      <PopoverTrigger render={<Button variant="ghost" size="sm" className="motion-reduce:transition-none" />}>
+        更多示例<Icon name="action/chevron-down" data-icon="inline-end" />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-72 motion-reduce:animate-none">
+        <PopoverTitle className="sr-only">更多示例任务</PopoverTitle>
+        {STARTERS.map(group => <section key={group.label} aria-label={group.label} className="min-w-0">
+          <h2 className="m-0 px-3 py-1 text-xs font-medium text-ink-2">{group.label}</h2>
+          {group.tasks.filter(task => !featuredStarters.has(task)).map(task => suggestion(task))}
+        </section>)}
+      </PopoverContent>
+    </Popover>
+  </div>;
+}
+
+function FeaturedStarter() { return <CompactStarter featured />; }
+function DisabledFeaturedStarter() { return <CompactStarter featured disabled />; }
+function MenuStarter() { return <CompactStarter />; }
+function DisabledMenuStarter() { return <CompactStarter disabled />; }
+
+function CompactStarter({ featured, disabled }: { featured?: boolean; disabled?: boolean }) {
+  const title = useAuiState(state => state.suggestion.title);
+  const task = ALL_STARTERS.find(item => item.title === title);
+  if (!task) return null;
+  return <SuggestionPrimitive.Trigger disabled={disabled} send render={<Button
+    variant={featured ? 'outline' : 'ghost'} size="sm"
+    className={featured ? 'motion-reduce:transition-none' : 'h-auto w-full justify-start whitespace-normal py-2 text-left motion-reduce:transition-none'} />}>
+    <Icon name={task.icon} data-icon="inline-start" />{featured ? featuredStarters.get(task) : task.title}
+  </SuggestionPrimitive.Trigger>;
 }
 
 // ---- The composer ----

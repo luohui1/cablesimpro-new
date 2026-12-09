@@ -14,7 +14,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Icon, Spinner } from '@/kit/icon';
 import { ReviewMark, VerdictBar } from '@/kit/marks';
 import { DataTable, type Column } from '@/kit/workbench/data-table';
-import { EntryHero, EntrySearch } from '@/kit/workbench/entry';
+import { EntrySearch } from '@/kit/workbench/entry';
 import { EmptyState } from '@/kit/workbench/premise';
 import { api } from '@/state/api';
 import { useProductLibrary } from '@/state/queries';
@@ -74,6 +74,7 @@ export function LibraryScreen() {
   const has = (haystack: string) => !raw || haystack.includes(raw) || haystack.includes(normalised);
   const filtering = Boolean(raw) || review !== 'all';
   const classificationCount = Number(voltage !== 'all') + Number(cores !== 'all');
+  const filterCount = classificationCount + Number(origin !== 'all') + Number(review !== 'all');
   const narrowed = filtering || origin !== 'all' || classificationCount > 0;
   const matchesSeries = (item: SeriesSummary) => (origin === 'all' || seriesOrigin(item) === origin)
     && (voltage === 'all' || voltageKey(item) === voltage) && (cores === 'all' || String(item.cores) === cores);
@@ -97,7 +98,7 @@ export function LibraryScreen() {
         <span className="flex w-24 items-center justify-end gap-2 text-sm text-ink-2 tabular-nums">
           {views[index]?.isPending && <Spinner />}
           {views[index]?.isError && <span className="text-error" title={views[index].error.message}>读不到</span>}
-          {filtering && loaded ? `${shown.length} / ${item.specs}` : item.specs} 个规格
+          {filtering && loaded ? `${shown.length} 个匹配` : null}
         </span>
       </>,
       rows: shown,
@@ -109,13 +110,16 @@ export function LibraryScreen() {
     }];
   });
 
-  const total = list.reduce((sum, item) => sum + item.specs, 0);
   const recent = !narrowed && selected
     ? views.flatMap((view, index) => (view.data?.specs ?? []).flatMap(row => row.id === selected
       ? [{ series: list[index], row: { ...row, series: list[index].id } }]
       : [])).at(0)
     : undefined;
   const origins = ORIGIN_ORDER.filter(key => list.some(item => seriesOrigin(item) === key));
+  const sourceChoices = origins.length > 1 && <ToggleGroup value={[origin]} onValueChange={value => setOrigin(value[0] ?? 'all')} aria-label="来源" className="max-w-full flex-wrap">
+    <ToggleGroupItem value="all">全部来源</ToggleGroupItem>
+    {origins.map(key => <ToggleGroupItem key={key} value={key}>{ORIGIN_NAMES[key]}</ToggleGroupItem>)}
+  </ToggleGroup>;
   const voltageOptions = [{ value: 'all', label: '全部电压' }, ...[...new Map(list.map(item => [voltageKey(item), item])).values()]
     .sort((a, b) => a.u0_v - b.u0_v || (a.u_v ?? 0) - (b.u_v ?? 0))
     .map(item => ({ value: voltageKey(item), label: voltageLabel(item) }))];
@@ -151,14 +155,19 @@ export function LibraryScreen() {
 
   return <TypeFrame at={{ kind: 'library' }}>
     <div className="min-h-0 min-w-0 flex-1 overflow-auto px-4 pb-6 sm:px-6">
-      <EntryHero illustrated title="型号库"
-        search={<EntrySearch label="搜索型号库" placeholder="搜索型号、规格或制造商" value={query} onChange={setQuery} />}
-        actions={<>
-          <Button onClick={() => void navigate({ to: '/library/import' })}><Icon name="action/import" data-icon="inline-start" />导入结构表</Button>
-          <Button variant="outline" onClick={() => void navigate({ to: '/library/new', search: {} })}><Icon name="action/add" data-icon="inline-start" />新建型号</Button>
-        </>} />
-      <CadSampleEntry />
-      {recent && <section className="mx-auto mb-5 max-w-2xl" aria-label="上次打开的规格">
+      <section className="mx-auto flex w-full max-w-6xl flex-col gap-4 pt-8 pb-5" aria-labelledby="catalogue-heading">
+        <h1 id="catalogue-heading" className="m-0 text-3xl font-semibold tracking-tight text-ink">型号库</h1>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <EntrySearch label="搜索型号库" placeholder="搜索型号、规格或制造商" value={query} onChange={setQuery} />
+          <div className="flex flex-wrap items-center gap-1">
+            <Button variant="ghost" size="sm" onClick={() => void navigate({ to: '/library/import' })}><Icon name="action/import" data-icon="inline-start" />导入结构表</Button>
+            <Button variant="ghost" size="sm" onClick={() => void navigate({ to: '/library/new', search: {} })}><Icon name="action/add" data-icon="inline-start" />新建型号</Button>
+          </div>
+        </div>
+      </section>
+      <div className="mx-auto flex w-full max-w-6xl flex-wrap items-start gap-2">
+        <div className="w-full max-w-md"><CadSampleEntry /></div>
+      {recent && <section className="mb-3 min-w-0 max-w-md flex-1" aria-label="上次打开的规格">
         <Item size="sm" className="flex-nowrap rounded-lg p-2"
           render={<Link to="/library/$seriesId" params={{ seriesId: recent.row.series }} search={{ spec: recent.row.id }} />}
           aria-label={`继续查看：${recent.row.name}`}>
@@ -173,26 +182,24 @@ export function LibraryScreen() {
             </ItemActions>
         </Item>
       </section>}
+      </div>
       <section className="mx-auto w-full max-w-6xl" aria-labelledby="catalogue-results">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-1 pb-2">
-          <h2 id="catalogue-results" className="m-0 text-sm font-semibold text-ink">{narrowed ? '搜索结果' : '型号与规格'}</h2>
-          {!library.isPending && !library.error && <span role="status" className="text-xs text-ink-2 tabular-nums">
-            {narrowed
-              ? <>{groups.length} 个系列 · {groups.reduce((sum, group) => sum + group.rows.length, 0)} 个规格{views.some(view => view.isPending) && ' · 读取中'}</>
-              : <>{list.length} 个系列 · {total} 个规格</>}
-          </span>}
-        </div>
-        {list.length > 0 && <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2 px-1 pt-2">
-          {origins.length > 1 && <ToggleGroup value={[origin]} onValueChange={value => setOrigin(value[0] ?? 'all')} aria-label="来源" className="max-w-full flex-wrap">
-            <ToggleGroupItem value="all">全部</ToggleGroupItem>
-            {origins.map(key => <ToggleGroupItem key={key} value={key}>{ORIGIN_NAMES[key]}</ToggleGroupItem>)}
-          </ToggleGroup>}
-          <Popover>
-            <PopoverTrigger render={<Button variant="outline" size="sm" />}>
-              型号筛选{(classificationCount + Number(review !== 'all')) > 0 && <span className="tabular-nums">· {classificationCount + Number(review !== 'all')}</span>}
-            </PopoverTrigger>
-            <PopoverContent align="start" className="p-3">
-              <PopoverTitle>型号筛选</PopoverTitle>
+        <div className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-line px-1 pt-2 pb-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id="catalogue-results" className="m-0 text-sm font-semibold text-ink">{narrowed ? '搜索结果' : '型号与规格'}</h2>
+            {narrowed && !library.isPending && !library.error && <span role="status" className="text-xs text-ink-2 tabular-nums">
+              {groups.length} 个系列 · {groups.reduce((sum, group) => sum + group.rows.length, 0)} 个规格{views.some(view => view.isPending) && ' · 读取中'}
+            </span>}
+          </div>
+          {list.length > 0 && <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {narrowed && sourceChoices}
+            <Popover>
+              <PopoverTrigger render={<Button variant="outline" size="sm" />}>
+                型号筛选{filterCount > 0 && <span aria-label={`${filterCount} 个筛选条件`} className="tabular-nums">· {filterCount}</span>}
+              </PopoverTrigger>
+              <PopoverContent align="end" className="p-3">
+                <PopoverTitle>型号筛选</PopoverTitle>
+                {!narrowed && sourceChoices}
               <div className="flex flex-col gap-1">
                 <span className="text-xs text-ink-2">额定电压 U₀/U</span>
                 <Pick label="额定电压 U₀/U" value={voltage} options={voltageOptions} onValueChange={value => { setVoltage(value); setOpened(null); }} />
@@ -207,9 +214,10 @@ export function LibraryScreen() {
                   onValueChange={value => setReview(value as 'all' | ReviewState)} />
               </div>
             </PopoverContent>
-          </Popover>
-          {narrowed && <Button variant="ghost" size="sm" onClick={clear}>重置</Button>}
-        </div>}
+            </Popover>
+            {narrowed && <Button variant="ghost" size="sm" onClick={clear}>重置</Button>}
+          </div>}
+        </div>
         {body}
       </section>
     </div>
