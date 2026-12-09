@@ -71,7 +71,7 @@ function saveAirRating(home: string, record: Omit<AirRatingRecord, 'id' | 'creat
         solar_irradiance_w_m2: opt(num({ exclusiveMinimum: 0, maximum: 2000 })),
         source: str({ minLength: 1, maxLength: 1000, description: '电气参数、敷设几何和环境数据来源' }),
       }),
-      description: '使用型号库的已保存电缆结构，按 IEC 60287-1-1/2-1:2023 自由空气热边界运行真实插件。仅允许三根等负荷单芯电缆接触品字形、IEC 表3梯架/夹具或垂直墙面工况。计算结果不可修改。',
+      description: '使用型号库的已保存电缆结构，按 IEC 60287-1-1/2-1:2023 自由空气热边界运行真实插件。仅允许三根等负荷单芯电缆接触品字形、IEC 表3IEC 表3 条件3梯架/夹具且墙面净距≥0.5D*e。计算结果不可修改。',
       execute: async (params: {
         model_id: string; ambient_temperature_c: number; current_a: number; frequency_hz: number;
         bonding: 'both_ends' | 'single_point'; ks: number; kp: number; eddy: 'ignored' | 'trefoil';
