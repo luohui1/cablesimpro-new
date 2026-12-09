@@ -17,6 +17,45 @@ test('Agent 写入后的研究和型号读取与保存事实同步', async t => 
   const { api } = await server.ssrLoadModule('/src/api/client.ts');
   const { loadWorkspace, typeEvidence } = await server.ssrLoadModule('/src/features/type/api.ts');
   const { typeSpecification } = await server.ssrLoadModule('/src/features/type/version-api.ts');
+  const { sidecarStatus } = await server.ssrLoadModule('/src/features/agent/agent-embed.tsx');
+
+  await t.test('明确停用或无法连接的 Agent 保持失败状态，不把运维路径展示给用户', async t => {
+    for (const [code, status, message, expected] of [
+      ['AGENT_SIDECAR_DISABLED', 503, '检查 release.toml 的 [agent]；开发环境见 studio/README.md。',
+        'Agent 对话服务尚未启用，暂时无法使用。服务启用后可重试。'],
+      ['SIDECAR_UNREACHABLE', 502, '边车没有运行；开发环境方法见 studio/README.md。',
+        '暂时无法连接 Agent 对话服务，请稍后重试。'],
+    ]) {
+      const calls = [];
+      t.mock.method(globalThis, 'fetch', async input => {
+        calls.push(String(input));
+        return Response.json({ error: { code, message } }, { status });
+      });
+      await assert.rejects(sidecarStatus(), error => {
+        assert.equal(error.message, expected);
+        assert.doesNotMatch(error.message, /README|\.toml|边车|enabled|\[agent\]/);
+        return true;
+      });
+      assert.deepEqual(calls, ['/agent-sidecar/api/status'], '不可用状态不能继续加载对话界面');
+      t.mock.restoreAll();
+    }
+  });
+
+  await t.test('未知 Agent 错误保留真实诊断，不按文案或HTTP状态猜测为停用', async t => {
+    const message = '上游状态校验失败；请核对 studio/README.md。';
+    const calls = [];
+    t.mock.method(globalThis, 'fetch', async input => {
+      calls.push(String(input));
+      return Response.json({ error: { code: 'UNKNOWN_STATUS_FAILURE', message } }, { status: 503 });
+    });
+    await assert.rejects(sidecarStatus(), { message });
+    assert.deepEqual(calls, ['/agent-sidecar/api/status']);
+  });
+
+  await t.test('没有错误正文的 Agent 响应仍以HTTP状态报告失败', async t => {
+    t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 500 }));
+    await assert.rejects(sidecarStatus(), /Agent 对话服务尚未启动（500）/);
+  });
 
   await t.test('新运行不能与三十秒缓存中的旧条件组合，内外查询一并刷新', async t => {
     t.after(() => client.clear());
