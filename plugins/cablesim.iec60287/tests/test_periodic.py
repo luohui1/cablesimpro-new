@@ -49,3 +49,25 @@ def test_periodic_square_wave_uses_repeated_cycle_boundary():
     result = calculate(value)
     assert abs(result["peak_temperature_rise_k"] - 50.0) < 1e-6
     assert all(abs(row["temperature_rise_k"] - 50.0) < 1e-6 for row in result["segment_peaks"])
+
+
+def test_initial_resistance_ratio_does_not_scale_reference_load_heat():
+    value = {
+        "schema_version": "cablesim.iec60853-periodic/1",
+        "circuit_id": "circuit/test",
+        "scope": "thermally_isolated_circuit",
+        "reference_current_a": 100.0,
+        "initial_current_a": 0.0,
+        "initial_to_reference_resistance_ratio": 0.8,
+        "steady_joule_rise_k": 100.0,
+        "rated_response": [
+            {"time_s": 0.0, "rise_k": 0.0},
+            {"time_s": 10.0, "rise_k": 50.0},
+            {"time_s": 20.0, "rise_k": 100.0},
+        ],
+        "load_cycle": [{"duration_s": 60.0, "current_a": 100.0}],
+        "response_source": "analytical constant-current step-response fixture",
+        "source": "independent analytic check: reference current retains the declared reference steady rise",
+    }
+    result = calculate(value)
+    assert result["peak_temperature_rise_k"] == 100.0
