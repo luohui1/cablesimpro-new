@@ -7,6 +7,7 @@
 - `cablesim_sdk/components.py`：版本化组件定义、实例、装配快照、来源/核验状态和规范化 SHA-256。
 - `studio/host/component-library.ts`：组件目录、型号版本导入、不可变装配修订、CAD 生成和工件校验操作。
 - `studio/shared/component-types.ts`：前后端组件契约；`studio/ui/types/components-tab.tsx`：型号工作区组件树、材料/尺寸/制造参数编辑、修订联动二维断面、三维 CAD 及逐层显隐。
+- `studio/shared/geometry.ts`：二维断面严格拒绝绞线、扇形、绕包带、波纹等未实现轮廓，不再以圆环包络冒充真实截面。
 - `studio/shared/component-dxf.ts`：受限 DXF 导出。当前只支持实心圆导体和连续圆形层，其他结构明确拒绝。
 
 ## 版本和来源

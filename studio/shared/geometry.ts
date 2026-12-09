@@ -34,11 +34,20 @@ export function cableShape(cable: CableType, materials: readonly Material[]): Ca
     rings.push({ ...ring, number: rings.length + 1, name: prefix + (ROLE_NAMES[ring.role] ?? ring.role), tone: ring.role === 'conductor' && material.standard_kind === 'aluminium' ? 'aluminium' : TONES[material.category] ?? 'fill' });
   };
   for (const core of cable.cores) {
-    if (core.conductor.form === 'sectoral') throw new Error('扇形导体截面暂不支持绘制。');
+    if (core.conductor.form !== 'solid_round') {
+      throw new Error('二维圆环断面仅支持实心圆导体；' + core.id + ' 的构造为 ' + core.conductor.form + '，不会以圆形包络冒充真实截面。');
+    }
     let outer = core.conductor.diameter / 2;
     add({ id: `${core.id}/conductor`, role: 'conductor', material: core.conductor.material, inner: 0, outer, cx: core.x, cz: core.z,
           size: core.conductor.diameter, core: core.id });
     for (const layer of core.layers) {
+      const form = layer.form ?? 'unspecified';
+      if (['tape', 'wires', 'corrugated'].includes(form) || (layer.corrugation_depth ?? 0) > 0) {
+        throw new Error('二维断面尚未实现 ' + layer.role + ' 的 ' + form + ' 真实轮廓，不会用圆环包络替代。');
+      }
+      if (['metallic_screen', 'metallic_sheath', 'armour'].includes(layer.role) && form !== 'smooth') {
+        throw new Error(layer.role + ' 尚未提供连续圆环轮廓，二维断面已拒绝绘制。');
+      }
       const inner = outer;
       outer += layer.thickness + (layer.corrugation_depth ?? 0);
       add({ id: `${core.id}/${layer.role}`, role: layer.role, material: layer.material, inner, outer, cx: core.x, cz: core.z,
@@ -48,6 +57,13 @@ export function cableShape(cable: CableType, materials: readonly Material[]): Ca
   }
   let radius = envelope;
   for (const layer of cable.common_layers) {
+    const form = layer.form ?? 'unspecified';
+    if (['tape', 'wires', 'corrugated'].includes(form) || (layer.corrugation_depth ?? 0) > 0) {
+      throw new Error('二维断面尚未实现公共层 ' + layer.role + ' 的 ' + form + ' 真实轮廓，不会用圆环包络替代。');
+    }
+    if (['metallic_screen', 'metallic_sheath', 'armour'].includes(layer.role) && form !== 'smooth') {
+      throw new Error(layer.role + ' 尚未提供连续圆环轮廓，二维断面已拒绝绘制。');
+    }
     const inner = radius;
     radius += layer.thickness + (layer.corrugation_depth ?? 0);
     // The filler occupies the space between the cores, so it is drawn as a disc behind them.
