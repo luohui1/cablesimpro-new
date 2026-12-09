@@ -122,7 +122,7 @@ export interface SectionShape { cables: Placed[]; bounds: Bounds; shape: CableSh
 export function sectionShape(document: DomainDocument): SectionShape {
   const section: Section = document.sections[0];
   const cable = document.cable_types[0];
-  const shape = cableShape(cable, document.materials);
+  const shape = cableShape(cable, document.materials, { schematic: true });
   const owners = new Map(document.circuits.flatMap(circuit => circuit.cables.map(item => [item.id, { circuit, phase: item.phase }] as const)));
   const cables = section.placements.map(placement => {
     const owner = owners.get(placement.cable);
