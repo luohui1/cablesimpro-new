@@ -3,13 +3,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity, ArrowUpRight, BrainCircuit, Cable, ChartNoAxesCombined, Check,
   ClipboardList, Cpu, Database, FileText, KeyRound, LayoutDashboard, LogOut, Menu, Network,
-  Plus, RefreshCw, Search, Server, ShieldCheck, Users, Wallet, X,
+  Plus, RefreshCw, Search, Server, ShieldCheck, UserCog, Users, Wallet, X,
 } from "lucide-react";
 import {
   Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { useAuth } from "./auth";
-import { api, configureApi, type Analytics, type HpcCatalog, type Member, type Overview, type QuotaAccount, type Task } from "./api";
+import {
+  api, configureApi, getPlatformUserDefaults, getPlatformUsers,
+  type Analytics, type HpcCatalog, type Member, type Overview, type QuotaAccount, type Task,
+} from "./api";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./components/ui/card";
@@ -17,14 +20,16 @@ import { Input } from "./components/ui/input";
 import { Separator } from "./components/ui/separator";
 import { Table, TBody, Td, Th, THead, Tr } from "./components/ui/table";
 import { formatDate, formatNumber } from "./lib/utils";
+import { PlatformUsersPage } from "./platform-users-page";
 
 type Org = { id: string; role: string; name: string };
 type Me = { user: { id: string; email: string; display_name: string }; organizations: Org[]; selected_organization: string; plan: string };
-type Page = "overview" | "members" | "quotas" | "analytics" | "tasks" | "integrations" | "audit";
+type Page = "overview" | "members" | "platformUsers" | "quotas" | "analytics" | "tasks" | "integrations" | "audit";
 
 const nav: Array<{ id: Page; label: string; icon: typeof LayoutDashboard; group: string }> = [
   { id: "overview", label: "总览", icon: LayoutDashboard, group: "工作空间" },
   { id: "members", label: "组织与成员", icon: Users, group: "组织管理" },
+  { id: "platformUsers", label: "用户管理", icon: UserCog, group: "组织管理" },
   { id: "quotas", label: "额度与账本", icon: Wallet, group: "资源管理" },
   { id: "analytics", label: "用量分析", icon: ChartNoAxesCombined, group: "资源管理" },
   { id: "tasks", label: "任务中心", icon: ClipboardList, group: "资源管理" },
@@ -378,6 +383,7 @@ function IntegrationsPage({ overview, tenantId, isAdmin }: { overview?: Overview
     { key: "oidc", name: "身份认证 / OIDC", icon: KeyRound, status: overview?.integrations.oidc || "not_configured", detail: "使用 Authorization Code + PKCE；服务端校验 JWT 签名、issuer、audience、有效期和已验证邮箱。", vars: "CABLESIM_OIDC_ISSUER / AUDIENCE / JWKS_URL" },
     { key: "ai", name: "AI Provider", icon: BrainCircuit, status: overview?.integrations.ai || "not_configured", detail: "OpenAI-compatible API；模型 allowlist、服务端密钥、额度预留、Provider usage 结算。", vars: "CABLESIM_AI_BASE_URL / MODEL / API_KEY / ALLOWED_MODELS" },
     { key: "ocr", name: "OCR 识别", icon: FileText, status: overview?.integrations.ocr || "not_configured", detail: "Mistral-compatible OCR API；服务端密钥、幂等任务记录与请求额度结算。", vars: "CABLESIM_OCR_BASE_URL / MODEL / API_KEY" },
+    { key: "user_admin", name: "平台用户管理", icon: UserCog, status: overview?.integrations.user_admin || "not_configured", detail: "平台管理员通过服务端 Casdoor API 创建和管理用户账号；客户端密钥仅保存在服务端。", vars: "CABLESIM_CASDOOR_URL / CLIENT_ID / CLIENT_SECRET / ORGANIZATION / APPLICATION" },
     { key: "slurm", name: "Slurm 超算集群", icon: Server, status: overview?.integrations.slurm || "not_configured", detail: "复用仓库现有冻结插件运行计划、SSH/SCP 传输、sbatch/sacct 核时回执。", vars: "CABLESIM_SLURM_PROFILE" },
   ];
   return <div className="space-y-4">
@@ -433,11 +439,22 @@ export default function App() {
   const analyticsQuery = useQuery({ queryKey: ["analytics", tenantId], queryFn: () => api<Analytics>("/v1/admin/analytics"), enabled: !!auth.accessToken && !!tenantId });
   const tasksQuery = useQuery({ queryKey: ["tasks", tenantId], queryFn: () => api<{ tasks: Task[] }>("/v1/tasks"), enabled: !!auth.accessToken && !!tenantId, refetchInterval: 10000 });
   const membersQuery = useQuery({ queryKey: ["members", tenantId], queryFn: () => api<{ members: Member[] }>("/v1/admin/members"), enabled: !!auth.accessToken && !!tenantId });
+  const isPlatformAdmin = meQuery.data?.organizations.some(o => o.id === tenantId && o.role === "platform_admin") || false;
+  const platformUsersQuery = useQuery({
+    queryKey: ["platform-users", meQuery.data?.user.id],
+    queryFn: getPlatformUsers,
+    enabled: !!auth.accessToken && !!tenantId && page === "platformUsers" && isPlatformAdmin,
+  });
+  const platformUserDefaultsQuery = useQuery({
+    queryKey: ["platform-user-defaults"],
+    queryFn: getPlatformUserDefaults,
+    enabled: !!auth.accessToken && !!tenantId && page === "platformUsers" && isPlatformAdmin,
+  });
   const refresh = () => { void client.invalidateQueries(); };
   const activePage = nav.find(n => n.id === page);
   const orgs = meQuery.data?.organizations || [];
   const selectedOrg = orgs.find(o => o.id === tenantId);
-  const isAdmin = selectedOrg?.role === "org_admin" || selectedOrg?.role === "platform_admin";
+  const isAdmin = selectedOrg?.role === "org_admin" || isPlatformAdmin;
 
   if (!auth.configured) return <div className="flex min-h-screen items-center justify-center p-6"><Card className="w-full max-w-xl"><CardHeader><CardTitle>需要配置 OIDC 身份提供方</CardTitle><CardDescription>此平台不提供不安全的本地密码登录，也不会使用演示账号或假数据。</CardDescription></CardHeader><CardContent className="space-y-3 text-sm"><p>请部署时设置 <code>VITE_OIDC_AUTHORITY</code>、<code>VITE_OIDC_CLIENT_ID</code>、<code>VITE_OIDC_REDIRECT_URI</code>，并在身份提供方登记回调地址。</p><Badge variant="warning">OIDC 未配置</Badge></CardContent></Card></div>;
   if (auth.loading) return <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">正在验证身份…</div>;
@@ -450,7 +467,7 @@ export default function App() {
       <div className="flex h-16 items-center gap-3 border-b border-border px-5"><div className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground"><Cable size={19} /></div><div><p className="text-sm font-semibold">CableSimPro</p><p className="text-[11px] text-muted-foreground">CONTROL CENTER</p></div><button className="ml-auto rounded-md p-1 text-muted-foreground hover:bg-muted lg:hidden" onClick={() => setSidebarOpen(false)}><X size={18} /></button></div>
       <div className="border-b border-border p-3"><label className="mb-1.5 block px-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">当前组织</label><select className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm" value={tenantId} onChange={e => { setTenantId(e.target.value); window.sessionStorage.setItem("cablesim-tenant", e.target.value); }} aria-label="切换组织">{orgs.map(o => <option key={o.id} value={o.id}>{o.name || o.id}</option>)}</select></div>
       <nav className="flex-1 overflow-y-auto px-3 py-4">
-        {["工作空间","组织管理","资源管理","平台设置"].map(group => <div key={group} className="mb-5"><p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{group}</p><div className="space-y-1">{nav.filter(n => n.group === group).map(item => <button key={item.id} onClick={() => { setPage(item.id); setSidebarOpen(false); }} className={`flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm transition-colors ${page === item.id ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><item.icon size={17} />{item.label}{page === item.id && <span className="ml-auto size-1.5 rounded-full bg-primary" />}</button>)}</div></div>)}
+        {["工作空间","组织管理","资源管理","平台设置"].map(group => <div key={group} className="mb-5"><p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{group}</p><div className="space-y-1">{nav.filter(n => n.group === group && (n.id !== "platformUsers" || isPlatformAdmin)).map(item => <button key={item.id} onClick={() => { setPage(item.id); setSidebarOpen(false); }} className={`flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm transition-colors ${page === item.id ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><item.icon size={17} />{item.label}{page === item.id && <span className="ml-auto size-1.5 rounded-full bg-primary" />}</button>)}</div></div>)}
       </nav>
       <div className="border-t border-border p-3"><div className="flex items-center gap-3 rounded-lg bg-muted/60 p-3"><div className="flex size-8 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">{meQuery.data.user.display_name.slice(0,1)}</div><div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold">{meQuery.data.user.display_name}</p><p className="truncate text-[11px] text-muted-foreground">{meQuery.data.user.email}</p></div><button title="退出登录" className="rounded-md p-1.5 text-muted-foreground hover:bg-background" onClick={() => void auth.logout()}><LogOut size={16} /></button></div></div>
     </aside>
@@ -464,6 +481,15 @@ export default function App() {
         <div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-xl font-semibold tracking-tight">{page === "overview" ? "平台运行总览" : activePage?.label}</h1><p className="mt-1 text-sm text-muted-foreground">{page === "overview" ? "查看组织资源、运行任务与外部服务接入状态。" : "管理组织资源与可追溯运行数据。"}</p></div><div className="flex items-center gap-2"><Badge variant="outline">计划 · {meQuery.data.plan}</Badge>{!isAdmin && <Badge variant="warning">成员视图</Badge>}</div></div>
         {page === "overview" && <OverviewPage overview={overviewQuery.data} analytics={analyticsQuery.data} tasks={tasksQuery.data?.tasks} onNavigate={setPage} />}
         {page === "members" && (isAdmin ? <MembersPage members={membersQuery.data?.members || []} onRefresh={() => void membersQuery.refetch()} /> : <JoinOrganizationPage />)}
+        {page === "platformUsers" && (isPlatformAdmin ? <PlatformUsersPage
+          users={platformUsersQuery.data?.users}
+          defaults={platformUserDefaultsQuery.data?.quotas}
+          loading={platformUsersQuery.isLoading}
+          defaultsLoading={platformUserDefaultsQuery.isLoading}
+          error={platformUsersQuery.error ? String(platformUsersQuery.error) : platformUserDefaultsQuery.error ? String(platformUserDefaultsQuery.error) : undefined}
+          currentUserId={meQuery.data.user.id}
+          onRefresh={() => { void platformUsersQuery.refetch(); void platformUserDefaultsQuery.refetch(); }}
+        /> : <Empty title="需要平台管理员权限" description="平台用户管理仅对 platform_admin 开放。" />)}
         {page === "quotas" && (isAdmin ? <QuotasPage quota={overviewQuery.data?.quota || []} onRefresh={() => void overviewQuery.refetch()} /> : <Card><CardHeader><CardTitle>组织额度</CardTitle><CardDescription>只读查看当前组织的资源余额。</CardDescription></CardHeader><CardContent><Table><THead><Tr><Th>资源</Th><Th>已授予</Th><Th>已预留</Th><Th>已消耗</Th><Th>可用</Th></Tr></THead><TBody>{(overviewQuery.data?.quota || []).map(q => <Tr key={q.resource}><Td>{resourceName(q.resource)}</Td><Td>{q.granted}</Td><Td>{q.reserved}</Td><Td>{q.consumed}</Td><Td>{q.available}</Td></Tr>)}</TBody></Table></CardContent></Card>)}
         {page === "analytics" && (isAdmin ? <AnalyticsPage analytics={analyticsQuery.data} /> : <Empty title="需要组织管理员权限" description="用量分析当前仅对组织管理员开放。" />)}
         {page === "tasks" && <TasksPage tasks={(tasksQuery.data?.tasks || []).filter(t => !search || t.id.includes(search))} onRefresh={() => void tasksQuery.refetch()} />}

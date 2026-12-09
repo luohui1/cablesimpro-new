@@ -7,6 +7,7 @@ A separately deployed, multi-tenant resource platform. It does not expose the lo
 - OIDC JWT verification (signature/JWKS, issuer, audience, expiry, verified email); browser login uses Authorization Code + PKCE through `oidc-client-ts`.
 - First-login provisioning: server creates a personal organization, applies the server-selected plan and grants initial quotas. Invitations add verified identities to another organization.
 - Tenant-scoped organization memberships and role checks (`org_admin`, `project_admin`, `member`).
+- Platform-admin-only Casdoor account creation, password/availability management, personal workspaces, quota provisioning and audit events.
 - SQLAlchemy data model and Alembic migration for tenants, users, memberships, invitations, tasks, quota accounts and ledger events.
 - Database-backed grant/reserve/settle/release/adjust ledger. Conditional SQL updates and idempotency keys protect reservations from overspend; quota balances are derived from ledger-backed account state.
 - OpenAI-compatible server proxy with server-side model allowlist and API key, pre-call request/token reservation, provider usage settlement, and explicit `succeeded_usage_unknown` when the provider omits usage.
@@ -19,7 +20,8 @@ A separately deployed, multi-tenant resource platform. It does not expose the lo
 
 The service is deployable but cannot authenticate users, call an AI provider or submit to a private cluster until the operator supplies valid external configuration:
 - OIDC access tokens must be signed JWTs whose audience is `CABLESIM_OIDC_AUDIENCE`; the issuer must include a verified email claim.
-- The OIDC SPA application must register the exact `VITE_OIDC_REDIRECT_URI` and post-logout URL. PKCE is handled by the browser OIDC client. Access-token revocation and user lifecycle remain controlled by the identity provider.
+- Platform user management uses the server-only `CABLESIM_CASDOOR_URL`, `CABLESIM_CASDOOR_CLIENT_ID` and `CABLESIM_CASDOOR_CLIENT_SECRET`; `CABLESIM_CASDOOR_ORGANIZATION` defaults to `cablesim` and `CABLESIM_CASDOOR_APPLICATION` defaults to `cablesim-workbench`. Platform administrators create accounts here; self-signup remains disabled.
+- The OIDC SPA application must register the exact `VITE_OIDC_REDIRECT_URI` and post-logout URL. PKCE is handled by the browser OIDC client. Access-token revocation remains controlled by the identity provider; platform user lifecycle actions are forwarded to Casdoor by the Control Center.
 - AI API keys are server-only environment secrets. Configure a model allowlist. Pricing/cost analytics are intentionally not shown until a real provider price table is configured.
 - OCR uses `CABLESIM_OCR_BASE_URL` (for example, `https://api.mistral.ai/v1`), `CABLESIM_OCR_MODEL` and the server-only secret `CABLESIM_OCR_API_KEY`.
 - `CABLESIM_SLURM_PROFILE` must point to an administrator-managed profile compatible with `backend/kernel/hpc_executor.py` and `backend/kernel/batch_slurm.py`, including `ssh_alias`, `partition`, `remote_root`, `python`, `remote_plugins` and/or `remote_capabilities`. SSH keys and the profile must never be committed.

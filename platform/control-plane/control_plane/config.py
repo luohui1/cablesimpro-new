@@ -29,6 +29,11 @@ class Settings:
     ocr_base_url: str
     ocr_model: str
     ocr_api_key: str
+    casdoor_url: str
+    casdoor_client_id: str
+    casdoor_client_secret: str
+    casdoor_organization: str
+    casdoor_application: str
     ai_max_input_tokens: int
     ai_max_output_tokens: int
     slurm_profile: str
@@ -57,6 +62,11 @@ class Settings:
             ocr_base_url=os.getenv("CABLESIM_OCR_BASE_URL", "").rstrip("/"),
             ocr_model=os.getenv("CABLESIM_OCR_MODEL", ""),
             ocr_api_key=os.getenv("CABLESIM_OCR_API_KEY", ""),
+            casdoor_url=os.getenv("CABLESIM_CASDOOR_URL", "").strip().rstrip("/"),
+            casdoor_client_id=os.getenv("CABLESIM_CASDOOR_CLIENT_ID", "").strip(),
+            casdoor_client_secret=os.getenv("CABLESIM_CASDOOR_CLIENT_SECRET", ""),
+            casdoor_organization=os.getenv("CABLESIM_CASDOOR_ORGANIZATION", "cablesim").strip() or "cablesim",
+            casdoor_application=os.getenv("CABLESIM_CASDOOR_APPLICATION", "cablesim-workbench").strip() or "cablesim-workbench",
             ai_max_input_tokens=_integer("CABLESIM_AI_MAX_INPUT_TOKENS", 8192, 1),
             ai_max_output_tokens=_integer("CABLESIM_AI_MAX_OUTPUT_TOKENS", 4096, 1),
             slurm_profile=os.getenv("CABLESIM_SLURM_PROFILE", ""),
@@ -85,6 +95,10 @@ class Settings:
     @property
     def ocr_configured(self) -> bool:
         return bool(self.ocr_base_url and self.ocr_model and self.ocr_api_key)
+
+    @property
+    def user_admin_configured(self) -> bool:
+        return bool(self.casdoor_url and self.casdoor_client_id and self.casdoor_client_secret)
 
     @property
     def slurm_configured(self) -> bool:

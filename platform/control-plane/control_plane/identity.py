@@ -14,6 +14,26 @@ class AuthenticationError(Exception):
     pass
 
 
+def provision_personal_workspace(session, *, user, settings: Settings, name: str, role: str,
+                                 tenant_suffix: str, quota_values=None, quota_reason="初始计划自动分配",
+                                 quota_policy="server-side-provisioning"):
+    tenant = Tenant(name=(name + tenant_suffix)[:160], plan_code=settings.default_plan)
+    session.add(tenant)
+    session.flush()
+    membership = Membership(tenant_id=tenant.id, user_id=user.id, role=role)
+    session.add(membership)
+    session.flush()
+    values = quota_values or {}
+    for resource, (default_value, unit) in settings.default_quotas.items():
+        value = values.get(resource, default_value)
+        ledger.ensure_account(session, tenant_id=tenant.id, resource=resource, unit=unit)
+        if value > 0:
+            ledger.grant(session, tenant_id=tenant.id, resource=resource, unit=unit, value=value,
+                idempotency_key=f"provision:{tenant.id}:{resource}", reason=quota_reason,
+                metadata={"plan_code": settings.default_plan, "policy": quota_policy})
+    return tenant, membership
+
+
 class OIDCVerifier:
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -46,16 +66,8 @@ def provision_user(session, claims: dict, settings: Settings) -> User:
     user = User(issuer=claims["iss"], subject=claims["sub"], email=claims["email"].lower(), display_name=name)
     session.add(user)
     session.flush()
-    tenant = Tenant(name=(name + " 的组织")[:160], plan_code=settings.default_plan)
-    session.add(tenant)
-    session.flush()
-    session.add(Membership(tenant_id=tenant.id, user_id=user.id, role="org_admin"))
-    for resource, (value, unit) in settings.default_quotas.items():
-        ledger.ensure_account(session, tenant_id=tenant.id, resource=resource, unit=unit)
-        if value > 0:
-            ledger.grant(session, tenant_id=tenant.id, resource=resource, unit=unit, value=value,
-                idempotency_key=f"provision:{tenant.id}:{resource}", reason="初始计划自动分配",
-                metadata={"plan_code": settings.default_plan, "policy": "server-side-provisioning"})
+    provision_personal_workspace(session, user=user, settings=settings, name=name, role="org_admin",
+                                 tenant_suffix=" 的组织")
     return user
 
 

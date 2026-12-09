@@ -16,15 +16,16 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from sqlalchemy import func, select, update, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import ledger
+from .casdoor import CasdoorAdmin, CasdoorError
 from .config import Settings
 from .db import make_engine, make_session_factory
-from .identity import AuthenticationError, OIDCVerifier, accept_invitation, provision_user
+from .identity import AuthenticationError, OIDCVerifier, accept_invitation, provision_personal_workspace, provision_user
 from .models import AuditEvent, Base, Invitation, LedgerEvent, Membership, QuotaAccount, Task, Tenant, User, now_utc, new_id
 from .providers import OCRProvider, OpenAICompatibleProvider, ProviderError, ProviderNotConfigured
 from .scheduler import SlurmAdapter
@@ -33,6 +34,61 @@ from .scheduler import SlurmAdapter
 class Context:
     def __init__(self, user, tenant, membership):
         self.user, self.tenant, self.membership = user, tenant, membership
+
+
+def require_platform_admin(context):
+    if context.membership.role != "platform_admin":
+        raise HTTPException(403, "platform administrator role required")
+
+
+def _personal_workspace(session, user_id: str):
+    rows = session.execute(
+        select(Membership, Tenant)
+        .join(Tenant, Tenant.id == Membership.tenant_id)
+        .where(Membership.user_id == user_id)
+        .order_by(Membership.created_at, Membership.id)
+    ).all()
+    return rows[0] if rows else None
+
+
+def _quota_snapshot(session, tenant_id: str):
+    accounts = session.scalars(
+        select(QuotaAccount).where(QuotaAccount.tenant_id == tenant_id).order_by(QuotaAccount.resource)
+    ).all()
+    return [_quota_account_data(account) for account in accounts]
+
+
+def _quota_account_data(account: QuotaAccount):
+    return {
+        "resource": account.resource,
+        "unit": account.unit,
+        "granted": str(account.granted),
+        "reserved": str(account.reserved),
+        "consumed": str(account.consumed),
+        "available": str(account.granted - account.reserved - account.consumed),
+    }
+
+
+def _platform_user_data(session, user: User, membership: Membership, tenant: Tenant):
+    return {
+        "user_id": user.id,
+        "username": user.username,
+        "email": user.email,
+        "display_name": user.display_name,
+        "active": user.active,
+        "created_at": user.created_at.isoformat(),
+        "tenant_id": tenant.id,
+        "tenant_name": tenant.name,
+        "role": membership.role,
+        "quota": _quota_snapshot(session, tenant.id),
+    }
+
+
+def _is_casdoor_duplicate(error: CasdoorError) -> bool:
+    message = error.message.casefold()
+    if any(value in message for value in ("not exist", "doesn't exist", "does not exist")):
+        return False
+    return any(value in message for value in ("already exists", "already exist", "duplicate", "exists"))
 
 
 class InvitationRequest(BaseModel):
@@ -57,6 +113,72 @@ class AdjustmentRequest(BaseModel):
 class RoleRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: str
+
+
+class PlatformUserCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    username: str = Field(min_length=3, max_length=39, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{2,38}$")
+    display_name: str = Field(min_length=1, max_length=160)
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=8, max_length=128)
+    quotas: dict[str, Decimal] | None = None
+
+    @field_validator("display_name")
+    @classmethod
+    def validate_display_name(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("display_name cannot be blank")
+        return value
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value):
+        value = value.strip()
+        if "@" not in value:
+            raise ValueError("email must contain @")
+        return value.lower()
+
+    @field_validator("quotas")
+    @classmethod
+    def validate_quotas(cls, value):
+        if value is not None:
+            normalized = {}
+            for resource, amount in value.items():
+                try:
+                    normalized[resource] = ledger.amount(amount)
+                except ValueError:
+                    raise ValueError("quota values must be finite, non-negative and within quota precision") from None
+            return normalized
+        return value
+
+
+class PlatformQuotaRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    resource: str = Field(min_length=1, max_length=64)
+    granted: Decimal
+    reason: str = Field(min_length=5, max_length=500)
+
+    @field_validator("granted")
+    @classmethod
+    def validate_granted(cls, value):
+        try:
+            return ledger.amount(value)
+        except ValueError:
+            raise ValueError("granted must be finite, non-negative and within quota precision") from None
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value):
+        value = value.strip()
+        if len(value) < 5:
+            raise ValueError("reason must contain at least 5 non-whitespace characters")
+        return value
+
+
+class PlatformPasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    password: str = Field(min_length=8, max_length=128)
 
 
 class ResolveUsageRequest(BaseModel):
@@ -164,16 +286,18 @@ class HpcJobRequest(BaseModel):
         return self
 
 
-def create_app(settings=None, *, engine=None, start_worker=True):
+def create_app(settings=None, *, engine=None, start_worker=True, casdoor_admin=None):
     settings = settings or Settings.from_env()
     engine = engine or make_engine(settings.database_url)
     sessions = make_session_factory(engine)
     verifier, provider, ocr_provider, scheduler = (
         OIDCVerifier(settings), OpenAICompatibleProvider(settings), OCRProvider(settings), SlurmAdapter(settings)
     )
+    casdoor_admin = casdoor_admin or CasdoorAdmin(settings)
     app = FastAPI(title="CableSimPro Control Plane", version="0.2.0")
     app.state.engine, app.state.sessions, app.state.settings = engine, sessions, settings
     app.state.provider, app.state.ocr_provider = provider, ocr_provider
+    app.state.casdoor_admin = casdoor_admin
     bearer = HTTPBearer(auto_error=False)
     stop_event = Event()
     worker_threads = []
@@ -234,6 +358,7 @@ def create_app(settings=None, *, engine=None, start_worker=True):
                 "oidc": "configured" if settings.oidc_configured else "not_configured",
                 "ai_provider": "configured" if settings.ai_configured else "not_configured",
                 "ocr": "configured" if settings.ocr_configured else "not_configured",
+                "user_admin": "configured" if settings.user_admin_configured else "not_configured",
                 "slurm": slurm_state["status"]}
 
     @app.get("/v1/me")
@@ -306,9 +431,255 @@ def create_app(settings=None, *, engine=None, start_worker=True):
             "integrations": {"oidc": "configured" if settings.oidc_configured else "not_configured",
                 "ai": "configured" if settings.ai_configured else "not_configured",
                 "ocr": "configured" if settings.ocr_configured else "not_configured",
+                "user_admin": "configured" if settings.user_admin_configured else "not_configured",
                 "slurm": scheduler.configuration()["status"]},
             "model_registry": [{"id": model, "provider": "openai-compatible", "enabled": settings.ai_configured,
                 "pricing": "not_configured"} for model in settings.ai_allowed_models]}
+
+    def require_user_admin():
+        if not settings.user_admin_configured:
+            raise HTTPException(503, "Casdoor user administration is not configured")
+
+    @app.get("/v1/platform/users/defaults")
+    def platform_user_defaults(context=Depends(context_dependency)):
+        require_platform_admin(context)
+        require_user_admin()
+        return {"quotas": [
+            {"resource": resource, "unit": unit, "granted": str(value)}
+            for resource, (value, unit) in settings.default_quotas.items()
+        ]}
+
+    @app.get("/v1/platform/users")
+    def platform_users(context=Depends(context_dependency), session: Session = Depends(db_session)):
+        require_platform_admin(context)
+        require_user_admin()
+        rows = session.scalars(select(User).order_by(User.created_at, User.id)).all()
+        users = []
+        for user in rows:
+            workspace = _personal_workspace(session, user.id)
+            if workspace is not None:
+                membership, tenant = workspace
+                users.append(_platform_user_data(session, user, membership, tenant))
+        return {"users": users}
+
+    @app.post("/v1/platform/users")
+    def create_platform_user(body: PlatformUserCreateRequest, context=Depends(context_dependency),
+                             session: Session = Depends(db_session)):
+        require_platform_admin(context)
+        require_user_admin()
+        unknown_resources = set(body.quotas or {}) - set(settings.default_quotas)
+        if unknown_resources:
+            raise HTTPException(422, "unsupported quota resource")
+        duplicate = session.scalar(select(User.id).where(
+            (func.lower(User.username) == body.username.lower()) |
+            (func.lower(User.email) == body.email.lower())
+        ))
+        if duplicate is not None:
+            raise HTTPException(409, "username or email already exists")
+
+        created_remote = False
+
+        def compensate_remote_user():
+            if created_remote:
+                try:
+                    casdoor_admin.delete_user(body.username)
+                except Exception:
+                    pass
+
+        try:
+            casdoor_admin.create_user(
+                username=body.username,
+                display_name=body.display_name,
+                email=body.email,
+                password=body.password,
+            )
+            created_remote = True
+            remote_user = casdoor_admin.get_user(body.username)
+            subject = remote_user.get("id")
+            if not isinstance(subject, str) or not subject:
+                raise CasdoorError("Casdoor user subject is missing")
+        except CasdoorError as exc:
+            compensate_remote_user()
+            status = 409 if _is_casdoor_duplicate(exc) else 502
+            detail = "username or email already exists" if status == 409 else "Casdoor user-management request failed"
+            raise HTTPException(status, detail) from None
+
+        try:
+            user = User(
+                issuer=settings.oidc_issuer,
+                subject=subject,
+                username=body.username,
+                email=body.email,
+                display_name=body.display_name,
+            )
+            session.add(user)
+            session.flush()
+            quota_values = {
+                resource: ledger.amount(default_value)
+                for resource, (default_value, _) in settings.default_quotas.items()
+            }
+            if body.quotas is not None:
+                quota_values.update(body.quotas)
+            tenant, membership = provision_personal_workspace(
+                session,
+                user=user,
+                settings=settings,
+                name=body.display_name,
+                role="member",
+                tenant_suffix=" 的工作区",
+                quota_values=quota_values,
+                quota_reason="管理员创建账号分配",
+                quota_policy="platform-admin-provisioning",
+            )
+            session.add(AuditEvent(
+                tenant_id=context.tenant.id,
+                actor_id=context.user.id,
+                action="platform_user.created",
+                target_type="user",
+                target_id=user.id,
+                event_metadata={
+                    "username": body.username,
+                    "email": body.email,
+                    "tenant_id": tenant.id,
+                    "quotas": {key: str(value) for key, value in quota_values.items()},
+                },
+            ))
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            compensate_remote_user()
+            raise HTTPException(409, "username or email already exists") from None
+        except Exception:
+            session.rollback()
+            compensate_remote_user()
+            raise HTTPException(500, "local user provisioning failed; remote account cleanup attempted") from None
+        return {"user": _platform_user_data(session, user, membership, tenant)}
+
+    @app.put("/v1/platform/users/{user_id}/quota")
+    def set_platform_user_quota(user_id: str, body: PlatformQuotaRequest,
+                                idempotency_key: str = Header(alias="Idempotency-Key"),
+                                context=Depends(context_dependency), session: Session = Depends(db_session)):
+        require_platform_admin(context)
+        require_user_admin()
+        if not idempotency_key or len(idempotency_key) > 200:
+            raise HTTPException(422, "valid Idempotency-Key required")
+        configured_quota = settings.default_quotas.get(body.resource)
+        if configured_quota is None:
+            raise HTTPException(422, "unsupported quota resource")
+        user = session.get(User, user_id)
+        if user is None:
+            raise HTTPException(404, "user not found")
+        workspace = _personal_workspace(session, user.id)
+        if workspace is None:
+            raise HTTPException(404, "user workspace not found")
+        _, tenant = workspace
+        account = session.scalar(select(QuotaAccount).where(
+            QuotaAccount.tenant_id == tenant.id, QuotaAccount.resource == body.resource
+        ))
+        if account is None:
+            raise HTTPException(404, "quota account not found")
+        granted = ledger.amount(body.granted)
+        event_metadata = {"granted_after": str(granted)}
+        existing = session.scalar(select(LedgerEvent).where(LedgerEvent.idempotency_key == idempotency_key))
+        if existing is not None:
+            if (
+                existing.tenant_id != tenant.id or existing.user_id != context.user.id
+                or existing.resource != body.resource or existing.event_type != "adjust"
+                or existing.unit != configured_quota[1] or existing.reason != body.reason
+                or existing.event_metadata != event_metadata
+            ):
+                raise HTTPException(409, "Idempotency-Key was already used for a different adjustment")
+            return {"user_id": user.id, "tenant_id": tenant.id, "quota": _quota_account_data(account)}
+        delta = granted - account.granted
+        if delta == 0:
+            return {"user_id": user.id, "tenant_id": tenant.id, "quota": _quota_account_data(account)}
+        try:
+            event = ledger.adjust(
+                session,
+                tenant_id=tenant.id,
+                resource=body.resource,
+                unit=configured_quota[1],
+                delta=delta,
+                idempotency_key=idempotency_key,
+                actor_id=context.user.id,
+                reason=body.reason,
+                metadata=event_metadata,
+            )
+            session.add(AuditEvent(
+                tenant_id=context.tenant.id,
+                actor_id=context.user.id,
+                action="platform_user.quota_adjusted",
+                target_type="user",
+                target_id=user.id,
+                event_metadata={"resource": body.resource, "granted": str(granted), "reason": body.reason},
+            ))
+            session.commit()
+        except (ValueError, ledger.IdempotencyConflict) as exc:
+            session.rollback()
+            raise HTTPException(409, str(exc)) from None
+        return {"event_id": event.id, "user_id": user.id, "tenant_id": tenant.id,
+                "quota": _quota_account_data(account)}
+
+    @app.post("/v1/platform/users/{user_id}/password")
+    def reset_platform_user_password(user_id: str, body: PlatformPasswordRequest,
+                                     context=Depends(context_dependency), session: Session = Depends(db_session)):
+        require_platform_admin(context)
+        require_user_admin()
+        user = session.get(User, user_id)
+        if user is None:
+            raise HTTPException(404, "user not found")
+        if not user.username:
+            raise HTTPException(409, "user has no Casdoor username")
+        try:
+            casdoor_admin.set_password(user.username, body.password)
+        except CasdoorError:
+            raise HTTPException(502, "Casdoor user-management request failed") from None
+        session.add(AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=context.user.id,
+            action="platform_user.password_reset",
+            target_type="user",
+            target_id=user.id,
+            event_metadata={"username": user.username},
+        ))
+        session.commit()
+        return {"user_id": user.id, "password_reset": True}
+
+    def set_platform_user_forbidden(user_id, forbidden, context, session):
+        require_platform_admin(context)
+        require_user_admin()
+        if forbidden and user_id == context.user.id:
+            raise HTTPException(409, "cannot disable your own platform account")
+        user = session.get(User, user_id)
+        if user is None:
+            raise HTTPException(404, "user not found")
+        if not user.username:
+            raise HTTPException(409, "user has no Casdoor username")
+        try:
+            casdoor_admin.set_forbidden(user.username, forbidden)
+        except CasdoorError:
+            raise HTTPException(502, "Casdoor user-management request failed") from None
+        user.active = not forbidden
+        session.add(AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=context.user.id,
+            action="platform_user.disabled" if forbidden else "platform_user.enabled",
+            target_type="user",
+            target_id=user.id,
+            event_metadata={"username": user.username},
+        ))
+        session.commit()
+        return {"user_id": user.id, "active": user.active}
+
+    @app.post("/v1/platform/users/{user_id}/disable")
+    def disable_platform_user(user_id: str, context=Depends(context_dependency),
+                              session: Session = Depends(db_session)):
+        return set_platform_user_forbidden(user_id, True, context, session)
+
+    @app.post("/v1/platform/users/{user_id}/enable")
+    def enable_platform_user(user_id: str, context=Depends(context_dependency),
+                             session: Session = Depends(db_session)):
+        return set_platform_user_forbidden(user_id, False, context, session)
 
     @app.get("/v1/admin/members")
     def admin_members(context=Depends(context_dependency), session: Session = Depends(db_session)):
@@ -877,6 +1248,9 @@ def create_app(settings=None, *, engine=None, start_worker=True):
         for thread in worker_threads:
             if thread.is_alive():
                 thread.join(timeout=3)
+        close_casdoor = getattr(casdoor_admin, "close", None)
+        if close_casdoor is not None:
+            close_casdoor()
         engine.dispose()
 
     return app

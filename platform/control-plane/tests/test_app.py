@@ -101,6 +101,7 @@ def test_health_reports_real_unconfigured_integrations():
         assert body["oidc"] == "not_configured"
         assert body["ai_provider"] == "not_configured"
         assert body["ocr"] == "not_configured"
+        assert body["user_admin"] == "not_configured"
         assert body["slurm"] == "not_configured"
 
 

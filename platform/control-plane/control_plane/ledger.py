@@ -24,7 +24,10 @@ def amount(value) -> Decimal:
         raise ValueError("amount must be a finite decimal") from exc
     if not result.is_finite() or result < 0:
         raise ValueError("amount must be a finite non-negative decimal")
-    return result.quantize(Decimal("0.00000001"))
+    try:
+        return result.quantize(Decimal("0.00000001"))
+    except InvalidOperation as exc:
+        raise ValueError("amount exceeds quota precision") from exc
 
 
 def _existing(session, key, *, tenant_id, owner_type, owner_id, resource, event_type, value, task_id):
@@ -179,13 +182,17 @@ def release(session, *, tenant_id, user_id, resource, unit, reserved_value, idem
         return event
 
 
-def adjust(session, *, tenant_id, resource, unit, delta, idempotency_key, actor_id, reason):
+def adjust(session, *, tenant_id, resource, unit, delta, idempotency_key, actor_id, reason, metadata=None):
     delta = Decimal(str(delta)).quantize(Decimal("0.00000001"))
     if not delta.is_finite() or delta == 0:
         raise ValueError("adjustment must be a finite non-zero decimal")
     existing = session.scalar(select(LedgerEvent).where(LedgerEvent.idempotency_key == idempotency_key))
     if existing:
-        if existing.tenant_id != tenant_id or existing.resource != resource or existing.amount != delta or existing.event_type != "adjust":
+        if (
+            existing.tenant_id != tenant_id or existing.resource != resource or existing.amount != delta
+            or existing.event_type != "adjust" or existing.unit != unit or existing.user_id != actor_id
+            or existing.reason != reason or (metadata is not None and existing.event_metadata != metadata)
+        ):
             raise IdempotencyConflict("idempotency key was already used for a different adjustment")
         return existing
     account = session.scalar(select(QuotaAccount).where(
@@ -200,7 +207,7 @@ def adjust(session, *, tenant_id, resource, unit, delta, idempotency_key, actor_
     account.version += 1
     event = LedgerEvent(tenant_id=tenant_id, user_id=actor_id, owner_type="tenant", owner_id=tenant_id,
                         resource=resource, event_type="adjust", amount=delta, unit=unit,
-                        idempotency_key=idempotency_key, reason=reason)
+                        idempotency_key=idempotency_key, reason=reason, event_metadata=metadata or {})
     session.add(event)
     session.flush()
     return event
