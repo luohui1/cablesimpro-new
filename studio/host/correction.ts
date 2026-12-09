@@ -80,11 +80,15 @@ export function correctionOperations(studio: Studio): Operation[] {
       parameters: obj({
         project,
         baseline_run: str({ description: '基准运行记录标识，例如 run-1a2b3c4d：本工程里在基准条件下做的一条载流量校核（run_rating）' }),
+        expected_inputs_sha256: opt(str({ description: '核对时的工程输入摘要；当前输入变化时拒绝复用核对。' })),
         baseline_confirmed: opt(bool({ description: '工程师已核对基准条件（单根电缆、同型号、同正常导体温限、同中心埋深、没有按并列修正过）。只有人能确认' })),
       }),
-      execute: async (params: { project: string; baseline_run: string; baseline_confirmed?: boolean }, context: Context): Promise<Gb50217Correction | CorrectionPending> => {
+      execute: async (params: { project: string; baseline_run: string; baseline_confirmed?: boolean; expected_inputs_sha256?: string }, context: Context): Promise<Gb50217Correction | CorrectionPending> => {
         const meta = store.meta(params.project);
         const actual = store.parts(params.project);
+        if (params.expected_inputs_sha256 && params.expected_inputs_sha256 !== inputsDigest(actual)) {
+          throw new StudioError({ code: 'CORRECTION_STALE_INPUTS', message: '工程输入已改变。请重新核对基准条件。' }, 409);
+        }
         const record = store.run(params.project, params.baseline_run);
         const ampacity = record.summary?.ampacity;
         if (record.kind !== 'rating' || !ampacity) {

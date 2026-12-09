@@ -12,7 +12,7 @@ import { after, before, test } from 'node:test';
 import { type App, createApp } from '../host/server.ts';
 import type {
   CheckRow, ColumnMapping, ImportPreview, LibraryJob, ProjectView, RatingRow, RunRecord, SeriesDeclaration, SeriesSummary, SeriesView, SpecView,
-  SpecificationReport, StudioEvent, TableInspection,
+  DeliveryIndexEntry, SpecificationReport, StudioEvent, TableInspection,
 } from '../shared/types.ts';
 
 const home = mkdtempSync(join(tmpdir(), 'cable-studio-library-'));
@@ -284,6 +284,10 @@ test('a PDF and its snapshot are fixed to the requested version, with numeric re
   const reports = await op<SpecificationReport[]>('library.documents', { spec: target.id });
   assert.equal(reports.length, 2);
   assert.equal(new Set(reports.map(report => report.id)).size, 2);
+  const delivered = await (await fetch(base + '/api/delivery-index')).json() as DeliveryIndexEntry[];
+  const versions = delivered.flatMap(entry => entry.kind === 'specification' && entry.report.spec === target.id ? [entry] : []);
+  assert.deepEqual(versions.map(entry => [entry.report.id, entry.report.version, entry.series]),
+    [[second.id, 2, view.series.id], [first.id, 1, view.series.id]]);
   const refused = await fetch(base + '/api/specifications/not-a-report');
   assert.equal(refused.status, 404);
 });

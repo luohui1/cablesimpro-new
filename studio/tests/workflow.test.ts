@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-ai';
 import { type App, createApp } from '../host/server.ts';
-import type { Proposal, ProjectView, RunRecord } from '../shared/types.ts';
+import type { DeliveryIndexEntry, Proposal, ProjectView, RunRecord } from '../shared/types.ts';
 import { lastText, next, scriptedModel, steps, toolResult } from './support.ts';
 
 const home = mkdtempSync(join(tmpdir(), 'cable-studio-'));
@@ -72,11 +72,19 @@ test('an engineer checks a 110 kV circuit, changes the laying and exports the sh
   const saved = await (await fetch(`${base}/api/projects/${project}/runs/${first.id}`)).json() as RunRecord;
   assert.deepEqual(saved.summary, first.summary, 'a saved record is not touched by later runs');
 
+  const deliveryBefore = await (await fetch(base + '/api/delivery-index')).json() as DeliveryIndexEntry[];
+  assert.ok(!deliveryBefore.some(row => row.kind === 'calculation' && row.project.id === project));
   const exported = await op<{ path: string; url: string }>('report.export', { project, run: second.id });
   const sheet = readFileSync(exported.path, 'utf-8');
   assert.ok(sheet.includes(`允许电流 ${second.summary!.ampacity!.value_a.toFixed(1)} A`));
   assert.ok(sheet.includes('可交付') && sheet.includes('CIGRE TB 880') && sheet.includes(second.request_sha256));
   assert.equal((await fetch(base + exported.url)).headers.get('content-type'), 'text/html; charset=utf-8');
+
+  const deliveries = await (await fetch(base + '/api/delivery-index')).json() as DeliveryIndexEntry[];
+  const calculation = deliveries.find(row => row.kind === 'calculation' && row.project.id === project);
+  assert.ok(calculation?.kind === 'calculation');
+  assert.equal(calculation.run, second.id);
+  assert.equal(calculation.url, exported.url);
 
   // An input the method cannot take is refused with the field to fix; nothing is computed.
   const negative = await post<{ error: { code: string; path?: string } }>('/api/ops/installation.set', { project, depth_m: -1 });

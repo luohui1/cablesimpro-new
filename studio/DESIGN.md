@@ -126,6 +126,8 @@
 - 示例数据在 `ui/pages/gallery/host-records.ts`（本分支宿主的记录）、`library-data.ts`、`samples.ts`、`run-document.ts`；屏里的数都从这里取。
 - 标准给出的值带条款和页码；表里写“手册未列”“—”，不编值。
 
+- 交付文件以官方 Card、Tabs、Input Group、Table 和 Empty 拼装，预览和下载只读保存的文件；计算书回链到该运行，规格书回链到其准确版次。工程校正用 Dialog、Field、Select、Checkbox 和 Table，将基准核对、工程师确认与保存记录分开。
+
 ## 能做和不能做
 
 - 能：一屏一个铜色主按钮，指向下一步；其余按钮描边或无底。对话页里有内容时的发送就是这个按钮；有待审卡时是“接受”。

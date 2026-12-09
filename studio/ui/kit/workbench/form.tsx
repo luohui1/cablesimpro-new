@@ -4,6 +4,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
 import { NumberField, NumberFieldAddon, NumberFieldGroup, NumberFieldInput } from '@/components/ui/number-field';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -52,14 +53,14 @@ export function FormRow({ label, hint, changed, htmlFor, wide, children, classNa
   children: ReactNode;
   className?: string;
 }) {
-  return <div className={cn('grid items-start gap-x-4 gap-y-1', wide ? 'grid-cols-label-wide' : 'grid-cols-label', className)}>
-    <label htmlFor={htmlFor} className="flex min-h-8 min-w-0 items-center gap-2 text-sm text-ink-2">
+  return <Field orientation="horizontal" className={cn('grid items-start gap-x-4 gap-y-1', wide ? 'grid-cols-label-wide' : 'grid-cols-label', className)}>
+    <FieldLabel htmlFor={htmlFor} className="flex min-h-8 min-w-0 max-w-full items-center text-sm font-normal text-ink-2">
       <span className="truncate">{label}</span>
       {changed && <Dot tone="attention" />}
-    </label>
+    </FieldLabel>
     <div className="min-w-0">{children}</div>
-    {hint && <p className="col-start-2 m-0 text-sm text-ink-2">{hint}</p>}
-  </div>;
+    {hint && <FieldDescription className="col-start-2 m-0 text-sm text-ink-2">{hint}</FieldDescription>}
+  </Field>;
 }
 
 /**

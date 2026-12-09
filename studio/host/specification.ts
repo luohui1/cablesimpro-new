@@ -17,12 +17,13 @@ export function specificationFile(home: string, id: string, snapshot = false): s
   return file;
 }
 
-export function specificationReports(home: string, spec: string): SpecificationReport[] {
+export function specificationReports(home: string, spec?: string): SpecificationReport[] {
   const root = join(home, 'specifications');
   if (!existsSync(root)) return [];
-  return readdirSync(root).filter(id => ID.test(id) && existsSync(join(root, id, 'record.json')))
-    .map(id => JSON.parse(readFileSync(join(root, id, 'record.json'), 'utf8')) as SpecificationReport)
-    .filter(record => record.spec === spec).sort((a, b) => b.created.localeCompare(a.created));
+  return readdirSync(root, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && ID.test(entry.name) && existsSync(join(root, entry.name, 'record.json')) && existsSync(join(root, entry.name, 'specification.pdf')))
+    .map(entry => JSON.parse(readFileSync(join(root, entry.name, 'record.json'), 'utf8')) as SpecificationReport)
+    .filter(record => spec === undefined || record.spec === spec).sort((a, b) => b.created.localeCompare(a.created));
 }
 
 export async function exportSpecification(studio: Studio, view: SpecView, by: string): Promise<SpecificationReport> {

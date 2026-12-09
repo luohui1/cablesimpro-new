@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ChatAttachment, StudioEvent } from '../shared/types.ts';
+import type { ChatAttachment, DeliveryIndexEntry, StudioEvent } from '../shared/types.ts';
 import { AgentService, type ModelConfig } from './agent.ts';
 import { parseProjectScope } from './agent-scope.ts';
 import { designCadExamples } from './cad-examples.ts';
@@ -13,7 +13,7 @@ import { Library } from './library.ts';
 import { Studio } from './operations.ts';
 import { saveUpload } from './products.ts';
 import { inputsDigest, Store } from './store.ts';
-import { specificationFile } from './specification.ts';
+import { specificationFile, specificationReports } from './specification.ts';
 
 const STUDIO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = resolve(STUDIO, '..');
@@ -100,6 +100,15 @@ export function createApp(options: { home?: string; runtime?: ModelConfig | null
         return store.runs(project.id).map(run => ({ ...run, project: { id: project.id, name: project.name }, current: run.inputs_sha256 === current }));
       }).sort((a, b) => b.created.localeCompare(a.created));
       return send(response, 200, rows);
+    }
+    if (method === 'GET' && head === 'delivery-index' && !id) {
+      const calculations = store.list().flatMap(project => store.runs(project.id).flatMap((run): DeliveryIndexEntry[] =>
+        run.report ? [{ kind: 'calculation', title: run.title, created: run.created, project: { id: project.id, name: project.name },
+          run: run.id, sequence: run.sequence, run_status: run.status, url: `/api/projects/${project.id}/reports/${run.id}` }] : []));
+      const specifications = specificationReports(store.home).map((report): DeliveryIndexEntry =>
+        ({ kind: 'specification', report, series: library.seriesOfSpec(report.spec) }));
+      const created = (entry: DeliveryIndexEntry) => entry.kind === 'calculation' ? entry.created : entry.report.created;
+      return send(response, 200, [...calculations, ...specifications].sort((a, b) => created(b).localeCompare(created(a))));
     }
     if (method === 'GET' && head === 'projects' && !id) return send(response, 200, await studio.invoke('project.list', {}, { by: 'human' }));
     if (method === 'GET' && head === 'cad-examples' && !id) return send(response, 200, designCadExamples());

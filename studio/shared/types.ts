@@ -523,6 +523,10 @@ export interface LibraryVocabulary {
   mappings: ColumnMapping[];
   review_steps: Record<string, string>;
 }
+export type DeliveryIndexEntry =
+  | { kind: 'calculation'; title: string; created: string; project: { id: string; name: string }; run: string; sequence: number; run_status: RunHeader['status']; url: string }
+  | { kind: 'specification'; report: SpecificationReport; series: string | null };
+
 export interface SpecificationReport {
   id: string; title: string; spec: string; version: number; review: ReviewState; created: string; by: string;
   content_sha256: string; snapshot_sha256: string; sha256: string; url: string;

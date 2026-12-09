@@ -1,9 +1,10 @@
 // Grouped, functional links for the shadcn workspace sidebar.
 import { Link, useRouterState } from '@tanstack/react-router';
-import { Archive, FilePlus2, Folder, History, House, Layers3, Lightbulb, MessageCircle, Search, Upload } from 'lucide-react';
+import { Archive, FilePlus2, Files, Folder, History, House, Layers3, Lightbulb, MessageCircle, Search, Upload } from 'lucide-react';
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/components/ui/sidebar';
+import { Spinner } from '@/kit/icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useChats, useProjects } from '@/state/queries';
 export type SideAt = { kind: 'library' } | { kind: 'series'; id: string } | { kind: 'project'; id?: string; creating?: boolean } | { kind: 'none' };
@@ -14,15 +15,16 @@ function Group({ title, children }: { title?: string; children: ReactNode }) {
     <SidebarGroupContent><SidebarMenu className="gap-1">{children}</SidebarMenu></SidebarGroupContent>
   </SidebarGroup>;
 }
-function Entry({ name, icon, render, active, nested }: {
-  name: string; icon: ReactNode; render: ReactElement; active?: boolean; nested?: boolean;
+function Entry({ name, icon, render, active, nested, running }: {
+  name: string; icon: ReactNode; render: ReactElement; active?: boolean; nested?: boolean; running?: boolean;
 }) {
   const { setOpenMobile } = useSidebar();
   return <SidebarMenuItem className={nested ? 'group-data-[collapsible=icon]:hidden' : undefined}>
     <SidebarMenuButton render={render} isActive={active} aria-current={active ? 'page' : undefined} aria-label={name}
-      tooltip={name} onClick={() => setOpenMobile(false)}
+      tooltip={running ? `${name} · 正在处理` : name} onClick={() => setOpenMobile(false)}
       className={nested ? 'pl-6 text-ink-2 motion-reduce:transition-none' : 'motion-reduce:transition-none'}>
-      {icon}<span className="min-w-0 truncate group-data-[collapsible=icon]:hidden">{name}</span>
+      {icon}<span className="min-w-0 flex-1 truncate group-data-[collapsible=icon]:hidden">{name}</span>
+      {running && <Spinner aria-label="正在处理" className="group-data-[collapsible=icon]:hidden" />}
     </SidebarMenuButton>
   </SidebarMenuItem>;
 }
@@ -45,9 +47,19 @@ export function WorkbenchSide() {
       <Entry name="电缆型号版本" icon={<Layers3 />} active={/^\/library\/(?!new$|import$)/.test(path)} render={<Link to="/library" />} />
       <Entry name="导入结构表" icon={<Upload />} active={path === '/library/import'} render={<Link to="/library/import" />} />
     </Group>
-    <Group title="记录"><Entry name="运行记录" icon={<History />} active={path === '/runs'} render={<Link to="/runs" />} /></Group>
+    <Group title="记录">
+      <Entry name="运行记录" icon={<History />} active={path === '/runs'} render={<Link to="/runs" />} />
+      <Entry name="交付文件" icon={<Files />} active={path === '/deliveries'} render={<Link to="/deliveries" />} />
+    </Group>
     <Group title="方法"><Entry name="计算方法" icon={<Lightbulb />} active={path === '/methods'} render={<Link to="/methods" />} /></Group>
   </nav>;
+}
+
+const chatGroups = ['今天', '昨天', '近 7 天', '更早'] as const;
+function chatGroup(updated: string, now: Date) {
+  const day = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const elapsed = (day(now) - day(new Date(updated))) / 86_400_000;
+  return elapsed <= 0 ? 0 : elapsed === 1 ? 1 : elapsed < 7 ? 2 : 3;
 }
 
 export function AgentSide() {
@@ -55,6 +67,8 @@ export function AgentSide() {
   const [search, setSearch] = useState('');
   const chats = useChats();
   const filtered = (chats.data ?? []).filter(chat => chat.title.toLowerCase().includes(search.trim().toLowerCase()));
+  const now = new Date();
+  const groups = chatGroups.map((name, index) => ({ name, chats: filtered.filter(chat => chatGroup(chat.updated, now) === index) }));
   return <nav aria-label="Agent 对话导航" className="px-1">
     <div className="p-2 pt-0 group-data-[collapsible=icon]:hidden">
       <InputGroup>
@@ -62,14 +76,15 @@ export function AgentSide() {
         <InputGroupInput aria-label="搜索对话" placeholder="搜索对话" value={search} onChange={event => setSearch(event.target.value)} />
       </InputGroup>
     </div>
-    <Group title="对话历史">
-      {chats.isPending && <SidebarMenuItem><Skeleton className="h-8 w-full" /></SidebarMenuItem>}
-      {!chats.isPending && !filtered.length && <SidebarMenuItem className="px-2 py-2 text-sm text-ink-2 group-data-[collapsible=icon]:hidden">
-        {chats.isError ? '无法读取对话' : search ? '没有匹配的对话' : '还没有保存的对话'}
-      </SidebarMenuItem>}
-      {filtered.map(chat => <Entry key={chat.id} name={chat.title || '新对话'} icon={<MessageCircle />}
+    {chats.isPending || !filtered.length ? <Group title="对话历史">
+      {chats.isPending ? <SidebarMenuItem><Skeleton className="h-8 w-full" /></SidebarMenuItem>
+        : <SidebarMenuItem className="px-2 py-2 text-sm text-ink-2 group-data-[collapsible=icon]:hidden">
+          {chats.isError ? '无法读取对话' : search ? '没有匹配的对话' : '还没有保存的对话'}
+        </SidebarMenuItem>}
+    </Group> : groups.map(group => group.chats.length > 0 && <Group key={group.name} title={group.name}>
+      {group.chats.map(chat => <Entry key={chat.id} name={chat.title || '新对话'} icon={<MessageCircle />} running={chat.running}
         active={path === `/chat/${chat.id}`} render={<Link to="/chat/$sessionId" params={{ sessionId: chat.id }} />} />)}
-    </Group>
+    </Group>)}
     <Group title="工程"><Entry name="运行记录" icon={<Archive />} render={<Link to="/runs" />} /></Group>
   </nav>;
 }

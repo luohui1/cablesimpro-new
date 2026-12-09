@@ -1,4 +1,4 @@
-import type { AgentProjectScope, AgentStatus, ChatAttachment, ChatSummary, ChatView, Issue, LibraryEntry, Proposal, ProjectMeta, ProjectView, RunIndexEntry, RunRecord, StudioEvent } from '@shared/types';
+import type { AgentProjectScope, AgentStatus, ChatAttachment, ChatSummary, ChatView, DeliveryIndexEntry, Issue, LibraryEntry, Proposal, ProjectMeta, ProjectView, RunIndexEntry, RunRecord, StudioEvent } from '@shared/types';
 import type { StructureAttachmentInput } from '@shared/fusion-types';
 
 export class ApiError extends Error {
@@ -33,6 +33,7 @@ const post = <T>(path: string, body: unknown = {}) =>
 export const api = {
   status: () => request<{ agent: AgentStatus; home: string }>('/api/status'),
   projects: () => request<ProjectMeta[]>('/api/projects'),
+  deliveries: () => request<DeliveryIndexEntry[]>('/api/delivery-index'),
   runIndex: () => request<RunIndexEntry[]>('/api/run-index'),
   project: (id: string) => request<ProjectView>(`/api/projects/${id}`),
   library: () => request<LibraryEntry[]>('/api/library'),

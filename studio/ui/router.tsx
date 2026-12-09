@@ -9,6 +9,7 @@ import { useHostEvents } from '@/state/queries';
 import { typeRoutes } from '@/types/routes';
 const AgentPage = lazyRouteComponent(() => import('@/agent/agent-page'), 'AgentPage');
 const RunsPage = lazyRouteComponent(() => import('@/pages/workspace-records'), 'RunsPage');
+const DeliveriesPage = lazyRouteComponent(() => import('@/pages/deliveries'), 'DeliveriesPage');
 const MethodsPage = lazyRouteComponent(() => import('@/pages/workspace-records'), 'MethodsPage');
 const Gallery = lazyRouteComponent(() => import('@/pages/gallery'), 'Gallery');
 
@@ -32,10 +33,11 @@ function ChatPage() {
   return <AgentPage key={sessionId} sessionId={sessionId} />;
 }
 const runsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/runs', component: RunsPage });
+const deliveriesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/deliveries', component: DeliveriesPage });
 const methodsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/methods', component: MethodsPage });
 const galleryRoute = createRoute({ getParentRoute: () => rootRoute, path: '/gallery', component: Gallery });
 
-export const router = createRouter({ routeTree: rootRoute.addChildren([landingRoute, newAgentRoute, chatRoute, runsRoute, methodsRoute, ...typeRoutes(rootRoute), ...ratingRoutes(rootRoute), galleryRoute]) });
+export const router = createRouter({ routeTree: rootRoute.addChildren([landingRoute, newAgentRoute, chatRoute, runsRoute, deliveriesRoute, methodsRoute, ...typeRoutes(rootRoute), ...ratingRoutes(rootRoute), galleryRoute]) });
 
 declare module '@tanstack/react-router' {
   interface Register { router: typeof router }

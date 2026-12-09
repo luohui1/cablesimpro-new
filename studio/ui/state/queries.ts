@@ -92,15 +92,18 @@ export function useHostEvents() {
     }
     if (event.type === 'library') {
       void queryClient.invalidateQueries({ queryKey: ['library'] });
+      void queryClient.invalidateQueries({ queryKey: ['delivery-index'] });
       return;
     }
     if (event.type !== 'project') return;
     void queryClient.invalidateQueries({ queryKey: ['project', event.project_id] });
     void queryClient.invalidateQueries({ queryKey: ['run-index'] });
+    void queryClient.invalidateQueries({ queryKey: ['delivery-index'] });
     void queryClient.invalidateQueries({ queryKey: ['projects'] });
   }, () => {
     // A connection that came back may have missed events, and what was kept from before it may be from a host that is gone.
     early.clear();
+    void queryClient.invalidateQueries({ queryKey: ['delivery-index'] });
     void queryClient.invalidateQueries({ queryKey: ['chats'] });
     void queryClient.invalidateQueries({ queryKey: ['chat'] });
   }), []);

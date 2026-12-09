@@ -21,6 +21,7 @@ import { api } from '@/state/api';
 import { queryClient, useProject, useRun } from '@/state/queries';
 import { KIND_NAMES } from '@shared/format';
 import type { RunRecord } from '@shared/types';
+import { CorrectionDialog } from './correction-dialog';
 import { Conclusion, type ConclusionState } from './conclusion';
 import { change, messageOf, redo, undo, useHistory, type Edit } from './edit';
 import { changedGivens, Premise } from './premise';
@@ -68,7 +69,7 @@ export function ProjectScreen({ projectId, runId, input, expectedRevision }: {
     setInspection('inputs');
     requestAnimationFrame(() => document.getElementById('project-inspector')?.scrollIntoView({ block: 'nearest' }));
   };
-  const [panel, setPanel] = useState<'runs' | 'sweep' | 'select' | null>(null);
+  const [panel, setPanel] = useState<'runs' | 'sweep' | 'select' | 'correction' | null>(null);
   useEffect(() => useView.getState().select(null), [projectId, shown?.id]);
 
   const toNow = () => void navigate({ to: '/p/$projectId', params: { projectId }, search: {} });
@@ -204,7 +205,7 @@ export function ProjectScreen({ projectId, runId, input, expectedRevision }: {
 
   // The newest record of any kind names the switcher when there is no rating to show.
   const marked = shown ?? runs[0];
-  const openTool = (tool: 'sweep' | 'select') => { setTools(false); setPanel(tool); };
+  const openTool = (tool: 'sweep' | 'select' | 'correction') => { setTools(false); setPanel(tool); };
   // Keep the name and marks on their own row at narrow sizes; the controls wrap without squeezing the title.
   return <>
     <PageHeader trail={[{ label: '载流量工程', onClick: () => void navigate({ to: '/workbench', search: { list: true } }) }]} title={view?.meta.name ?? '载流量计算'}
@@ -227,6 +228,7 @@ export function ProjectScreen({ projectId, runId, input, expectedRevision }: {
           <PopoverContent align="end" className="flex w-44 flex-col gap-1 p-1">
             <Button variant="ghost" className="justify-start" disabled={!view.preview} onClick={() => openTool('sweep')}><Icon name="calc/sweep" data-icon="inline-start" />扫一个条件</Button>
             <Button variant="ghost" className="justify-start" disabled={!view.preview} onClick={() => openTool('select')}><Icon name="calc/selection" data-icon="inline-start" />选截面</Button>
+            <Button variant="ghost" className="justify-start" onClick={() => openTool('correction')}>GB 50217 校正</Button>
             {opened && current && <Button variant="ghost" className="justify-start" onClick={() => { setTools(false); toNow(); }}><Icon name="action/arrow-left" data-icon="inline-start" />回到当前视图</Button>}
             {exportable && !current && shown && <Button variant="ghost" className="justify-start" disabled={sheet.isPending} onClick={() => { setTools(false); sheet.mutate(shown.id); }}><Icon name="result/report" data-icon="inline-start" />导出计算书</Button>}
           </PopoverContent>
@@ -234,6 +236,7 @@ export function ProjectScreen({ projectId, runId, input, expectedRevision }: {
       </>}
       primary={view && next} />
     {body}
+    {view && panel === 'correction' && <CorrectionDialog key={view.inputs_sha256} view={view} onClose={() => setPanel(null)} />}
     {view && panel === 'runs' && <RunsDialog runs={runs} shown={shown?.id} current={view.inputs_sha256} onClose={() => setPanel(null)} onOpen={run => { setPanel(null); toRun(run); }} />}
     {view && panel === 'sweep' && <SweepDialog view={view} onClose={() => setPanel(null)} onDone={async made => { await saved(made); setPanel(null); toRun(made.id); }} />}
     {view && panel === 'select' && <SelectionDialog view={view} onClose={() => setPanel(null)} onDone={async made => { await saved(made); setPanel(null); toRun(made.id); }} />}

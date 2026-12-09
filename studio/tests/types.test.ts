@@ -431,8 +431,13 @@ test('the GB 50217 correction gives its factors and the corrected current, and t
   await assert.rejects(app.studio.invoke('correction.gb50217', confirmed, { by: 'agent' }), { code: 'REVIEW_FORBIDDEN' });
   assert.deepEqual(await op('correction.list', { project }), []);
 
+  const expected = (await app.studio.view(project)).inputs_sha256;
+  const stale = await call('correction.gb50217', { ...confirmed, expected_inputs_sha256: 'stale' });
+  assert.deepEqual([stale.status, stale.body.error?.code], [409, 'CORRECTION_STALE_INPUTS']);
+  assert.deepEqual(await op('correction.list', { project }), []);
+
   // The hand products of the plugin's own test: D.0.1 soil 30 °C at a 90 °C limit is 0.96 (page 72), D.0.4 three cables 0.1 m clear is 0.85 (page 73).
-  const done = await op<Gb50217Correction>('correction.gb50217', confirmed);
+  const done = await op<Gb50217Correction>('correction.gb50217', { ...confirmed, expected_inputs_sha256: expected });
   assert.deepEqual(done.coefficients.map(item => [item.factor, item.clause, item.printed_page]), [[0.96, 'D.0.1', 72], [0.85, 'D.0.4', 73]]);
   assert.ok(done.coefficients.every(item => item.standard === 'GB 50217—2018' && item.source_sha256.length === 64));
   assert.ok(Math.abs(done.total_factor - 0.96 * 0.85) < 1e-12);

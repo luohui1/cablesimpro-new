@@ -1,7 +1,7 @@
 // The top of a workbench screen and the flat panels under it. A screen has one header with one primary button (the next
 // step); under it, panels tile edge to edge and are separated by lines, never boxed inside one another.
 import { Fragment, type ReactNode } from 'react';
-import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
@@ -24,7 +24,10 @@ export function PageHeader({ trail, title, marks, primary, actions, className }:
         <BreadcrumbList>
           {trail.map((step, index) => <Fragment key={index}>
             {index > 0 && <BreadcrumbSeparator />}
-            <BreadcrumbItem><BreadcrumbLink render={<button type="button" onClick={step.onClick} />}>{step.label}</BreadcrumbLink></BreadcrumbItem>
+            <BreadcrumbItem>{step.onClick
+              ? <BreadcrumbLink render={<button type="button" onClick={step.onClick} />}>{step.label}</BreadcrumbLink>
+              : index === trail.length - 1 ? <BreadcrumbPage>{step.label}</BreadcrumbPage> : <span>{step.label}</span>}
+            </BreadcrumbItem>
           </Fragment>)}
         </BreadcrumbList>
       </Breadcrumb>}

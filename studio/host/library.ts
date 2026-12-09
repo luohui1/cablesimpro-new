@@ -186,6 +186,10 @@ export class Library {
     return (this.db.prepare('select name from spec where id = ?').get(spec) as { name: string } | undefined)?.name;
   }
 
+  seriesOfSpec(spec: string): string | null {
+    return (this.db.prepare('select series_id from spec where id = ?').get(spec) as { series_id: string } | undefined)?.series_id ?? null;
+  }
+
   declaration(id: string): SeriesDeclaration {
     return this.#series(id).declaration;
   }
