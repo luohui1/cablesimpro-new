@@ -123,6 +123,45 @@ function StepResponseChart({ rows }: { rows: PeriodicRatingRecord['input']['rate
   </section>;
 }
 
+function SegmentPeakTimeline({ rows, period }: {
+  rows: PeriodicRatingRecord['result']['segment_peaks']; period: number;
+}) {
+  if (!rows.length) return null;
+  const maximum = Math.max(...rows.map(row => row.temperature_rise_k), 1e-9);
+  const times = rows.map(row => row.peak_time_in_cycle_s);
+  const minTime = Math.min(0, ...times), maxTime = Math.max(period, ...times);
+  const span = Math.max(maxTime - minTime, 1e-9);
+  const points = rows.map(row => ({
+    ...row,
+    x: 48 + ((row.peak_time_in_cycle_s - minTime) / span) * 520,
+    y: 118 - (row.temperature_rise_k / maximum) * 84,
+  }));
+  return <section className="grid gap-2" aria-label="周期内各分段峰值温升时刻散点图">
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="m-0 text-sm font-semibold">周期内峰值时刻分布</h3>
+      <span className="text-xs text-ink-2">插件实际求得的分段极值 · K / s</span>
+    </div>
+    <div className="rounded-lg border border-line bg-subtle/30 p-3">
+      <svg viewBox="0 0 600 150" role="img"
+        aria-label={rows.map(row => `第${row.segment}段峰值 ${row.temperature_rise_k.toFixed(2)} K，时刻 ${row.peak_time_in_cycle_s.toFixed(2)} 秒`).join('；')}
+        className="h-36 w-full">
+        <path d="M48 34 H568 M48 76 H568 M48 118 H568" stroke="currentColor" opacity=".12" fill="none" />
+        <path d="M48 118 H568" stroke="currentColor" opacity=".4" fill="none" />
+        {points.map(point => <g key={point.segment}>
+          <circle cx={point.x} cy={point.y} r="5" fill="currentColor">
+            <title>第{point.segment}段 · {point.peak_time_in_cycle_s.toFixed(3)} s · {point.temperature_rise_k.toFixed(3)} K</title>
+          </circle>
+          <text x={point.x} y={Math.max(12, point.y - 9)} textAnchor="middle" fontSize="10" fill="currentColor">{point.segment}</text>
+        </g>)}
+        <text x="48" y="140" fontSize="10" fill="currentColor" opacity=".65">0 s</text>
+        <text x="568" y="140" textAnchor="end" fontSize="10" fill="currentColor" opacity=".65">{period.toFixed(2)} s</text>
+        <text x="48" y="24" fontSize="10" fill="currentColor" opacity=".65">{maximum.toFixed(2)} K</text>
+      </svg>
+      <p className="m-0 text-xs text-ink-2">每个点是对应负荷分段内的真实最大温升及其时刻。点之间不连线，避免把分段极值误读为连续温度—时间轨迹。</p>
+    </div>
+  </section>;
+}
+
 function SegmentPeakChart({ rows }: { rows: PeriodicRatingRecord['result']['segment_peaks'] }) {
   if (!rows.length) return null;
   const width = Math.max(600, rows.length * 42 + 72);
@@ -248,6 +287,7 @@ function Summary({ record }: { record: PeriodicRatingRecord }) {
     </div>
     <LoadCycleChart rows={record.input.load_cycle} />
     <StepResponseChart rows={record.input.rated_response} />
+    <SegmentPeakTimeline rows={result.segment_peaks} period={result.period_s} />
     <SegmentPeakChart rows={result.segment_peaks} />
     <div className="overflow-x-auto rounded-lg border border-line">
       <table className="w-full min-w-[520px] text-sm">
