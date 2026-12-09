@@ -29,6 +29,8 @@ type PeriodicRatingRecord = {
   result: {
     method: string; period_s: number; periodic_steady_state: boolean; converged_cycles: number;
     peak_temperature_rise_k: number; peak_time_in_cycle_s: number;
+    cycle_temperature_curve: { time_s: number; temperature_rise_k: number }[];
+    cycle_boundary_difference_k: number;
     segment_peaks: { segment: number; duration_s: number; current_a: number; peak_time_in_cycle_s: number; temperature_rise_k: number }[];
     limitations: string[]; engineering_approval: boolean;
   };
@@ -163,6 +165,48 @@ function SegmentPeakTimeline({ rows, period }: {
   </section>;
 }
 
+function CycleTemperatureChart({ rows, period }: {
+  rows: PeriodicRatingRecord['result']['cycle_temperature_curve']; period: number;
+}) {
+  if (rows.length < 2) return null;
+  const minTime = rows[0].time_s, maxTime = rows[rows.length - 1].time_s;
+  const minRise = Math.min(...rows.map(row => row.temperature_rise_k));
+  const maxRise = Math.max(...rows.map(row => row.temperature_rise_k));
+  const timeRange = Math.max(maxTime - minTime, 1e-9);
+  const riseRange = Math.max(maxRise - minRise, 1e-6);
+  const plotted = rows.map(row => ({
+    ...row,
+    x: 48 + ((row.time_s - minTime) / timeRange) * 520,
+    y: 118 - ((row.temperature_rise_k - minRise) / riseRange) * 84,
+  }));
+  const path = plotted.map((row, index) => (index ? 'L' : 'M') + row.x.toFixed(2) + ' ' + row.y.toFixed(2)).join(' ');
+  return <section className="grid gap-2" aria-label="周期稳态温升随时间变化曲线">
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="m-0 text-sm font-semibold">周期稳态温升—时间曲线</h3>
+      <span className="text-xs text-ink-2">真实叠加响应 · K / s</span>
+    </div>
+    <div className="rounded-lg border border-line bg-subtle/30 p-3">
+      <svg viewBox="0 0 600 150" role="img"
+        aria-label={rows.map(row => `${row.time_s.toFixed(2)} 秒，温升 ${row.temperature_rise_k.toFixed(2)} K`).join('；')}
+        className="h-36 w-full">
+        <path d="M48 34 H568 M48 76 H568 M48 118 H568" stroke="currentColor" opacity=".12" fill="none" />
+        <path d={path} stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+        {plotted.map(row => <g key={row.time_s}>
+          <circle cx={row.x} cy={row.y} r="3.2" fill="currentColor">
+            <title>{row.time_s.toFixed(3)} s · {row.temperature_rise_k.toFixed(3)} K</title>
+          </circle>
+        </g>)}
+        <text x="48" y="140" fontSize="10" fill="currentColor" opacity=".65">0 s</text>
+        <text x="568" y="140" textAnchor="end" fontSize="10" fill="currentColor" opacity=".65">{period.toFixed(2)} s</text>
+        <text x="48" y="24" fontSize="10" fill="currentColor" opacity=".65">{maxRise.toFixed(2)} K</text>
+        <text x="48" y="132" fontSize="10" fill="currentColor" opacity=".65">{minRise.toFixed(2)} K</text>
+      </svg>
+      <p className="m-0 text-xs text-ink-2">曲线由阶跃响应与完整周期负荷逐段线性叠加得到；负荷切换后的温升延迟与恢复过程均保留。节点之间按输入阶跃响应的分段线性定义连接，不作未观测尾部外推。</p>
+      <p className="m-0 text-xs text-ink-2">周期首末温升差：{(rows[0].temperature_rise_k - rows[rows.length - 1].temperature_rise_k).toExponential(2)} K。</p>
+    </div>
+  </section>;
+}
+
 function SegmentPeakChart({ rows }: { rows: PeriodicRatingRecord['result']['segment_peaks'] }) {
   if (!rows.length) return null;
   const width = Math.max(600, rows.length * 42 + 72);
@@ -217,6 +261,8 @@ function downloadPeriodicReport(record: PeriodicRatingRecord) {
     `<tr><td>${index + 1}</td><td>${row.duration_s.toFixed(3)} s</td><td>${row.current_a.toFixed(3)} A</td></tr>`).join('');
   const peakRows = result.segment_peaks.map(row =>
     `<tr><td>${row.segment}</td><td>${row.current_a.toFixed(2)} A</td><td>${row.temperature_rise_k.toFixed(3)} K</td><td>${row.peak_time_in_cycle_s.toFixed(3)} s</td></tr>`).join('');
+  const cycleRows = result.cycle_temperature_curve.map(row =>
+    `<tr><td>${row.time_s.toFixed(3)} s</td><td>${row.temperature_rise_k.toFixed(4)} K</td></tr>`).join('');
   const limitations = result.limitations.map(item => `<li>${escapePeriodicReportHtml(item)}</li>`).join('');
   const html = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -253,13 +299,16 @@ ${record.assessment ? `<tr><th>环境温度</th><td>${record.assessment.ambient_
 </tbody></table>
 <h2>二、周期负荷分段</h2>
 <table><thead><tr><th>分段</th><th>持续时间</th><th>电流</th></tr></thead><tbody>${loadRows}</tbody></table>
-<h2>三、分段峰值温升</h2>
+<h2>三、周期温升—时间响应与恢复过程</h2>
+<p class="muted">周期首末边界差：${result.cycle_boundary_difference_k.toExponential(3)} K；仅列出实际叠加采样节点。</p>
+<table><thead><tr><th>周期内时刻</th><th>周期稳态温升</th></tr></thead><tbody>${cycleRows}</tbody></table>
+<h2>四、分段峰值温升</h2>
 <table><thead><tr><th>分段</th><th>电流</th><th>峰值温升</th><th>周期内时刻</th></tr></thead><tbody>${peakRows}</tbody></table>
-<h2>四、额定阶跃响应</h2>
+<h2>五、额定阶跃响应</h2>
 <table><thead><tr><th>时间</th><th>温升</th></tr></thead><tbody>${responseRows}</tbody></table>
 <p class="muted">阶跃响应来源：${escapePeriodicReportHtml(input.response_source)}；工况来源：${escapePeriodicReportHtml(input.source)}</p>
-<h2>五、适用限制</h2><ul>${limitations}</ul>
-<h2>六、完整输入快照</h2><pre>${escapePeriodicReportHtml(JSON.stringify(input, null, 2))}</pre>
+<h2>六、适用限制</h2><ul>${limitations}</ul>
+<h2>七、完整输入快照</h2><pre>${escapePeriodicReportHtml(JSON.stringify(input, null, 2))}</pre>
 <p class="muted">本报告由 CableSimPro Studio 根据不可变运行记录生成。输入响应必须与参考电流、热对象和损耗口径一致，并由工程师独立复核。</p>
 </main></body></html>`;
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
@@ -308,6 +357,7 @@ function Summary({ record }: { record: PeriodicRatingRecord }) {
       <div className="border-b border-line py-2"><div className="text-xs text-ink-2">负荷分段</div><div className="mt-1 text-lg font-semibold tabular-nums">{result.segment_peaks.length}</div></div>
     </div>
     <LoadCycleChart rows={record.input.load_cycle} />
+    <CycleTemperatureChart rows={result.cycle_temperature_curve} period={result.period_s} />
     <StepResponseChart rows={record.input.rated_response} />
     <SegmentPeakTimeline rows={result.segment_peaks} period={result.period_s} />
     <SegmentPeakChart rows={result.segment_peaks} />
