@@ -9,13 +9,15 @@ import { useEffect, type ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Item, ItemContent, ItemDescription, ItemMedia } from '@/components/ui/item';
 import { Skeleton } from '@/components/ui/skeleton';
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from '@/components/ui/input-group';
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
 import { ChatNotice, TaskStarter } from '@/kit/chat/empty';
-import { ComposerAttach, ComposerBar, ComposerFrame, ComposerSend, ComposerStop, FileChip, composerInputClass } from '@/kit/chat/composer';
-import { AssistantMessage, ThreadColumn, Typing, UserMessage, threadViewportClass } from '@/kit/chat/messages';
+import { FileChip } from '@/kit/chat/composer';
+import { AssistantMessage, ThreadColumn, UserMessage, threadViewportClass } from '@/kit/chat/messages';
 import { Icon, ProductMark } from '@/kit/icon';
 import { MarkdownText } from './markdown';
+import { AgentResponseIndicator } from './response-indicator';
 import { ALL_STARTERS, STARTERS } from './starters';
 import { StepGroup } from './steps';
 
@@ -155,21 +157,37 @@ function CompactStarter({ featured, disabled }: { featured?: boolean; disabled?:
 // ---- The composer ----
 
 function Composer({ placeholder, blocked, scoped }: { placeholder?: string; blocked: boolean; scoped: boolean }) {
-  const hint = placeholder ?? (scoped ? '询问当前工程，或从上方选择一个任务' : '交办一件事，或把 Excel、CSV 结构表拖到这里');
+  const hint = placeholder ?? (scoped ? '输入当前工程的问题或任务' : '交办一件事，或拖入 Excel / CSV 结构表');
   return <ComposerPrimitive.Root>
-    <ComposerPrimitive.AttachmentDropzone disabled={blocked || scoped} render={<ComposerFrame className="gap-1 rounded-composer border-line px-3 pb-2 transition-shadow hover:shadow-menu motion-reduce:transition-none" />}>
-      <div className="flex w-full flex-row flex-wrap items-center gap-2 px-1 empty:hidden">
+    <ComposerPrimitive.AttachmentDropzone disabled={blocked || scoped} render={<InputGroup aria-label="Agent 消息编辑器" data-disabled={blocked || undefined}
+      className="cursor-text gap-1 rounded-composer bg-surface has-disabled:bg-surface has-disabled:opacity-100 data-[disabled=true]:bg-subtle shadow-composer transition-shadow duration-fast focus-within:border-ink-3 focus-within:shadow-menu hover:shadow-menu data-[dragging=true]:border-dashed data-[dragging=true]:border-copper data-[dragging=true]:bg-copper-fill motion-reduce:transition-none" />}>
+      <InputGroupAddon align="block-start" className="flex-wrap gap-2 px-3 pt-3 empty:hidden">
         <ComposerPrimitive.Attachments>{() => <ComposerChip />}</ComposerPrimitive.Attachments>
-      </div>
-      <ComposerPrimitive.Input className={composerInputClass} placeholder={hint} rows={1} disabled={blocked} enterKeyHint="send" aria-label="给 Agent 的消息" />
-      <ComposerBar
-        start={scoped
+      </InputGroupAddon>
+      <ComposerPrimitive.Input render={<InputGroupTextarea className="max-h-48 min-h-12 w-full px-4 pt-3 pb-1 text-prose text-ink motion-reduce:transition-none" />}
+        rows={1} submitMode="enter" addAttachmentOnPaste={!blocked && !scoped} disabled={blocked} placeholder={hint} enterKeyHint="send" aria-label="给 Agent 的消息" />
+      <InputGroupAddon align="block-end" className="gap-2 px-3 pb-2">
+        {scoped
           ? <Badge variant="outline" className="h-auto whitespace-normal" title="已配置的模型可能收到工程资料。"><Icon name="agent/proposal" data-icon="inline-start" />修改需审批</Badge>
-          : <ComposerPrimitive.AddAttachment disabled={blocked} render={<ComposerAttach />} />}
-        end={<>
-          <AuiIf condition={state => state.thread.isRunning && state.thread.capabilities.cancel}><ComposerPrimitive.Cancel render={<ComposerStop />} /></AuiIf>
-          <ComposerPrimitive.Send render={<ComposerSend className="bg-ink text-surface hover:bg-ink-2 disabled:bg-subtle disabled:text-ink-2" title="发送；任务进行中发送会在当前一步做完后插话" />} />
-        </>} />
+          : <ComposerPrimitive.AddAttachment disabled={blocked} render={<InputGroupButton variant="outline" size="icon-sm" className="rounded-full motion-reduce:transition-none" aria-label="附上结构表" title="附上 Excel、CSV 结构表" />}>
+            <Icon name="agent/attach" />
+          </ComposerPrimitive.AddAttachment>}
+        <AuiIf condition={state => state.thread.isRunning}>
+          <span role="status" className="hidden text-xs text-ink-2 sm:inline">发送后接着处理</span>
+        </AuiIf>
+        <div className="ml-auto flex items-center gap-2">
+          <AuiIf condition={state => state.thread.isRunning && state.thread.capabilities.cancel}>
+            <ComposerPrimitive.Cancel render={<InputGroupButton variant="outline" size="icon-sm" className="rounded-full motion-reduce:transition-none" aria-label="停止" title="停止当前任务" />}>
+              <Icon name="run/stop" className="size-3.5 fill-current" />
+            </ComposerPrimitive.Cancel>
+          </AuiIf>
+          <ComposerPrimitive.Send render={<InputGroupButton type="submit" variant="default" size="icon-sm"
+            className="rounded-full bg-ink text-surface hover:bg-ink-2 disabled:bg-subtle disabled:text-ink-2 motion-reduce:transition-none" aria-label="发送"
+            title="发送；任务进行中发送会在当前一步做完后插话" />}>
+            <Icon name="action/arrow-up" />
+          </ComposerPrimitive.Send>
+        </div>
+      </InputGroupAddon>
     </ComposerPrimitive.AttachmentDropzone>
   </ComposerPrimitive.Root>;
 }
@@ -218,7 +236,7 @@ function AgentMessage() {
             case 'group-steps': return <StepGroup indices={part.indices} />;
             case 'text': return <div className="min-w-0 rounded-2xl border border-line bg-surface px-4 py-3"><MarkdownText /></div>;
             case 'tool-call': return <></>;
-            case 'indicator': return <div className="flex w-fit rounded-full border border-line bg-surface px-3"><Typing /></div>;
+            case 'indicator': return <AgentResponseIndicator />;
             default: return null;
           }
         }}

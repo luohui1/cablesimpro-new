@@ -305,15 +305,16 @@ test('a revision accepted on the version that was shown is not made on a newer o
 });
 
 test('what only a person may decide is taken out of an import the agent proposes, before it is reviewed', { timeout: 120_000 }, async () => {
-  const sample = await app.studio.invoke('library.import.sample', {}, { by: 'human' }) as { upload: string; declarations: { sheet: string }[] };
-  const [, second, third] = sample.declarations.map(item => item.sheet);
+  const sample = await app.studio.invoke('library.import.sample', {}, { by: 'human' }) as { upload: string; declarations: { sheet: string; series: import('../shared/types.ts').SeriesDeclaration }[] };
+  const [, second, third] = sample.declarations;
+  // The public series also ships in the starter library. Import named copies for this mapping test.
   const saved = () => app.studio.library.mappings().map(item => item.name);
   // Control: the same import by a person does save the named column mapping, so the check below is able to fail.
-  await app.studio.invoke('library.import.commit', { upload: sample.upload, sheet: third, mapping_name: '人存的映射', headers: {} }, { by: 'human' });
+  await app.studio.invoke('library.import.commit', { upload: sample.upload, sheet: third.sheet, series: { ...third.series, name: '人工保存映射回归样件' }, mapping_name: '人存的映射', headers: {} }, { by: 'human' });
   assert.ok(saved().includes('人存的映射'), 'the control: a person can save a mapping with an import');
   let told = '';
   faux.setResponses([
-    fauxAssistantMessage([fauxToolCall('import_series', { upload: sample.upload, sheet: second, mapping_name: '代理存的映射', headers: { area: '截面' } })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxToolCall('import_series', { upload: sample.upload, sheet: second.sheet, series: JSON.parse(JSON.stringify({ ...second.series, name: '代理映射回归样件' })), mapping_name: '代理存的映射', headers: { area: '截面' } })], { stopReason: 'toolUse' }),
     context => { told = toolText(context); return fauxAssistantMessage([fauxText('导入了。')]); },
   ]);
   const proposed = next(app, 'proposal', event => event.proposal.status === 'pending');

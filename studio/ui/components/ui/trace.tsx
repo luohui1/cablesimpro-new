@@ -1,3 +1,5 @@
+// Source: https://ui.shadcn.com/r/styles/base-nova/trace.json (MIT; see licenses/shadcn-ui-MIT.txt).
+// Base Nova registry slots and Base UI collapsible; local tokens, waiting state and reduced-motion handling.
 import * as React from "react"
 import { ChevronRightIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -8,9 +10,6 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 
-// shadcn/ui's Trace (October 2026): the lines an agent leaves as it works. Each line has an icon, a title, an optional
-// description and a status; a line can open to show what is under it. Restyled to the theme: secondary ink for lines,
-// ink on hover, the error colour for a failed line, a shimmer on the running one.
 function Trace({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -36,7 +35,7 @@ function TraceLine({
       data-slot="trace-line"
       data-status={status}
       className={cn(
-        "flex w-fit max-w-full min-w-0 items-center gap-2 text-sm text-ink-2 transition-colors duration-fast in-[a,button]:cursor-pointer in-[a:hover,button:hover]:text-ink data-[status=error]:text-error data-[status=error]:in-[a:hover,button:hover]:text-error data-[status=pending]:text-ink-3 data-[status=waiting]:text-agent data-[status=running]:*:data-[slot=trace-title]:shimmer",
+        "flex w-fit max-w-full min-w-0 items-center gap-2 text-sm text-ink-2 transition-colors duration-fast motion-reduce:transition-none in-[a,button]:cursor-pointer in-[a:hover,button:hover]:text-ink data-[status=error]:text-error data-[status=error]:in-[a:hover,button:hover]:text-error data-[status=pending]:text-ink-3 data-[status=waiting]:text-agent motion-safe:data-[status=running]:*:data-[slot=trace-title]:shimmer",
         className
       )}
       {...props}
@@ -115,13 +114,13 @@ function TraceCollapsibleTrigger({
     <CollapsibleTrigger
       data-slot="trace-collapsible-trigger"
       className={cn(
-        "group/trace-collapsible-trigger flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-sm text-left text-ink-2 transition-colors duration-fast outline-none hover:text-ink focus-visible:ring-3 focus-visible:ring-ring has-[[data-status=error]]:text-error",
+        "group/trace-collapsible-trigger flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-sm text-left text-ink-2 transition-colors duration-fast motion-reduce:transition-none outline-none hover:text-ink focus-visible:ring-3 focus-visible:ring-ring has-[[data-status=error]]:text-error",
         className
       )}
       {...props}
     >
       {children}
-      <TraceIcon className="transition-transform duration-std group-aria-expanded/trace-collapsible-trigger:rotate-90">
+      <TraceIcon className="transition-transform duration-std motion-reduce:transition-none group-aria-expanded/trace-collapsible-trigger:rotate-90">
         <ChevronRightIcon />
       </TraceIcon>
     </CollapsibleTrigger>
@@ -136,7 +135,7 @@ function TraceCollapsibleContent({
   return (
     <CollapsibleContent
       data-slot="trace-collapsible-content"
-      className="h-(--collapsible-panel-height) min-w-0 overflow-hidden transition-height data-ending-style:h-0 data-starting-style:h-0"
+      className="h-(--collapsible-panel-height) min-w-0 overflow-hidden transition-height motion-reduce:transition-none data-ending-style:h-0 data-starting-style:h-0"
       {...props}
     >
       <div
