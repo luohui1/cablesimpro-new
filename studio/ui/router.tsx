@@ -1,5 +1,6 @@
 // Routes are written in code; nothing is generated. The address holds what a link should reopen: the conversation, the series
 // and size. The rating workbench writes its own routes (the project and the run record being looked at).
+import { useLayoutEffect } from 'react';
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from '@tanstack/react-router';
 import { ratingRoutes } from '@/rating/routes';
 import { Shell } from '@/shell/shell';
@@ -10,6 +11,7 @@ const Gallery = lazyRouteComponent(() => import('@/pages/gallery'), 'Gallery');
 
 function Root() {
   useHostEvents();
+  useLayoutEffect(() => { window.dispatchEvent(new Event('cable-studio:ready')); }, []);
   return <Shell />;
 }
 

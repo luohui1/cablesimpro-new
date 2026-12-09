@@ -5,8 +5,68 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Cable Studio</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Ccircle cx='12' cy='12' r='9' stroke='%230D0D0D' stroke-width='2'/%3E%3Ccircle cx='12' cy='12' r='5.75' stroke='%235D5D5D' stroke-width='1.5'/%3E%3Ccircle cx='12' cy='12' r='3' fill='%23C47A3D'/%3E%3C/svg%3E" />
+    <style>
+      /* Critical CSS only: the splash also works before the application bundle arrives. */
+      #startup-splash { position:fixed; inset:0; z-index:1000; display:grid; place-items:center; margin:0; background:#fff; color:#12283a; font-family:Inter,system-ui,sans-serif; color-scheme:light; }
+      #startup-splash[hidden], #startup-splash [hidden] { display:none!important; }
+      #startup-splash .lockup { display:grid; justify-items:center; gap:28px; }
+      #startup-splash .brand { display:flex; align-items:center; gap:11px; font-size:clamp(25px,5.6vw,37px); font-weight:600; letter-spacing:-.01em; white-space:nowrap; }
+      #startup-splash .mark { width:clamp(44px,8.5vw,62px); height:auto; }
+      #startup-splash .brand { --brand-ink:#12283a; --brand-primary:#0064bc; --brand-signal:#00a6e4; --brand-insulation:#a3abb3; --brand-insulation-edge:#cdd2d7; --brand-core:#182838; --brand-strand-edge:#b56a40; --conductor:#c47a3d; }
+      #startup-splash .sim { color:#0064bc; }
+      #startup-splash .track { width:104px; height:2px; border-radius:2px; background:#e8edf2; overflow:hidden; }
+      #startup-splash .track::before { content:""; display:block; width:31px; height:2px; border-radius:2px; background:#0064bc; animation:startup-sweep 1.1s cubic-bezier(.42,0,.4,1) infinite; }
+      #startup-splash .status { margin:0; font-size:14px; text-align:center; color:#4d6274; }
+      #startup-splash .status a { color:#0064bc; }
+      @keyframes startup-sweep { from { transform:translateX(-31px); } to { transform:translateX(104px); } }
+      @media(prefers-reduced-motion:reduce) { #startup-splash .track::before { animation:none; transform:translateX(36px); } }
+    </style>
   </head>
   <body>
+    <div id="startup-splash">
+      <div class="lockup">
+        <div class="brand">
+          <!-- Official BrandMark geometry from frontend/src/components/brand.tsx. -->
+          <svg viewBox="0 0 112 100" class="mark" aria-hidden="true">
+    <defs><mask id="logo-mask"><rect width="112" height="100" fill="white" /><rect x="49" width="2" height="100" fill="black" /></mask></defs>
+    <g mask="url(#logo-mask)">
+      <path d="M50 2A48 48 0 0 0 50 98V90.5A40.5 40.5 0 0 1 50 9.5Z" fill="var(--brand-ink)" />
+      <path d="M50 13.5A36.5 36.5 0 0 0 50 86.5" fill="none" stroke="var(--brand-primary)" stroke-width="2.2" />
+      <path d="M50 3A47 47 0 0 1 50 97" fill="none" stroke="var(--brand-primary)" stroke-width="2.6" />
+      <path d="M50 8A42 42 0 0 1 50 92" fill="none" stroke="var(--brand-signal)" stroke-width="1.8" opacity=".85" />
+      <path d="M50 13A37 37 0 0 1 50 87" fill="none" stroke="var(--brand-signal)" stroke-width="1.3" opacity=".6" />
+    </g>
+    <circle cx="50" cy="50" r="27" fill="var(--brand-insulation)" />
+    <circle cx="50" cy="50" r="25.6" fill="none" stroke="var(--brand-insulation-edge)" stroke-width="2" />
+    <circle cx="50" cy="50" r="18.5" fill="var(--brand-core)" />
+    <circle cx="50.000000000" cy="50.000000000" r="5.4" fill="var(--conductor)" stroke="var(--brand-strand-edge)" stroke-width=".9"/><circle cx="61.200000000" cy="50.000000000" r="5.1" fill="var(--conductor)" stroke="var(--brand-strand-edge)" stroke-width=".9"/><circle cx="55.600000000" cy="59.699484522" r="5.1" fill="var(--conductor)" stroke="var(--brand-strand-edge)" stroke-width=".9"/><circle cx="44.400000000" cy="59.699484522" r="5.1" fill="var(--conductor)" stroke="var(--brand-strand-edge)" stroke-width=".9"/><circle cx="38.800000000" cy="50.000000000" r="5.1" fill="var(--conductor)" stroke="var(--brand-strand-edge)" stroke-width=".9"/><circle cx="44.400000000" cy="40.300515478" r="5.1" fill="var(--conductor)" stroke="var(--brand-strand-edge)" stroke-width=".9"/><circle cx="55.600000000" cy="40.300515478" r="5.1" fill="var(--conductor)" stroke="var(--brand-strand-edge)" stroke-width=".9"/>
+    <path d="M77 50h4l2.2-6 3.2 12 3-9 2 3h11" fill="none" stroke="var(--brand-signal)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+    <circle cx="105" cy="50" r="2.2" fill="var(--brand-primary)" />
+  </svg>
+          <span>Cable<span class="sim">Sim</span>Pro</span>
+        </div>
+        <div id="startup-track" class="track" role="progressbar" aria-label="正在加载"></div>
+        <p id="startup-status" class="status" role="status" hidden>启动时间比预计更长。<a id="startup-reload" href="">重新加载</a></p>
+        <noscript><p class="status">请启用 JavaScript 后重新加载。</p></noscript>
+      </div>
+    </div>
+    <script>
+      (() => {
+        const splash = document.getElementById('startup-splash');
+        const track = document.getElementById('startup-track');
+        const status = document.getElementById('startup-status');
+        document.getElementById('startup-reload').href = location.href;
+        const explainDelay = () => { track.hidden = true; status.hidden = false; };
+        const timeout = setTimeout(explainDelay, 15000);
+        window.addEventListener('cable-studio:ready', () => {
+          clearTimeout(timeout);
+          splash.remove();
+        }, { once: true });
+        window.addEventListener('error', (event) => {
+          if (event.target instanceof HTMLScriptElement && event.target.type === 'module') explainDelay();
+        }, true);
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/ui/main.tsx"></script>
   </body>
