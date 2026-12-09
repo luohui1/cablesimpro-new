@@ -86,6 +86,9 @@ function Saved({ view }: { view: SpecView }) {
 }
 
 export function RatingTab({ view, onCompute, busy, onWorkbench }: { view: SpecView; onCompute: (() => void) | null; busy: boolean; onWorkbench: (() => void) | undefined }) {
+  if (view.rating_restriction) return <PropertyGroup title="此版本暂不支持载流量" aside={<Badge variant="outline">结构草稿</Badge>}>
+    <p className="m-0 text-sm text-ink">{view.rating_restriction}</p>
+  </PropertyGroup>;
   return <>
     <PropertyGroup title="按敷设条件细算" aside={<Button variant="outline" size="sm" disabled={!onWorkbench} onClick={onWorkbench}><Icon name="calc/ampacity" data-icon="inline-start" />算载流量</Button>}>
       <p className="m-0 text-sm text-ink">在载流量计算里写明敷设和环境条件，逐条算出允许电流，写回这个规格。</p>

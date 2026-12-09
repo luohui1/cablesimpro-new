@@ -107,7 +107,7 @@ export function ratingTableOperations(studio: Studio): Operation[] {
       execute: async (params: { spec: string; version?: number; title?: string; conditions: RatingTableCondition[] }, context): Promise<RatingTable> => {
         const selected = library.specView(params.spec, params.version);
         const number = selected.version.number;
-        const cable = library.entry(params.spec, number);
+        const cable = library.ratingEntry(params.spec, number);
         const title = params.title?.trim() || '载流量表';
         const name = `${selected.spec.name} · 第 ${number} 版 · ${title}`;
         const defaults = await core.call<Pick<Parts, 'installation' | 'conditions'>>('cable.defaults', { cable });

@@ -1,0 +1,47 @@
+{
+  "schema": "cablesim.studio.catalogue-evidence/1",
+  "id": "prysmian.mv-steel-tape",
+  "manufacturer": "普睿司曼天津电缆有限公司",
+  "status": "evidence_only",
+  "source": {
+    "title": "Prysmian Group / Prysmian Draka 中压电力电缆：YJV22 3.6/6kV to 26/35kV 3 CORE",
+    "url": "https://cn.prysmian.com/sites/default/files/atoms/files/Power%20Cable.pdf#page=19",
+    "location": "PDF 第19页，印刷页34–35；尺寸数据表：6/6、6/10 和 26/35 电压行组",
+    "sha256": "1380ef9dd07c169a616af03d47223e56b02768081bda8758336dee577acb0d6a"
+  },
+  "notes": [
+    "厂家表以 YJV22 为大标题，同时列明铜、铝两种导体；按型号含义区分 YJV22（Cu）与 YJLV22（Al）。",
+    "绝缘、金属屏蔽和成品外径在表中为近似值；电阻为厂家20 °C 最大值，保留原表精度，不视为实测或更精确的标准限值。",
+    "目录没有分别列出两层半导电厚度、铜带厚度和搭接率、隔离套厚度、成缆中心距或节距等。各层外径不是这些厚度的厂家声明。",
+    "钢带厚度与铠装前后外径均保留原值：不得用直径差推算连续钢层。26/35 kV 3×300 的标示铠装外径 105.8 mm 不等于 103.0 + 4×0.8 mm；未确认前不建模。",
+    "仅提供厂家表证据，不自动变成可计算型号、CAD 或载流量验证工况。"
+  ],
+  "tables": [
+    {
+      "id": "three-core-steel-tape",
+      "cores": 3,
+      "designations": ["YJV22", "YJLV22"],
+      "columns": [
+        ["voltage_group", "kV", "厂家电压分组"],
+        ["area", "mm2", "每芯标称截面"],
+        ["conductor_diameter", "mm", "导体直径"],
+        ["r20_max:YJV22", "ohm/km", "铜导体20 °C 最大直流电阻"],
+        ["r20_max:YJLV22", "ohm/km", "铝导体20 °C 最大直流电阻"],
+        ["diameter_over_insulation", "mm", "绝缘外径（近似）"],
+        ["diameter_over_metallic_screen", "mm", "金属屏蔽外径（近似）"],
+        ["diameter_over_separation_sheath", "mm", "隔离套外径"],
+        ["armour_tape_thickness", "mm", "铠装钢带厚度"],
+        ["diameter_over_armour", "mm", "铠装外径"],
+        ["outer_diameter", "mm", "成品外径（近似）"],
+        ["weight:YJV22", "kg/km", "铜电缆重量（近似）"],
+        ["weight:YJLV22", "kg/km", "铝电缆重量（近似）"]
+      ],
+      "rows": [
+        ["6/6, 6/10", 240, 18.3, 0.08, 0.13, 26.3, 27.8, 64.1, 0.5, 66.2, 72.8, 10881, 6497],
+        ["6/6, 6/10", 300, 20.6, 0.06, 0.10, 28.6, 30.1, 69.4, 0.5, 71.4, 78.4, 12964, 7467],
+        ["26/35", 240, 18.3, 0.08, 0.13, 40.9, 42.8, 97.8, 0.8, 101.0, 110.0, 17687, 13303],
+        ["26/35", 300, 20.6, 0.06, 0.10, 43.2, 45.1, 103.0, 0.8, 105.8, 115.4, 20082, 14584]
+      ]
+    }
+  ]
+}

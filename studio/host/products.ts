@@ -151,8 +151,18 @@ export function productOperations(studio: Studio): Operation[] {
           const chunk = pending.slice(start, start + CHUNK[kind]);
           running.title = `${KIND_LABEL[kind]} · ${Math.min(start + chunk.length, pending.length)} / ${pending.length}`;
           emitJob(running);
-          const results = await core.call<Record<string, Partial<Record<ResultKind, ProductResult>>>>('product.compute', { items: chunk, kinds: [kind] });
-          for (const item of chunk) {
+          // Structure-only revisions can still receive other checks. Never manufacture a rating or pass these inputs
+          // to the solver merely because a batch also asked for their standard / electrical results.
+          const eligible = chunk.filter(item => {
+            const reason = kind === 'rating' ? library.ratingRestriction(item.cable) : null;
+            if (!reason) return true;
+            library.saveResult(item.key, kind, library.inputs(kind, item.cable, item.standards),
+              { error: { code: 'MODEL_CAD_ONLY', message: reason }, rows: [], conditions: [] }, by);
+            return false;
+          });
+          const results = eligible.length ? await core.call<Record<string, Partial<Record<ResultKind, ProductResult>>>>(
+            'product.compute', { items: eligible, kinds: [kind] }) : {};
+          for (const item of eligible) {
             library.saveResult(item.key, kind, library.inputs(kind, item.cable, item.standards), results[item.key][kind], by);
           }
           running.done += chunk.length;

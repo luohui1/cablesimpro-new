@@ -20,6 +20,7 @@ import { api } from '@/state/api';
 import { useProductLibrary } from '@/state/queries';
 import { TypeFrame } from './frame';
 import { CadSampleEntry } from './cad-sample';
+import { MainstreamCatalogueEntry } from './mainstream-catalogue';
 import { Pick } from './forms';
 import { lastOpened, ORIGIN_NAMES, originOf, rememberOpened } from './model';
 
@@ -167,6 +168,7 @@ export function LibraryScreen() {
       </section>
       <div className="mx-auto flex w-full max-w-6xl flex-wrap items-start gap-2">
         <div className="w-full max-w-md"><CadSampleEntry /></div>
+        <MainstreamCatalogueEntry />
       {recent && <section className="mb-3 min-w-0 max-w-md flex-1" aria-label="上次打开的规格">
         <Item size="sm" className="flex-nowrap rounded-lg p-2"
           render={<Link to="/library/$seriesId" params={{ seriesId: recent.row.series }} search={{ spec: recent.row.id }} />}

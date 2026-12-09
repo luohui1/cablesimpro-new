@@ -10,7 +10,7 @@ export function ratingOperations(studio: Studio): Operation[] {
     { id: 'rating.start', title: '新建工程的起点', kind: 'read', parameters: obj({ model_id: str({ description: '型号库标识' }) }),
       description: '一个型号新建工程时的起点：它的芯数允许的敷设方式，以及方法从哪组敷设和工况起步。',
       execute: async (params: { model_id: string }): Promise<RatingStart> => {
-        const cable = studio.library.entry(params.model_id);
+        const cable = studio.library.ratingEntry(params.model_id);
         const defaults = await studio.core.call<{ installation: Installation; conditions: Conditions }>('cable.defaults', { cable });
         return { model: { id: cable.id, name: cable.name, construction: cable.summary.construction },
           layouts: await studio.layouts(cable.summary.construction), ...defaults };

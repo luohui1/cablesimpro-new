@@ -501,6 +501,7 @@ export interface SpecView {
   closure: Closure | null;
   derivation: Derivation;
   warnings: Issue[];
+  rating_restriction?: string;
   results: Partial<Record<ResultKind, ProductResult>>;
   versions: VersionHeader[];
   events: LibraryEvent[];

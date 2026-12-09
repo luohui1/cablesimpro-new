@@ -27,6 +27,9 @@ function issueFor(entry: LibraryEntry): Pick<CadCoverageEntry, 'status' | 'reaso
 // It is evidence for the exact inputs and reviewed plugin below, not a general whitelist.
 const VERIFIED_MANIFEST = '176532a11da9615eb35379c353d4d2555c1ed2e3a448437bedc440c0ad7e0475';
 const VERIFIED: Record<string, [string, number]> = {
+  // Public nominal low-voltage envelopes, without invented conductor strands.
+  'lv-prysmian-yjv.240': ['d94c7c0813b4150d42f495082be4caa99e4b2f8b2e2a55f2e2106e4f33109954', 3],
+  'lv-prysmian-yjlv.240': ['33b69b6ddfd36c5cd100935cfd2dd7388b9c7e3dcd3e37f93212fb874e25caba', 3],
   'system.yjq02-110kv-800': ['f3dc4c005f7ddb6a7b2f1317149d39ade7f4c7fb28a681dc331d70d39839679c', 6],
   'system.yjv22-15kv-300': ['3e913cff158ab0a51356864b29b14bdd7ccabe95ae6be53f967b9b69390a4c17', 21],
   'huayuan.yjv22-15kv-35': ['feb01b34e55546f6e8edf6fe35bad7627871a92ef21f4b16e1418cf8394a69d0', 21],

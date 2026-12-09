@@ -58,6 +58,12 @@ interface VersionRecord extends VersionHeader {
   spec_id: string; entry: string; structure: string; closure: string | null; derivation: string; warnings: string;
 }
 
+export interface MainstreamSeriesSeed { key: string; series: SeriesDeclaration; rows: (BuiltRow & { cad_only_reason?: string })[]; cad_only_reason?: string }
+export const MAINSTREAM_SEED_SETTING = 'seeded.mainstream.v1';
+const CAD_ONLY_PREFIX = 'rating.cad-only.';
+const CAD_ONLY_NOTE = '该规格是公开目录的低压结构草稿，目前仅供查看 CAD；未提供可用于载流量计算的模型。';
+interface RatingRestriction { digest: string; reason: string }
+
 export class Library {
   db: Database.Database;
 
@@ -113,6 +119,26 @@ export class Library {
     return rows.map(row => this.#entry(row));
   }
 
+  /** The rating picker omits only the exact CAD-only inputs seeded by this software. */
+  ratingEntries(): LibraryEntry[] {
+    const rows = this.db.prepare('select key, value from setting where key like ?').all(`${CAD_ONLY_PREFIX}%`) as { key: string; value: string }[];
+    const blocked = new Map(rows.map(row => [row.key.slice(CAD_ONLY_PREFIX.length), parse<RatingRestriction>(row.value)]));
+    return this.entries().filter(entry => blocked.get(entry.id)?.digest !== entry.content_sha256);
+  }
+
+  ratingRestriction(entry: LibraryEntry): string | null {
+    const restriction = parse<RatingRestriction | null>(this.setting(CAD_ONLY_PREFIX + entry.id));
+    return restriction?.digest === entry.content_sha256 ? restriction.reason : null;
+  }
+
+  /** Explicit choices (including Agent actions) cannot route CAD-only drafts into a rating run. */
+  ratingEntry(spec: string, number?: number): LibraryEntry {
+    const entry = this.entry(spec, number);
+    const reason = this.ratingRestriction(entry);
+    if (reason) throw new StudioError({ code: 'MODEL_CAD_ONLY', message: reason, path: '/model_id' }, 422);
+    return entry;
+  }
+
   #insertSeries(id: string, declaration: SeriesDeclaration, description: string, actor: string): void {
     const at = now();
     this.db.prepare(`insert into series (id, name, manufacturer, designation, description, cores, u0_v, u_v, origin, declaration, created, created_by, updated)
@@ -160,6 +186,54 @@ export class Library {
         this.#event(actor, 'series', id, 'seeded', { specs: members.length });
       }
       this.db.prepare("insert into setting (key, value) values ('seeded', ?)").run(now());
+    }).immediate();
+  }
+
+  /** A separate additive migration for public catalogue drafts, including on databases already seeded years ago.
+   * It neither changes a pre-existing series/version nor calls any calculation. All seed rows and the marker are atomic. */
+  seedMainstream(groups: MainstreamSeriesSeed[], actor: string): void {
+    this.db.transaction(() => {
+      if (this.setting(MAINSTREAM_SEED_SETTING)) return;
+      const bad = () => new StudioError({ code: 'MAINSTREAM_SEED_INVALID', message: '随附常用型号草稿的数据不完整，未写入型号库。' });
+      if (!Array.isArray(groups) || !groups.length) throw bad();
+      const keys = new Set<string>();
+      for (const group of groups) {
+        const { key, series, rows, cad_only_reason } = group;
+        if (!/^[a-z0-9][a-z0-9-]{2,79}$/.test(key) || keys.has(key) || !series?.name || series.origin !== 'public'
+            || !Array.isArray(rows) || !rows.length) throw bad();
+        keys.add(key);
+        const id = `s-${key}`;
+        // A user may have already imported this named series, or edited a version previously bundled under this ID.
+        if (this.db.prepare('select 1 from series where id = ? or name = ?').get(id, series.name)) continue;
+        const members = new Set<string>();
+        const lowVoltage = series.u0_v === 600 && series.u_v === 1000;
+        let cadOnly = 0;
+        this.#insertSeries(id, series, '随软件提供的公开产品目录草稿，未审核、未发布。', actor);
+        rows.forEach((row, position) => {
+          if (!row.ok || typeof row.key !== 'string' || !Number.isFinite(row.area_mm2) || row.area_mm2 <= 0) throw bad();
+          const variant = slug(row.key);
+          const spec = `${key}.${variant}`;
+          const entry = row.entry;
+          if (!variant || members.has(spec) || !entry || (entry.id && entry.id !== spec) || entry.state !== 'public'
+              || !/^[a-f0-9]{64}$/.test(entry.content_sha256)
+              || entry.summary?.cores !== series.cores || entry.summary.u0_v !== series.u0_v || entry.summary.u_v !== series.u_v
+              || entry.summary.area_mm2 !== row.area_mm2) throw bad();
+          members.add(spec);
+          this.db.prepare('insert into spec (id, series_id, key, name, area_mm2, position) values (?, ?, ?, ?, ?, ?)')
+            .run(spec, id, row.key, row.name, row.area_mm2, position);
+          const reason = row.cad_only_reason?.trim() || cad_only_reason?.trim() || row.warnings.find(warning => warning.code === 'CATALOGUE_SCREEN_R20_REQUIRED')?.message
+            || (lowVoltage ? CAD_ONLY_NOTE : undefined);
+          this.#insertVersion(spec, 1, 'draft', entry, { structure: row.structure, closure: row.closure, derivation: row.derivation,
+            warnings: row.warnings, note: reason ?? '随软件提供的公开产品目录草稿，未审核、未发布。' }, actor);
+          // An independently revised structure has a new digest, so this limit does not accidentally follow it.
+          if (reason) {
+            this.setSetting(CAD_ONLY_PREFIX + spec, JSON.stringify({ digest: entry.content_sha256, reason } satisfies RatingRestriction));
+            cadOnly++;
+          }
+        });
+        this.#event(actor, 'series', id, 'seeded', { specs: rows.length, review: 'draft', catalogue: 'mainstream/1', cad_only_specs: cadOnly });
+      }
+      this.setSetting(MAINSTREAM_SEED_SETTING, now());
     }).immediate();
   }
 
@@ -238,6 +312,7 @@ export class Library {
       { id: string; series_id: string; key: string; name: string; area_mm2: number };
     const { summary, declaration } = this.#series(header.series_id);
     const entry = this.#entry(row);
+    const restriction = this.ratingRestriction(entry);
     const stored = this.db.prepare('select kind, inputs_sha256, body, created, created_by from result where version_id = ?').all(row.id) as
       { kind: ResultKind; inputs_sha256: string; body: string; created: string; created_by: string }[];
     const results = Object.fromEntries(stored.map(item => [item.kind, { ...parse<ProductResult>(item.body), kind: item.kind, created: item.created,
@@ -251,7 +326,7 @@ export class Library {
     return {
       series: summary, spec: { id: header.id, key: header.key, name: header.name, area_mm2: header.area_mm2 }, version, entry,
       structure: parse<StructureValue[]>(structure), closure: parse<Closure | null>(closure), derivation: parse<Derivation>(derivation),
-      warnings: parse<Issue[]>(warnings), results, versions, events,
+      warnings: parse<Issue[]>(warnings), results, versions, events, ...(restriction && { rating_restriction: restriction }),
     };
   }
 

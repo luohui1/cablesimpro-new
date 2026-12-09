@@ -9,7 +9,7 @@ import type {
 } from '../shared/types.ts';
 import { userInfo } from 'node:os';
 import { type Core, StudioError } from './core.ts';
-import type { Library } from './library.ts';
+import { MAINSTREAM_SEED_SETTING, type Library, type MainstreamSeriesSeed } from './library.ts';
 import { productOperations } from './products.ts';
 import { renderReport } from './report.ts';
 import { inputsDigest, type Store } from './store.ts';
@@ -124,6 +124,14 @@ export class Studio {
   ready(): Promise<void> {
     this.#seeding ??= (async () => {
       if (!this.library.setting('seeded')) this.library.seed(await this.core.call<LibraryEntry[]>('library.bundled'), '系统');
+      if (!this.library.setting(MAINSTREAM_SEED_SETTING)) {
+        try {
+          this.library.seedMainstream(await this.core.call<MainstreamSeriesSeed[]>('library.mainstream'), '系统');
+        } catch (error) {
+          // Optional, independent pack. Older catalogues remain usable, and a restart can retry without marking it seeded.
+          console.warn('常用型号草稿未载入；现有型号库仍可使用。', error instanceof Error ? error.message : String(error));
+        }
+      }
     })();
     return this.#seeding;
   }
@@ -256,7 +264,7 @@ export class Studio {
     const { core, store, library } = this;
     // A cable taken from the product library, with the laying and conditions a new project starts from.
     const starting = async (model: string): Promise<Pick<Parts, 'cable' | 'installation' | 'conditions'>> => {
-      const cable = library.entry(model);
+      const cable = library.ratingEntry(model);
       return { cable, ...(await core.call<Pick<Parts, 'installation' | 'conditions'>>('cable.defaults', { cable })) };
     };
     const header = (record: RunRecord) => ({ run: record.id, sequence: record.sequence, title: record.title, status: record.status, tier: record.tier });
@@ -432,9 +440,9 @@ export class Studio {
         description: '读取当前工程的型号、敷设、工况、方法参数、输入是否有问题、可信分档和运行记录列表。动手之前先调用它。',
         execute: async (params: { project: string }) => this.view(params.project), brief: briefView },
       { id: 'library.list', tool: 'list_library', title: '型号库', kind: 'read', parameters: obj({}),
-        description: '列出产品库里每个规格的最新版本：标识、名称、系列、数据来源、审核状态、芯数、截面、电压和外径。选型的候选从这里取。',
-        execute: async () => library.entries(),
-        brief: (entries: LibraryEntry[]) => entries.map(entry => ({ model_id: entry.id, name: entry.name, family: entry.family, state: entry.state, ...entry.summary })) },
+        description: '列出可作载流量工程输入的规格最新版本：标识、名称、系列、数据来源、审核状态、芯数、截面、电压和外径。仅供 CAD 的草稿不作选型候选。',
+        execute: async () => library.ratingEntries(),
+        brief: (entries: LibraryEntry[]) => entries.map(entry => ({ model_id: entry.id, name: entry.name, family: entry.family, state: entry.state, review: entry.review, ...entry.summary })) },
       { id: 'methods.list', tool: 'list_methods', title: '方法库', kind: 'read', parameters: obj({}),
         description: '列出可用的计算方法及其方法卡：能回答什么、需要什么输入、适用范围、验证依据、可信分档的含义。',
         execute: async () => core.call('methods.list') },
@@ -543,8 +551,8 @@ export class Studio {
         execute: async (params: { project: string; target_current_a: number; candidates?: string[] }, context) => {
           const parts = store.parts(params.project);
           const candidates = params.candidates
-            ? params.candidates.map(id => library.entry(id))
-            : library.entries().filter(entry => entry.family === parts.cable.family).slice(0, 30);
+            ? params.candidates.map(id => library.ratingEntry(id))
+            : library.ratingEntries().filter(entry => entry.family === parts.cable.family).slice(0, 30);
           const record = await core.call('study.select', { scene: this.scene(store.meta(params.project).name, parts),
             candidates, target_current_a: params.target_current_a });
           return this.#saveRun(params.project, parts, record, context);
