@@ -95,6 +95,12 @@ test('component assembly revisions are immutable and pinned to a product version
     assert.equal(changed.definition_digest.length, 64);
   }
 
+  const currentThickness = revised.instances.find(item => item.instance_id === insulation.instance_id)!.dimensions_m.thickness;
+  await assert.rejects(() => updateOperation.execute({
+    spec: entry.id, version, expected_assembly_sha256: revised.assembly_sha256,
+    updates: [{ instance_id: insulation.instance_id, dimensions_m: { thickness: currentThickness } }],
+  }, { by: 'human' }), error => (error as { code?: string }).code === 'COMPONENT_UPDATE_EMPTY');
+
   const storedOriginal = app.studio.library.db.prepare(
     'SELECT body FROM component_assembly WHERE spec_id = ? AND spec_version = ? AND revision = ?',
   ).get(entry.id, version, original.revision) as { body: string };
