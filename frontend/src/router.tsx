@@ -31,6 +31,8 @@ const DocumentsPage = lazyWorkbenchRoute(() => import('./pages/documents-page'),
 const DeliveriesPage = lazyWorkbenchRoute(() => import('./pages/deliveries-page'), 'DeliveriesPage');
 const PluginsPage = lazyWorkbenchRoute(() => import('./pages/plugins-page'), 'PluginsPage');
 const SettingsPage = lazyWorkbenchRoute(() => import('./pages/settings-page'), 'SettingsPage');
+const AccountPage = lazyWorkbenchRoute(() => import('./pages/account-page'), 'AccountPage');
+const AccountCallbackPage = lazyRouteComponent(() => import('./pages/account-page'), 'AccountCallbackPage');
 const AgentPage = lazyRouteComponent(() => import('./pages/agent-page'), 'AgentPage');
 const ProjectHome = lazyWorkbenchRoute(() => import('./pages/project-home'), 'ProjectHome');
 const ReproductionPage = lazyWorkbenchRoute(() => import('./pages/reproduction-page'), 'ReproductionPage');
@@ -85,6 +87,8 @@ const pluginsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/plug
   beforeLoad: ({ context }) => { prefetchPluginsPage(context.queryClient); }, component: PluginsPage });
 const pluginDetailRoute = createRoute({ getParentRoute: () => rootRoute, path: "/plugins/$pid", validateSearch: themeSearch,
   beforeLoad: ({ context }) => { prefetchPluginsPage(context.queryClient); }, component: PluginsPage });
+const accountRoute = createRoute({ getParentRoute: () => rootRoute, path: "/me", validateSearch: themeSearch, component: AccountPage });
+const accountCallbackRoute = createRoute({ getParentRoute: () => rootRoute, path: "/auth/callback", component: AccountCallbackPage });
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings", validateSearch: (search: Record<string, unknown>): { theme: "light" | "dark"; section?: string } => ({ ...themeSearch(search), section: typeof search.section === "string" ? search.section : undefined }), component: SettingsPage });
 const computeSettingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/compute", validateSearch: themeSearch, component: SettingsPage });
 const agentRoute = createRoute({ getParentRoute: () => rootRoute, path: "/agent", validateSearch: (search: Record<string, unknown>): { theme: "light" | "dark"; workspace?: string; task?: string; ask?: "inbox" } => ({ ...themeSearch(search), workspace: typeof search.workspace === "string" ? search.workspace : undefined, task: typeof search.task === "string" ? search.task : undefined, ask: search.ask === "inbox" ? "inbox" as const : undefined }), component: AgentPage });
@@ -229,7 +233,7 @@ export const router = createRouter({
     (() => { const route = createRoute({ getParentRoute: () => rootRoute, path: '/resources/cables/structure-import', validateSearch: itemSearch, component: lazyRouteComponent(() => import('./features/library-import/page'), 'LibraryImportPage') }); return route; })(),
     homeRoute,
     cableVersionsRoute, documentsRoute, assetGroupRoute, runsRoute, deliveriesRoute, inboxRoute,
-    pluginsRoute, pluginDetailRoute, settingsRoute, computeSettingsRoute, agentRoute,
+    pluginsRoute, pluginDetailRoute, accountRoute, accountCallbackRoute, settingsRoute, computeSettingsRoute, agentRoute,
     reproductionsRoute, reproductionDetailRoute,
     legacyLibraryRoute, legacyDeliveriesRoute, legacyDocumentsRoute, legacyReproductionsRoute, legacyReproductionDetailRoute,
     simulationListRoute,

@@ -1,0 +1,118 @@
+name: Control Plane
+
+on:
+  pull_request:
+    paths:
+      - "platform/control-plane/**"
+      - "frontend/src/**"
+      - "frontend/src/styles/account.css"
+      - "backend/main.py"
+      - "backend/account_proxy.py"
+      - "tests/test_account_proxy.py"
+      - "backend/kernel/hpc_executor.py"
+      - "backend/kernel/batch_slurm.py"
+      - "backend/plugin_host/**"
+      - ".github/workflows/control-plane.yml"
+  push:
+    branches: [main]
+    paths:
+      - "platform/control-plane/**"
+      - "frontend/src/**"
+      - "frontend/src/styles/account.css"
+      - "backend/main.py"
+      - "backend/account_proxy.py"
+      - "tests/test_account_proxy.py"
+      - "backend/kernel/hpc_executor.py"
+      - "backend/kernel/batch_slurm.py"
+      - "backend/plugin_host/**"
+
+permissions:
+  contents: read
+
+jobs:
+  python-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: platform/control-plane/pyproject.toml
+      - name: Install control plane
+        run: python -m pip install -e "platform/control-plane[test]"
+      - name: Run focused control-plane contracts
+        run: python -m pytest platform/control-plane/tests tests/test_account_proxy.py -q
+
+  web-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: platform/control-plane/web/package.json
+      - name: Install web dependencies
+        working-directory: platform/control-plane/web
+        run: npm install
+      - name: Type-check and build shadcn dashboard
+        working-directory: platform/control-plane/web
+        run: npm run build
+
+  ui-screenshots:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install web dependencies
+        working-directory: platform/control-plane/web
+        run: npm install
+      - name: Build preview with non-production OIDC metadata
+        working-directory: platform/control-plane/web
+        env:
+          VITE_OIDC_AUTHORITY: https://identity.example.test/
+          VITE_OIDC_CLIENT_ID: cablesim-preview
+          VITE_OIDC_REDIRECT_URI: http://127.0.0.1:4173/auth/callback
+          VITE_OIDC_AUDIENCE: cablesim-preview
+        run: npm run build
+      - name: Install Chromium
+        working-directory: platform/control-plane/web
+        run: npx playwright install --with-deps chromium
+      - name: Start preview server
+        working-directory: platform/control-plane/web
+        run: npm run preview -- --host 127.0.0.1 --port 4173 > /tmp/control-center-preview.log 2>&1 &
+      - name: Capture real browser screenshots
+        working-directory: platform/control-plane/web
+        env:
+          PREVIEW_BASE_URL: http://127.0.0.1:4173
+          VITE_OIDC_AUTHORITY: https://identity.example.test/
+          VITE_OIDC_CLIENT_ID: cablesim-preview
+        run: node scripts/capture-screenshots.mjs
+      - name: Upload UI screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: cablesimpro-control-center-screenshots
+          path: platform/control-plane/web/artifacts/ui-screenshots/*.png
+          retention-days: 7
+
+  main-workbench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install main workbench dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Check shadcn account UI styles
+        working-directory: frontend
+        run: npm run check:styles
+      - name: Type-check main workbench
+        working-directory: frontend
+        run: npx tsc -b
