@@ -1,0 +1,202 @@
+import { useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import { reportFailure } from '@/components/notice';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { PageHeader } from '@/kit/workbench/page';
+import { EmptyState } from '@/kit/workbench/premise';
+import { Icon } from '@/kit/icon';
+import { api } from '@/state/api';
+import { RatingFrame } from './frame';
+
+type ResponsePoint = { time_s: string; rise_k: string };
+type LoadSegment = { duration_s: string; current_a: string };
+type PeriodicRatingRecord = {
+  schema: string; id: string; created: string;
+  run: { plugin_version?: string; method_version?: string };
+  input: {
+    circuit_id: string; reference_current_a: number; initial_current_a: number;
+    initial_to_reference_resistance_ratio: number; steady_joule_rise_k: number;
+    rated_response: { time_s: number; rise_k: number }[];
+    load_cycle: { duration_s: number; current_a: number }[];
+    response_source: string; source: string;
+  };
+  result: {
+    method: string; period_s: number; periodic_steady_state: boolean; converged_cycles: number;
+    peak_temperature_rise_k: number; peak_time_in_cycle_s: number;
+    segment_peaks: { segment: number; duration_s: number; current_a: number; peak_time_in_cycle_s: number; temperature_rise_k: number }[];
+    limitations: string[]; engineering_approval: boolean;
+  };
+};
+const numeric = (value: string) => value.trim() === '' ? null : Number(value);
+const dateText = (value: string) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+};
+function NumberField({ id, label, unit, value, onChange, placeholder }: {
+  id: string; label: string; unit: string; value: string; onChange: (value: string) => void; placeholder?: string;
+}) {
+  return <div className="grid gap-1.5">
+    <Label htmlFor={id}>{label} <span className="font-normal text-ink-2">({unit})</span></Label>
+    <Input id={id} type="number" inputMode="decimal" step="any" value={value}
+      placeholder={placeholder ?? '请输入'} onChange={event => onChange(event.target.value)} />
+  </div>;
+}
+function Summary({ record }: { record: PeriodicRatingRecord }) {
+  const result = record.result;
+  return <section className="grid min-w-0 gap-4">
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div><h2 className="m-0 text-base font-semibold">周期稳态结果</h2><p className="mt-1 text-sm text-ink-2">{record.input.circuit_id} · {dateText(record.created)}</p></div>
+      <Badge variant="attention">未完成独立基准验证</Badge>
+    </div>
+    <div className="rounded-xl border border-line bg-surface p-4">
+      <div className="text-sm text-ink-2">周期稳态峰值温升</div>
+      <div className="mt-1 text-4xl font-semibold tabular-nums">{result.peak_temperature_rise_k.toFixed(2)} <span className="text-lg font-normal text-ink-2">K</span></div>
+      <div className="mt-2 text-sm text-ink-2">周期 {result.period_s.toFixed(1)} s · 峰值时刻 {result.peak_time_in_cycle_s.toFixed(1)} s · 初始过渡 {result.converged_cycles} 个周期</div>
+    </div>
+    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+      <div className="border-b border-line py-2"><div className="text-xs text-ink-2">参考电流</div><div className="mt-1 text-lg font-semibold tabular-nums">{record.input.reference_current_a.toFixed(1)} A</div></div>
+      <div className="border-b border-line py-2"><div className="text-xs text-ink-2">稳态焦耳温升</div><div className="mt-1 text-lg font-semibold tabular-nums">{record.input.steady_joule_rise_k.toFixed(2)} K</div></div>
+      <div className="border-b border-line py-2"><div className="text-xs text-ink-2">负荷分段</div><div className="mt-1 text-lg font-semibold tabular-nums">{result.segment_peaks.length}</div></div>
+    </div>
+    <div className="overflow-x-auto rounded-lg border border-line">
+      <table className="w-full min-w-[520px] text-sm">
+        <thead className="bg-subtle/60 text-left text-xs text-ink-2"><tr><th className="px-3 py-2">分段</th><th className="px-3 py-2">持续时间</th><th className="px-3 py-2">电流</th><th className="px-3 py-2">分段峰值温升</th><th className="px-3 py-2">峰值时刻</th></tr></thead>
+        <tbody>{result.segment_peaks.map(row => <tr key={row.segment} className="border-t border-line">
+          <td className="px-3 py-2 tabular-nums">{row.segment}</td><td className="px-3 py-2 tabular-nums">{row.duration_s.toFixed(1)} s</td>
+          <td className="px-3 py-2 tabular-nums">{row.current_a.toFixed(1)} A</td><td className="px-3 py-2 font-medium tabular-nums">{row.temperature_rise_k.toFixed(2)} K</td>
+          <td className="px-3 py-2 tabular-nums">{row.peak_time_in_cycle_s.toFixed(1)} s</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+    <details className="rounded-lg border border-line p-3">
+      <summary className="cursor-pointer text-sm font-medium">方法依据与适用限制</summary>
+      <p className="mt-2 text-sm text-ink-2">{result.method} · 插件 {record.run.plugin_version ?? '—'} · 方法 {record.run.method_version ?? '—'}</p>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-2">{result.limitations.map(item => <li key={item}>{item}</li>)}</ul>
+      <p className="mt-2 text-sm text-ink-2">阶跃响应来源：{record.input.response_source}；工况来源：{record.input.source}</p>
+    </details>
+  </section>;
+}
+
+export function PeriodicRatingPage() {
+  const navigate = useNavigate();
+  const [circuitId, setCircuitId] = useState('circuit/c1');
+  const [referenceCurrent, setReferenceCurrent] = useState('');
+  const [initialCurrent, setInitialCurrent] = useState('');
+  const [resistanceRatio, setResistanceRatio] = useState('');
+  const [steadyRise, setSteadyRise] = useState('');
+  const [response, setResponse] = useState<ResponsePoint[]>([{ time_s: '0', rise_k: '0' }, { time_s: '', rise_k: '' }]);
+  const [segments, setSegments] = useState<LoadSegment[]>([{ duration_s: '', current_a: '' }]);
+  const [responseSource, setResponseSource] = useState('');
+  const [source, setSource] = useState('');
+  const [record, setRecord] = useState<PeriodicRatingRecord | null>(null);
+  const history = useQuery({ queryKey: ['periodic-rating-runs'], queryFn: () => api.op<PeriodicRatingRecord[]>('periodic-rating.list', {}) });
+  const mutation = useMutation({
+    mutationFn: () => {
+      const reference = numeric(referenceCurrent), initial = numeric(initialCurrent);
+      const ratio = numeric(resistanceRatio), rise = numeric(steadyRise);
+      if (!circuitId.trim() || reference === null || reference <= 0 || initial === null || initial < 0
+          || ratio === null || ratio <= 0 || ratio > 1 || rise === null || rise <= 0
+          || !responseSource.trim() || !source.trim()) {
+        throw new Error('请填写回路、参考电流、初始电流、电阻比、稳态焦耳温升和全部来源。');
+      }
+      const ratedResponse = response.map(row => ({ time_s: numeric(row.time_s), rise_k: numeric(row.rise_k) }));
+      if (ratedResponse.some(row => row.time_s === null || row.rise_k === null || !Number.isFinite(row.time_s) || !Number.isFinite(row.rise_k))) {
+        throw new Error('阶跃响应各节点必须填写有限的时间和温升数值。');
+      }
+      const points = ratedResponse as { time_s: number; rise_k: number }[];
+      if (points.length < 2 || points[0].time_s !== 0 || points[0].rise_k !== 0
+          || points.some((row, index) => index > 0 && (row.time_s <= points[index - 1].time_s || row.rise_k < points[index - 1].rise_k))
+          || Math.abs(points[points.length - 1].rise_k - rise) > 1e-6 * Math.max(rise, 1)) {
+        throw new Error('阶跃响应必须从(0 s, 0 K)开始，时间严格递增、温升不下降，末点等于声明稳态焦耳温升。');
+      }
+      const loadCycle = segments.map(row => ({ duration_s: numeric(row.duration_s), current_a: numeric(row.current_a) }));
+      if (!loadCycle.length || loadCycle.some(row => row.duration_s === null || row.duration_s <= 0 || row.current_a === null || row.current_a < 0
+          || !Number.isFinite(row.duration_s) || !Number.isFinite(row.current_a))) {
+        throw new Error('每个周期分段都必须填写正持续时间和非负有限电流。');
+      }
+      return api.op<PeriodicRatingRecord>('periodic-rating.run', {
+        circuit_id: circuitId.trim(), reference_current_a: reference, initial_current_a: initial,
+        initial_to_reference_resistance_ratio: ratio, steady_joule_rise_k: rise,
+        rated_response: points, load_cycle: loadCycle,
+        response_source: responseSource.trim(), source: source.trim(),
+      });
+    },
+    onSuccess: async made => { setRecord(made); await history.refetch(); },
+    onError: reportFailure,
+  });
+  const addPoint = () => setResponse(rows => [...rows, { time_s: '', rise_k: '' }]);
+  const addSegment = () => setSegments(rows => [...rows, { duration_s: '', current_a: '' }]);
+  if (history.isPending) return <RatingFrame creating><EmptyState icon="status/pending" title="正在读取周期计算记录" description="读取本机保存的 IEC 60853 周期温升工件。" /></RatingFrame>;
+  return <RatingFrame creating>
+    <PageHeader trail={[{ label: '载流量工程', onClick: () => void navigate({ to: '/workbench', search: { list: true } }) }]}
+      title="周期负荷温升" actions={<Badge variant="attention">IEC 60853 · 响应曲线子集</Badge>} />
+    <div className="min-h-0 flex-1 overflow-auto px-4 pb-8 sm:px-6">
+      <div className="mx-auto grid w-full max-w-6xl gap-6 py-4 xl:grid-cols-[minmax(0,1fr)_minmax(380px,0.85fr)]">
+        <form className="grid min-w-0 content-start gap-5" onSubmit={event => { event.preventDefault(); mutation.mutate(); }}>
+          <section className="grid gap-3 border-b border-line pb-5">
+            <div><h2 className="m-0 text-base font-semibold">参考热响应</h2><p className="mt-1 text-sm text-ink-2">输入同一回路、同一参考电流下有来源的单位阶跃温升响应。不会根据电缆结构自动猜测热网络。</p></div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-1.5"><Label htmlFor="periodic-circuit">回路标识</Label><Input id="periodic-circuit" value={circuitId} onChange={event => setCircuitId(event.target.value)} /></div>
+              <NumberField id="periodic-reference" label="参考电流" unit="A" value={referenceCurrent} onChange={setReferenceCurrent} />
+              <NumberField id="periodic-initial" label="初始稳态电流" unit="A" value={initialCurrent} onChange={setInitialCurrent} />
+              <NumberField id="periodic-resistance" label="初始 / 参考电阻比" unit="—" value={resistanceRatio} onChange={setResistanceRatio} />
+              <NumberField id="periodic-rise" label="参考电流稳态焦耳温升" unit="K" value={steadyRise} onChange={setSteadyRise} />
+            </div>
+            <div className="flex items-center justify-between gap-2"><h3 className="m-0 text-sm font-semibold">阶跃响应节点</h3><Button type="button" variant="outline" size="sm" onClick={addPoint}><Icon name="action/plus" data-icon="inline-start" />添加节点</Button></div>
+            {response.map((row, index) => <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
+              <NumberField id={'response-time-' + index} label={index === 0 ? '时间' : '时间'} unit="s" value={row.time_s}
+                onChange={value => setResponse(rows => rows.map((item, i) => i === index ? { ...item, time_s: value } : item))} />
+              <NumberField id={'response-rise-' + index} label="温升" unit="K" value={row.rise_k}
+                onChange={value => setResponse(rows => rows.map((item, i) => i === index ? { ...item, rise_k: value } : item))} />
+              <Button type="button" variant="ghost" size="sm" disabled={response.length <= 2} onClick={() => setResponse(rows => rows.filter((_, i) => i !== index))}>移除</Button>
+            </div>)}
+            <div className="grid gap-1.5"><Label htmlFor="periodic-response-source">阶跃响应来源</Label><Input id="periodic-response-source" value={responseSource} onChange={event => setResponseSource(event.target.value)} placeholder="厂家暂态试验、已验证热网络、标准附录算例等" /></div>
+          </section>
+          <section className="grid gap-3 border-b border-line pb-5">
+            <div className="flex items-center justify-between gap-2"><div><h2 className="m-0 text-base font-semibold">周期负荷</h2><p className="mt-1 text-sm text-ink-2">按一个完整周期顺序填写各段有效值电流和持续时间。</p></div><Button type="button" variant="outline" size="sm" onClick={addSegment}><Icon name="action/plus" data-icon="inline-start" />添加分段</Button></div>
+            {segments.map((row, index) => <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
+              <NumberField id={'segment-duration-' + index} label={'第 ' + (index + 1) + ' 段持续时间'} unit="s" value={row.duration_s}
+                onChange={value => setSegments(rows => rows.map((item, i) => i === index ? { ...item, duration_s: value } : item))} />
+              <NumberField id={'segment-current-' + index} label="负荷电流" unit="A" value={row.current_a}
+                onChange={value => setSegments(rows => rows.map((item, i) => i === index ? { ...item, current_a: value } : item))} />
+              <Button type="button" variant="ghost" size="sm" disabled={segments.length <= 1} onClick={() => setSegments(rows => rows.filter((_, i) => i !== index))}>移除</Button>
+            </div>)}
+          </section>
+          <section className="grid gap-3">
+            <div><h2 className="m-0 text-base font-semibold">工况来源与计算</h2><p className="mt-1 text-sm text-ink-2">保存参考响应、初始状态和周期负荷的依据；结果只用于温升响应复核。</p></div>
+            <div className="grid gap-1.5"><Label htmlFor="periodic-source">工况及参数来源</Label><Input id="periodic-source" value={source} onChange={event => setSource(event.target.value)} placeholder="项目编号、试验报告、热模型版本、负荷曲线来源" /></div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? <><Icon name="status/pending" />正在计算</> : <><Icon name="action/play" />计算周期稳态温升</>}</Button>
+              <span className="text-xs text-ink-2">不输出周期载流量或过负荷许可。</span>
+            </div>
+          </section>
+        </form>
+        <aside className="grid min-w-0 content-start gap-5">
+          {record ? <Summary record={record} /> : <div className="rounded-xl border border-line p-5">
+            <h2 className="m-0 text-base font-semibold">方法边界</h2>
+            <p className="mt-2 text-sm text-ink-2">基于给定单位阶跃温升响应的有限记忆线性叠加，按完整周期的负荷跳变计算周期稳态温升。</p>
+            <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink-2">
+              <li>阶跃响应必须从(0 s, 0 K)开始，并以声明稳态温升结束。</li>
+              <li>只支持热独立回路，不自动推导电缆或管内热网络。</li>
+              <li>不输出周期载流量、应急过负荷许可或短路热稳定结论。</li>
+            </ul>
+            <Badge variant="attention" className="mt-4">独立公开基准复算尚未完成</Badge>
+          </div>}
+          <div className="grid gap-2">
+            <div className="flex items-center justify-between"><h2 className="m-0 text-sm font-semibold">最近周期计算</h2><Button type="button" variant="ghost" size="sm" onClick={() => void history.refetch()}>刷新</Button></div>
+            {(history.data ?? []).slice(0, 8).map(item => <button key={item.id} type="button" onClick={() => setRecord(item)}
+              className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2 text-left hover:bg-hover">
+              <span className="min-w-0"><span className="block truncate text-sm font-medium">{item.input.circuit_id}</span><span className="block text-xs text-ink-2">{dateText(item.created)}</span></span>
+              <span className="shrink-0 text-sm font-semibold tabular-nums">{item.result.peak_temperature_rise_k.toFixed(2)} K</span>
+            </button>)}
+            {!history.data?.length && <p className="m-0 text-sm text-ink-2">暂无保存的周期计算记录。</p>}
+          </div>
+        </aside>
+      </div>
+    </div>
+  </RatingFrame>;
+}
