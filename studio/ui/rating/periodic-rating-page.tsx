@@ -45,6 +45,51 @@ function NumberField({ id, label, unit, value, onChange, placeholder }: {
       placeholder={placeholder ?? '请输入'} onChange={event => onChange(event.target.value)} />
   </div>;
 }
+function LoadCycleChart({ rows }: { rows: PeriodicRatingRecord['input']['load_cycle'] }) {
+  if (!rows.length) return null;
+  const width = Math.max(600, rows.length * 42 + 72), height = 190;
+  const left = 48, right = width - 16, top = 14, bottom = 150;
+  const total = rows.reduce((sum, row) => sum + row.duration_s, 0);
+  const maximum = Math.max(...rows.map(row => row.current_a), 1e-9);
+  const x = (time: number) => left + (time / total) * (right - left);
+  const y = (current: number) => bottom - (current / maximum) * (bottom - top);
+  let elapsed = 0;
+  const commands = ['M ' + x(0) + ' ' + y(rows[0].current_a)];
+  rows.forEach((row, index) => {
+    elapsed += row.duration_s;
+    commands.push('L ' + x(elapsed) + ' ' + y(row.current_a));
+    if (index < rows.length - 1) commands.push('L ' + x(elapsed) + ' ' + y(rows[index + 1].current_a));
+  });
+  return <section className="grid gap-2" aria-label="周期负荷电流时间曲线">
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="m-0 text-sm font-semibold">周期负荷电流曲线</h3>
+      <span className="text-xs text-ink-2">一个完整周期 · A / s</span>
+    </div>
+    <div className="overflow-x-auto rounded-lg border border-line bg-subtle/30 p-2">
+      <svg width={width} height={height} viewBox={'0 0 ' + width + ' ' + height} role="img"
+        aria-label={rows.map((row, index) => '第' + (index + 1) + '段：' + row.current_a + '安，持续' + row.duration_s + '秒').join('；')}>
+        {[0, 0.25, 0.5, 0.75, 1].map(fraction => {
+          const value = maximum * fraction, yy = y(value);
+          return <g key={fraction}>
+            <line x1={left} x2={right} y1={yy} y2={yy} stroke="currentColor" opacity=".12" />
+            <text x={left - 8} y={yy + 4} textAnchor="end" fontSize="10" fill="currentColor" opacity=".65">{value.toFixed(1)}</text>
+          </g>;
+        })}
+        <path d={commands.join(' ')} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+        {rows.map((row, index) => {
+          const start = rows.slice(0, index).reduce((sum, item) => sum + item.duration_s, 0);
+          const end = start + row.duration_s;
+          return <g key={index}>
+            <text x={(x(start) + x(end)) / 2} y={bottom + 16} textAnchor="middle" fontSize="10" fill="currentColor" opacity=".7">{(index + 1)}</text>
+            <text x={(x(start) + x(end)) / 2} y={Math.max(top + 10, y(row.current_a) - 6)} textAnchor="middle" fontSize="10" fill="currentColor">{row.current_a.toFixed(1)}</text>
+          </g>;
+        })}
+        <text x={left} y={height - 5} fontSize="10" fill="currentColor" opacity=".6">分段序号（总周期 {total.toFixed(1)} s）</text>
+      </svg>
+    </div>
+  </section>;
+}
+
 function SegmentPeakChart({ rows }: { rows: PeriodicRatingRecord['result']['segment_peaks'] }) {
   if (!rows.length) return null;
   const width = Math.max(600, rows.length * 42 + 72);
@@ -101,6 +146,7 @@ function Summary({ record }: { record: PeriodicRatingRecord }) {
       <div className="border-b border-line py-2"><div className="text-xs text-ink-2">稳态焦耳温升</div><div className="mt-1 text-lg font-semibold tabular-nums">{record.input.steady_joule_rise_k.toFixed(2)} K</div></div>
       <div className="border-b border-line py-2"><div className="text-xs text-ink-2">负荷分段</div><div className="mt-1 text-lg font-semibold tabular-nums">{result.segment_peaks.length}</div></div>
     </div>
+    <LoadCycleChart rows={record.input.load_cycle} />
     <SegmentPeakChart rows={result.segment_peaks} />
     <div className="overflow-x-auto rounded-lg border border-line">
       <table className="w-full min-w-[520px] text-sm">
