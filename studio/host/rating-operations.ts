@@ -113,6 +113,7 @@ export function ratingOperations(studio: Studio): Operation[] {
     { id: 'air-rating.run', title: '运行空气敷设 IEC 60287 计算', kind: 'run',
       parameters: obj({
         model_id: str({ description: '型号库中的单芯电缆型号标识' }),
+        expected_model_sha256: opt(str({ pattern: '^[a-f0-9]{64}$', description: '重算时要求的历史型号内容摘要' })),
         ambient_temperature_c: num({ minimum: -20, maximum: 80, description: '空气环境温度，°C' }),
         current_a: num({ minimum: 0, description: '保存负荷电流，A' }),
         frequency_hz: num({ exclusiveMinimum: 0, maximum: 1000, description: '系统频率，Hz' }),
@@ -131,7 +132,7 @@ export function ratingOperations(studio: Studio): Operation[] {
       }),
       description: '使用型号库的已保存电缆结构，按 IEC 60287-1-1/2-1:2023 自由空气热边界运行真实插件。仅允许三根等负荷单芯电缆接触品字形、IEC 表3 条件3梯架/夹具且墙面净距≥0.5D*e。计算结果不可修改。',
       execute: async (params: {
-        model_id: string; ambient_temperature_c: number; current_a: number; frequency_hz: number;
+        model_id: string; expected_model_sha256?: string; ambient_temperature_c: number; current_a: number; frequency_hz: number;
         bonding: 'both_ends' | 'single_point'; ks: number; kp: number; eddy: 'ignored' | 'trefoil';
         air_support: 'ladder_cleats'; wall_clearance_m: number; direct_solar: boolean;
         solar_surface_material?: 'bitumen_jute' | 'cr' | 'pvc' | 'pe' | 'other';
@@ -139,6 +140,9 @@ export function ratingOperations(studio: Studio): Operation[] {
         solar_irradiance_w_m2?: number; source: string;
       }): Promise<AirRatingRecord> => {
         const cable = studio.library.ratingEntry(params.model_id);
+        if (params.expected_model_sha256 && cable.content_sha256 !== params.expected_model_sha256) {
+          throw new StudioError({ code: 'AIR_RATING_MODEL_VERSION_CHANGED', message: '当前型号与历史记录的内容摘要不一致；请以当前型号重新计算基准工况。' }, 409);
+        }
         const computed = await studio.core.call<any>('air-rating.run', {
           cable, ambient_temperature_c: params.ambient_temperature_c, current_a: params.current_a,
           frequency_hz: params.frequency_hz, bonding: params.bonding, ks: params.ks, kp: params.kp,

@@ -37,6 +37,15 @@ export type AirSensitivityPoint = {
   message?: string;
 };
 
+export type AirLoadPoint = {
+  current_a: number;
+  conductor_temperature_c?: number;
+  temperature_margin_k?: number;
+  run_id?: string;
+  status: 'succeeded' | 'refused';
+  message?: string;
+};
+
 export type PeriodicRatingRecord = {
   schema: string; id: string; created: string;
   run: { plugin_version?: string; method_version?: string };
@@ -110,7 +119,7 @@ button{border:0;background:#2d7f80;color:#fff;padding:10px 16px;border-radius:7p
 @media print{body{padding:0;background:#fff}.sheet{box-shadow:none;padding:12mm;max-width:none}button{display:none}h2{break-after:avoid}table,pre{break-inside:avoid}}
 `;
 
-export function downloadAirReport(record: AirRatingRecord, sensitivity: AirSensitivityPoint[]) {
+export function downloadAirReport(record: AirRatingRecord, sensitivity: AirSensitivityPoint[], loadSensitivity: AirLoadPoint[]) {
   const rated = record.result.rating;
   const summary = [
     ['电缆型号', record.model.name],
@@ -140,6 +149,12 @@ export function downloadAirReport(record: AirRatingRecord, sensitivity: AirSensi
     `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`).join('');
   const limitations = record.result.limitations.map(item => `<li>${escapeHtml(item)}</li>`).join('');
   const sensitivityRows = sensitivity.map(row => `<tr><td>${row.ambient_temperature_c.toFixed(1)} °C</td><td>${row.status === 'succeeded' && typeof row.ampacity_a === 'number' ? `${row.ampacity_a.toFixed(2)} A` : '拒算'}</td><td>${escapeHtml(row.run_id ?? row.message ?? '—')}</td></tr>`).join('');
+  const loadRows = loadSensitivity.map(row => {
+    const accepted = row.status === 'succeeded';
+    const temperature = accepted && typeof row.conductor_temperature_c === 'number' ? `${row.conductor_temperature_c.toFixed(2)} °C` : '拒算';
+    const margin = accepted && typeof row.temperature_margin_k === 'number' ? `${row.temperature_margin_k.toFixed(2)} K` : '—';
+    return `<tr><td>${row.current_a.toFixed(1)} A</td><td>${temperature}</td><td>${margin}</td><td>${escapeHtml([row.run_id, row.message].filter(Boolean).join(' · ') || '—')}</td></tr>`;
+  }).join('');
   const inputs = escapeHtml(JSON.stringify({
     model: record.model, document: record.document, parameters: record.parameters, conditions: record.conditions,
   }, null, 2));
@@ -154,8 +169,10 @@ export function downloadAirReport(record: AirRatingRecord, sensitivity: AirSensi
 <h2>一、计算结果摘要</h2><table><tbody>${table}</tbody></table>
 <h2>二、环境温度敏感性</h2>
 ${sensitivity.length ? `<table><thead><tr><th>环境温度</th><th>允许电流</th><th>运行记录 / 拒算原因</th></tr></thead><tbody>${sensitivityRows}</tbody></table>` : '<p class="muted">本次未执行敏感性扫描。</p>'}
-<h2>三、方法适用限制</h2><ul>${limitations}</ul>
-<h2>四、完整输入快照</h2><pre>${inputs}</pre>
+<h2>三、负荷温升扫描</h2>
+${loadSensitivity.length ? `<table><thead><tr><th>负荷电流</th><th>导体温度</th><th>裕度</th><th>运行记录 / 拒算原因</th></tr></thead><tbody>${loadRows}</tbody></table>` : '<p class="muted">本次未执行负荷温升扫描。</p>'}
+<h2>四、方法适用限制</h2><ul>${limitations}</ul>
+<h2>五、完整输入快照</h2><pre>${inputs}</pre>
 <p class="muted">本报告由 CableSimPro Studio 根据不可变运行记录生成。数值、来源、插件版本和输入快照均应结合项目设计文件复核。</p>
 </main></body></html>`;
   downloadHtml(`air-rating-${record.id}.html`, html);

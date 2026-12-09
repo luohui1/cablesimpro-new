@@ -16,7 +16,7 @@ import { Icon } from '@/kit/icon';
 import { api } from '@/state/api';
 import { useLibrary } from '@/state/queries';
 import { RatingFrame } from './frame';
-import { downloadAirReport, type AirRatingRecord, type AirSensitivityPoint } from '@shared/rating-print-report';
+import { downloadAirReport, type AirLoadPoint, type AirRatingRecord, type AirSensitivityPoint } from '@shared/rating-print-report';
 
 const numberValue = (value: string) => value.trim() === '' ? null : Number(value);
 const dateText = (value: string) => {
@@ -182,8 +182,52 @@ function AirComparison({ records, onRemove, onClear }: {
   </section>;
 }
 
-function ResultView({ record, sensitivity, sensitivityPending, onRunSensitivity }: {
+function LoadTemperatureChart({ rows }: { rows: AirLoadPoint[] }) {
+  const points = rows.filter((row): row is AirLoadPoint & { conductor_temperature_c: number } =>
+    row.status === 'succeeded' && typeof row.conductor_temperature_c === 'number' && Number.isFinite(row.conductor_temperature_c));
+  if (!points.length) return null;
+  const ordered = [...points].sort((a, b) => a.current_a - b.current_a);
+  const minX = ordered[0].current_a, maxX = ordered[ordered.length - 1].current_a;
+  const minY = Math.min(...ordered.map(row => row.conductor_temperature_c));
+  const maxY = Math.max(...ordered.map(row => row.conductor_temperature_c));
+  const xRange = Math.max(maxX - minX, 1e-6), yRange = Math.max(maxY - minY, 1e-6);
+  const plotted = ordered.map(row => ({
+    ...row,
+    x: 42 + ((row.current_a - minX) / xRange) * 536,
+    y: 118 - ((row.conductor_temperature_c - minY) / yRange) * 84,
+  }));
+  const path = plotted.map((row, index) => (index ? 'L' : 'M') + row.x.toFixed(1) + ' ' + row.y.toFixed(1)).join(' ');
+  return <div className="rounded-lg border border-line bg-subtle/40 p-3">
+    <div className="mb-2 flex items-center justify-between gap-2 text-sm">
+      <span className="font-medium">负荷—导体温度曲线</span>
+      <span className="text-xs text-ink-2">每个点均为独立插件重算</span>
+    </div>
+    <svg viewBox="0 0 620 150" role="img" aria-label="负荷电流与导体稳态温度的真实计算曲线" className="h-36 w-full">
+      <path d="M42 34 H578 M42 76 H578 M42 118 H578" stroke="currentColor" opacity=".12" fill="none" />
+      <path d={path} stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      {plotted.map(row => <g key={row.current_a}>
+        <circle cx={row.x} cy={row.y} r="4.5" fill="currentColor">
+          <title>{row.current_a.toFixed(1)} A · {row.conductor_temperature_c.toFixed(1)} °C</title>
+        </circle>
+      </g>)}
+      <text x="42" y="143" fontSize="10" fill="currentColor" opacity=".65">{minX.toFixed(1)} A</text>
+      <text x="578" y="143" fontSize="10" textAnchor="end" fill="currentColor" opacity=".65">{maxX.toFixed(1)} A</text>
+      <text x="42" y="25" fontSize="10" fill="currentColor" opacity=".65">{maxY.toFixed(1)} °C</text>
+      <text x="42" y="132" fontSize="10" fill="currentColor" opacity=".65">{minY.toFixed(1)} °C</text>
+    </svg>
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      {ordered.map(row => <div key={row.current_a} className="rounded-md border border-line bg-surface px-2 py-2 text-xs">
+        <div className="text-ink-2 tabular-nums">{row.current_a.toFixed(1)} A</div>
+        <div className="font-semibold tabular-nums">{row.conductor_temperature_c.toFixed(1)} °C</div>
+        {typeof row.temperature_margin_k === 'number' && <div className="text-ink-2 tabular-nums">裕度 {row.temperature_margin_k.toFixed(1)} K</div>}
+      </div>)}
+    </div>
+  </div>;
+}
+
+function ResultView({ record, sensitivity, sensitivityPending, onRunSensitivity, loadSensitivity, loadPending, onRunLoad }: {
   record: AirRatingRecord; sensitivity: AirSensitivityPoint[]; sensitivityPending: boolean; onRunSensitivity: () => void;
+  loadSensitivity: AirLoadPoint[]; loadPending: boolean; onRunLoad: () => void;
 }) {
   const result = record.result, rated = result.rating, operating = result.operating;
   const metric = (label: string, value: string, unit: string) => <div className="min-w-0 border-b border-line py-3">
@@ -194,10 +238,13 @@ function ResultView({ record, sensitivity, sensitivityPending, onRunSensitivity 
       <div><h2 id="air-result-title" className="m-0 text-base font-semibold">计算结果</h2><p className="mt-1 text-sm text-ink-2">{record.model.name} · {record.model.version} · {dateText(record.created)}</p></div>
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="attention">方法尚未完成独立基准验证</Badge>
-        <Button type="button" variant="outline" size="sm" onClick={onRunSensitivity} disabled={sensitivityPending}>
+        <Button type="button" variant="outline" size="sm" onClick={onRunSensitivity} disabled={sensitivityPending || loadPending}>
           {sensitivityPending ? <><Icon name="status/pending" />正在逐点重算</> : '环境温度敏感性'}
         </Button>
-        <Button type="button" variant="outline" size="sm" onClick={() => downloadAirReport(record, sensitivity)}>
+        <Button type="button" variant="outline" size="sm" onClick={onRunLoad} disabled={loadPending || sensitivityPending}>
+          {loadPending ? <><Icon name="status/pending" />正在逐点重算</> : '负荷温升扫描'}
+        </Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => downloadAirReport(record, sensitivity, loadSensitivity)} disabled={loadPending || sensitivityPending}>
           导出计算书
         </Button>
       </div>
@@ -229,6 +276,14 @@ function ResultView({ record, sensitivity, sensitivityPending, onRunSensitivity 
       {metric('电容量', rated.capacitance_f_m.toExponential(4), 'F/m')}
     </div>
     <ConvergenceChart history={rated.history} />
+    {loadSensitivity.length > 0 && <section className="grid gap-2">
+      <LoadTemperatureChart rows={loadSensitivity} />
+      {loadSensitivity.some(row => row.status === 'refused') && <div className="rounded-lg border border-line p-3 text-xs text-ink-2">
+        {loadSensitivity.filter(row => row.status === 'refused').map(row =>
+          <p key={row.current_a} className="m-0">负荷 {row.current_a.toFixed(1)} A：该工况拒算 — {row.message}</p>)}
+      </div>}
+      <p className="m-0 text-xs text-ink-2">扫描电流取允许电流的 25%、50%、75%、90% 和 100%，每个点重新执行同一插件并保存独立运行记录；不使用经验比例估算温度。</p>
+    </section>}
     {sensitivity.length > 0 && <section className="grid gap-2">
       <SensitivityChart rows={sensitivity} />
       {sensitivity.some(row => row.status === 'refused') && <div className="rounded-lg border border-line p-3 text-xs text-ink-2">
@@ -262,6 +317,7 @@ export function AirRatingPage() {
   const [source, setSource] = useState('');
   const [record, setRecord] = useState<AirRatingRecord | null>(null);
   const [sensitivity, setSensitivity] = useState<AirSensitivityPoint[]>([]);
+  const [loadSensitivity, setLoadSensitivity] = useState<AirLoadPoint[]>([]);
   const [selectedCompareIds, setSelectedCompareIds] = useState<string[]>([]);
   const history = useQuery({ queryKey: ['air-rating-runs'], queryFn: () => api.op<AirRatingRecord[]>('air-rating.list', {}) });
   const comparisonRecords = useMemo(
@@ -293,7 +349,7 @@ export function AirRatingPage() {
         source,
       });
     },
-    onSuccess: async made => { setRecord(made); setSensitivity([]); await history.refetch(); },
+    onSuccess: async made => { setRecord(made); setSensitivity([]); setLoadSensitivity([]); await history.refetch(); },
     onError: reportFailure,
   });
   const sensitivityMutation = useMutation({
@@ -345,6 +401,62 @@ export function AirRatingPage() {
     onSuccess: async rows => { setSensitivity(rows); await history.refetch(); },
     onError: reportFailure,
   });
+  const loadSensitivityMutation = useMutation({
+    mutationFn: async () => {
+      if (!record) throw new Error('请先完成一次空气敷设计算或打开已有运行记录。');
+      const ratedCurrent = record.result.rating.ampacity_a;
+      const source = record.parameters.source;
+      const bonding = record.document.circuits?.[0]?.bonding?.kind;
+      if (!Number.isFinite(ratedCurrent) || ratedCurrent <= 0 || typeof source !== 'string' || !source.trim() || !record.model.content_sha256
+          || (bonding !== 'both_ends' && bonding !== 'single_point')) {
+        throw new Error('保存记录缺少允许电流、护套接地方式、型号摘要或工况来源，无法复现负荷扫描。');
+      }
+      const currents = [0.25, 0.5, 0.75, 0.9, 1.0].map(fraction => ratedCurrent * fraction);
+      const rows: AirLoadPoint[] = [];
+      for (const current of currents) {
+        try {
+          const made = await api.op<AirRatingRecord>('air-rating.run', {
+            model_id: record.model.id,
+            expected_model_sha256: record.model.content_sha256,
+            ambient_temperature_c: record.conditions.ambient_temperature_c,
+            current_a: current,
+            frequency_hz: record.conditions.frequency_hz,
+            bonding,
+            ks: record.parameters.ks,
+            kp: record.parameters.kp,
+            eddy: record.parameters.eddy,
+            air_support: record.parameters.air_support,
+            wall_clearance_m: record.parameters.wall_clearance_m,
+            direct_solar: record.parameters.direct_solar,
+            ...(record.parameters.direct_solar ? {
+              solar_surface_material: record.parameters.solar_surface_material,
+              ...(record.parameters.solar_surface_material === 'other' ? {
+                solar_absorption_coefficient: record.parameters.solar_absorption_coefficient,
+                solar_absorption_source: record.parameters.solar_absorption_source,
+              } : {}),
+              solar_irradiance_w_m2: record.parameters.solar_irradiance_w_m2,
+            } : {}),
+            source: source.slice(0, 900) + ` · 负荷温升扫描 ${current.toFixed(1)} A`,
+          });
+          const operating = made.result.operating;
+          if (operating?.status === 'within_limit' && typeof operating.conductor_temperature_c === 'number'
+              && Number.isFinite(operating.conductor_temperature_c)) {
+            rows.push({ current_a: current, conductor_temperature_c: operating.conductor_temperature_c,
+              temperature_margin_k: operating.temperature_margin_k ?? undefined, run_id: made.id, status: 'succeeded' });
+          } else {
+            rows.push({ current_a: current, run_id: made.id, status: 'refused',
+              message: operating?.status === 'above_limit' ? '负荷超过允许电流；插件未提供超限温度估算。' : '插件未返回可用的导体运行温度。' });
+          }
+        } catch (error) {
+          rows.push({ current_a: current, status: 'refused', message: error instanceof Error ? error.message : String(error) });
+        }
+      }
+      return rows;
+    },
+    onSuccess: async rows => { setLoadSensitivity(rows); await history.refetch(); },
+    onError: reportFailure,
+  });
+  const busy = mutation.isPending || sensitivityMutation.isPending || loadSensitivityMutation.isPending;
   if (library.isPending) return <RatingFrame creating><EmptyState icon="status/pending" title="正在读取型号库" description="载入可用于空气敷设计算的单芯型号。" /></RatingFrame>;
   if (library.error) return <RatingFrame creating><EmptyState icon="status/error" title="型号库读取失败" description={library.error.message} /></RatingFrame>;
   if (!models.length) return <RatingFrame creating><EmptyState icon="object/cable" title="没有可用的单芯型号" description="请先在型号库建立或导入单芯电缆，并补齐导体、绝缘、护套和外护层材料参数。" /></RatingFrame>;
@@ -353,7 +465,7 @@ export function AirRatingPage() {
       title="空气敷设载流量" actions={<><Badge variant="attention">IEC 方法 · 未完成独立基准验证</Badge><Button type="button" variant="outline" size="sm" onClick={() => void navigate({ to: '/periodic-rating' })}>周期负荷温升</Button><Button type="button" variant="outline" size="sm" onClick={() => void navigate({ to: '/emergency-rating' })}>应急负荷校核</Button><Button type="button" variant="outline" size="sm" onClick={() => void navigate({ to: '/library' })}>型号库短路校核</Button></>} />
     <div className="min-h-0 flex-1 overflow-auto px-4 pb-8 sm:px-6">
       <div className="mx-auto grid w-full max-w-6xl gap-6 py-4 xl:grid-cols-2">
-        <form className="grid min-w-0 content-start gap-5" onSubmit={event => { event.preventDefault(); mutation.mutate(); }}>
+        <form className="grid min-w-0 content-start gap-5" onSubmit={event => { event.preventDefault(); if (!busy) mutation.mutate(); }}>
           <section className="grid gap-3 border-b border-line pb-5">
             <div><h2 className="m-0 text-base font-semibold">型号与电气参数</h2><p className="mt-1 text-sm text-ink-2">自动读取型号库的结构、材料、电阻率与额定温限；缺项会拒算。</p></div>
             <Choice id="air-model" label="电缆型号" value={modelId || model?.id || ''} onChange={setModelId} placeholder="选择型号"
@@ -397,14 +509,16 @@ export function AirRatingPage() {
             <div><h2 className="m-0 text-base font-semibold">输入来源</h2><p className="mt-1 text-sm text-ink-2">记录 ks/kp、接地方式、敷设几何、环境温度和日照参数的依据。</p></div>
             <div className="grid gap-2"><Label htmlFor="air-source">参数及工况来源</Label><Input id="air-source" value={source} onChange={event => setSource(event.target.value)} placeholder="厂家资料、现场测量、标准表格或设计条件编号" /></div>
             <div className="flex flex-wrap items-center gap-3">
-              <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? <><Icon name="status/pending" />正在计算</> : <><Icon name="action/play" />运行 IEC 空气载流量</>}</Button>
+              <Button type="submit" disabled={busy}>{mutation.isPending ? <><Icon name="status/pending" />正在计算</> : <><Icon name="action/play" />运行 IEC 空气载流量</>}</Button>
               <span className="text-xs text-ink-2">运行记录不可修改；未通过输入边界时明确拒算。</span>
             </div>
           </section>
         </form>
         <aside className="grid min-w-0 content-start gap-5">
           {record ? <ResultView record={record} sensitivity={sensitivity}
-            sensitivityPending={sensitivityMutation.isPending || mutation.isPending} onRunSensitivity={() => sensitivityMutation.mutate()} /> : <div className="rounded-xl border border-line p-5">
+            sensitivityPending={sensitivityMutation.isPending || mutation.isPending} onRunSensitivity={() => sensitivityMutation.mutate()}
+            loadSensitivity={loadSensitivity} loadPending={loadSensitivityMutation.isPending}
+            onRunLoad={() => loadSensitivityMutation.mutate()} /> : <div className="rounded-xl border border-line p-5">
             <h2 className="m-0 text-base font-semibold">空气热边界模型</h2>
             <p className="mt-2 text-sm text-ink-2">IEC 60287-2-1:2023 §4.2.1.1 / §4.2.1.2。按表3选择支承条件，以热耗散系数 h 和表面温升迭代求 T₄；直接日照使用表4吸收系数和显式辐照度。</p>
             <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink-2"><li>三根等负荷单芯电缆接触品字形。</li><li>非连续梯架/夹具；至墙面净距不小于 0.5D*e。</li><li>单层、自然散热；无相邻热源。</li><li>不把等效热阻结果伪装成 FEM 温度场。</li></ul>
@@ -419,7 +533,7 @@ export function AirRatingPage() {
               const selected = selectedCompareIds.includes(item.id);
               const full = selectedCompareIds.length >= 4 && !selected;
               return <div key={item.id} className="flex min-w-0 items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2">
-                <Button type="button" onClick={() => { setRecord(item); setSensitivity([]); }}
+                <Button type="button" disabled={busy} onClick={() => { setRecord(item); setSensitivity([]); setLoadSensitivity([]); }}
                   variant="ghost" className="h-auto min-w-0 flex-1 justify-between gap-3 whitespace-normal px-2 py-2 text-left">
                   <span className="min-w-0"><span className="block truncate text-sm font-medium">{item.model.name}</span><span className="block text-xs text-ink-2">{dateText(item.created)}</span></span>
                   <span className="shrink-0 text-sm font-semibold tabular-nums">{item.result.rating.ampacity_a.toFixed(1)} A</span>
