@@ -56,6 +56,10 @@ test('component assembly revisions are immutable and pinned to a product version
     name: '组件族不匹配', family: 'metallic', semantic_role: 'insulation', geometry_capability: 'concentric_layer',
     material_ref: material.id, source: { kind: 'engineer', reference: '图纸 INVALID' }, verification: 'unverified' }, { by: 'human' }),
     error => (error as { code?: string }).code === 'COMPONENT_FAMILY_MISMATCH');
+  await assert.rejects(() => registerOperation.execute({ component_id: 'component/test-invalid-form', version: '1.0.0',
+    name: '构造与几何不匹配', family: 'polymer', semantic_role: 'insulation', geometry_capability: 'concentric_layer',
+    material_ref: material.id, manufacturing: { form: 'corrugated' }, source: { kind: 'engineer', reference: '图纸 INVALID' }, verification: 'unverified' }, { by: 'human' }),
+    error => (error as { code?: string }).code === 'COMPONENT_GEOMETRY_FORM_MISMATCH');
   await assert.rejects(() => registerOperation.execute({ component_id: 'component/test-engineer-defined', version: '1.0.0',
     name: '不可覆盖版本', family: 'polymer', semantic_role: 'insulation', geometry_capability: 'concentric_layer',
     material_ref: material.id, source: { kind: 'engineer', reference: '工程图 TEST-002' }, verification: 'unverified' }, { by: 'human' }),
