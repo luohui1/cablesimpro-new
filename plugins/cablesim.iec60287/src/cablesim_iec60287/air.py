@@ -304,7 +304,7 @@ def calculate(rating: AirRating, load_current_a: float | None = None):
         "operating": operating,
         "installation": rating.installation.model_dump(mode="json"),
         "limitations": [
-            "仅三根等负荷单芯电缆接触品字形排列；支持 IEC 表3 非连续梯架/夹具或垂直墙面分支。",
+            "仅三根等负荷单芯电缆接触品字形排列；支持 IEC 表3 条件3非连续梯架/夹具，墙面净距不小于0.5D*e。",
             "不覆盖连续托架、平排/垂直排列、桥架多层、封闭沟道、强迫通风、风速影响或相邻热源。",
             "不覆盖铠装、皱纹护套、三芯成缆、多芯电缆、非等负荷及不相切布置。",
             "日照项按 IEC 60287-2-1:2023 §4.2.1.2 和表4的吸收系数处理；仅支持输入已声明的表面材料和辐照度。",
