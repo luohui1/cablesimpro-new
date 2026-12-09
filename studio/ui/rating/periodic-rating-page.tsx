@@ -40,6 +40,18 @@ const dateText = (value: string) => {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 };
+function samePeriodicThermalReference(a: PeriodicRatingRecord, b: PeriodicRatingRecord) {
+  return a.input.circuit_id === b.input.circuit_id
+    && a.input.reference_current_a === b.input.reference_current_a
+    && a.input.initial_current_a === b.input.initial_current_a
+    && a.input.initial_to_reference_resistance_ratio === b.input.initial_to_reference_resistance_ratio
+    && a.input.steady_joule_rise_k === b.input.steady_joule_rise_k
+    && JSON.stringify(a.input.rated_response) === JSON.stringify(b.input.rated_response)
+    && a.assessment?.ambient_temperature_c === b.assessment?.ambient_temperature_c
+    && a.assessment?.conductor_limit_c === b.assessment?.conductor_limit_c
+    && a.assessment?.source === b.assessment?.source;
+}
+
 function NumberField({ id, label, unit, value, onChange, placeholder }: {
   id: string; label: string; unit: string; value: string; onChange: (value: string) => void; placeholder?: string;
 }) {
@@ -408,7 +420,14 @@ export function PeriodicRatingPage() {
   const [source, setSource] = useState('');
   const [femArtifactText, setFemArtifactText] = useState('');
   const [record, setRecord] = useState<PeriodicRatingRecord | null>(null);
+  const [selectedCompareIds, setSelectedCompareIds] = useState<string[]>([]);
   const history = useQuery({ queryKey: ['periodic-rating-runs'], queryFn: () => api.op<PeriodicRatingRecord[]>('periodic-rating.list', {}) });
+  const comparisonRecords = useMemo(
+    () => (history.data ?? []).filter(item => selectedCompareIds.includes(item.id)),
+    [history.data, selectedCompareIds],
+  );
+  const comparisonComparable = comparisonRecords.length >= 2
+    && comparisonRecords.slice(1).every(item => samePeriodicThermalReference(comparisonRecords[0], item));
   const mutation = useMutation({
     mutationFn: () => {
       const reference = numeric(referenceCurrent), initial = numeric(initialCurrent);
@@ -577,12 +596,58 @@ export function PeriodicRatingPage() {
           </div>}
           <div className="grid gap-2">
             <div className="flex items-center justify-between"><h2 className="m-0 text-sm font-semibold">最近周期计算</h2><Button type="button" variant="ghost" size="sm" onClick={() => void history.refetch()}>刷新</Button></div>
-            {(history.data ?? []).slice(0, 8).map(item => <button key={item.id} type="button" onClick={() => setRecord(item)}
-              className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2 text-left hover:bg-hover">
-              <span className="min-w-0"><span className="block truncate text-sm font-medium">{item.input.circuit_id}</span><span className="block text-xs text-ink-2">{dateText(item.created)}</span></span>
-              <span className="shrink-0 text-sm font-semibold tabular-nums">{item.result.peak_temperature_rise_k.toFixed(2)} K</span>
-            </button>)}
+            {(history.data ?? []).slice(0, 8).map(item => {
+              const selected = selectedCompareIds.includes(item.id);
+              return <div key={item.id} className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2">
+                <button type="button" onClick={() => setRecord(item)} className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left">
+                  <span className="min-w-0"><span className="block truncate text-sm font-medium">{item.input.circuit_id}</span><span className="block text-xs text-ink-2">{dateText(item.created)}</span></span>
+                  <span className="shrink-0 text-sm font-semibold tabular-nums">{item.result.peak_temperature_rise_k.toFixed(2)} K</span>
+                </button>
+                <Button type="button" size="sm" variant={selected ? 'secondary' : 'ghost'}
+                  disabled={!selected && selectedCompareIds.length >= 4}
+                  onClick={() => setSelectedCompareIds(ids => selected ? ids.filter(id => id !== item.id) : [...ids, item.id])}>
+                  {selected ? '已加入' : '对比'}
+                </Button>
+              </div>;
+            })}
             {!history.data?.length && <p className="m-0 text-sm text-ink-2">暂无保存的周期计算记录。</p>}
+          </div>
+          {comparisonRecords.length > 0 && <section className="grid gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="m-0 text-sm font-semibold">周期工况对比</h2>
+              <div className="flex items-center gap-2">
+                <Badge variant="secondary">{comparisonRecords.length}/4</Badge>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedCompareIds([])}>清空</Button>
+              </div>
+            </div>
+            {comparisonRecords.length >= 2 && <Badge variant={comparisonComparable ? 'success' : 'attention'}>
+              {comparisonComparable ? '同一热响应与温限，可比较负荷周期' : '热响应或温限边界不同，不可直接排名'}
+            </Badge>}
+            <div className="overflow-x-auto rounded-lg border border-line">
+              <table className="w-full min-w-[720px] text-xs">
+                <thead className="bg-subtle/60 text-left text-ink-2"><tr>
+                  <th className="px-3 py-2">记录 / 回路</th><th className="px-3 py-2">周期</th>
+                  <th className="px-3 py-2">峰值温升</th><th className="px-3 py-2">绝对峰值</th>
+                  <th className="px-3 py-2">温度裕度</th><th className="px-3 py-2">峰值时刻</th>
+                </tr></thead>
+                <tbody>{comparisonRecords.map(item => {
+                  const absolute = item.assessment
+                    ? item.assessment.ambient_temperature_c + item.result.peak_temperature_rise_k : null;
+                  const margin = item.assessment && absolute !== null
+                    ? item.assessment.conductor_limit_c - absolute : null;
+                  return <tr key={item.id} className="border-t border-line">
+                    <td className="px-3 py-2"><span className="block font-medium">{item.input.circuit_id}</span><span className="text-ink-2">{item.id.slice(0, 18)}</span></td>
+                    <td className="px-3 py-2 tabular-nums">{item.result.period_s.toFixed(1)} s</td>
+                    <td className="px-3 py-2 font-semibold tabular-nums">{item.result.peak_temperature_rise_k.toFixed(2)} K</td>
+                    <td className="px-3 py-2 tabular-nums">{absolute === null ? '未评估' : absolute.toFixed(2) + ' °C'}</td>
+                    <td className="px-3 py-2 tabular-nums">{margin === null ? '未评估' : margin.toFixed(2) + ' K'}</td>
+                    <td className="px-3 py-2 tabular-nums">{item.result.peak_time_in_cycle_s.toFixed(2)} s</td>
+                  </tr>;
+                })}</tbody>
+              </table>
+            </div>
+            <p className="m-0 text-xs text-ink-2">对比仅读取不可变运行记录。只有回路、参考电流、初始状态、阶跃响应及温限边界一致时，才适合比较不同周期负荷的温升差异。</p>
+          </section>}
           </div>
         </aside>
       </div>
