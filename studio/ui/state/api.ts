@@ -2,6 +2,7 @@ import type { DuctGridInput, DuctGridPreview } from '@shared/duct-grid';
 import type { AgentProjectScope, AgentStatus, ChatAttachment, ChatSummary, ChatView, DeliveryIndexEntry, Issue, LibraryEntry, Proposal, ProjectMeta, ProjectView, RunIndexEntry, RunRecord, StudioEvent } from '@shared/types';
 import type { CadCoverageEntry, ProductCad } from '@shared/cad';
 import type { StructureAttachmentInput } from '@shared/fusion-types';
+import type { ValidationEvidenceIndex } from '@shared/validation-evidence';
 
 export class ApiError extends Error {
   issue: Issue;
@@ -64,6 +65,7 @@ export const api = {
   ductGridPreview: (project: string, input: DuctGridInput) => post<DuctGridPreview>(
     `/api/projects/${encodeURIComponent(project)}/duct-grid-preview`, input),
   runIndex: () => request<RunIndexEntry[]>('/api/run-index'),
+  validationEvidence: () => request<ValidationEvidenceIndex>('/api/validation-evidence'),
   project: (id: string) => request<ProjectView>(`/api/projects/${id}`),
   productCad: (spec: string, version: number, artifact?: string) => request<ProductCad>(
     `/api/cad-products/${encodeURIComponent(spec)}/${version}${artifact ? `?artifact=${encodeURIComponent(artifact)}` : ''}`),

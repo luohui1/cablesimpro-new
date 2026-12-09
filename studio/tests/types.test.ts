@@ -63,7 +63,8 @@ const published = new Map<string, { series: string; declaration: SeriesDeclarati
 
 async function importPublished(sheet: string) {
   const sample = await op<{ upload: string; declarations: { sheet: string; series: SeriesDeclaration }[] }>('library.import.sample', {});
-  const declaration = sample.declarations.find(item => item.sheet === sheet)!.series;
+  const original = sample.declarations.find(item => item.sheet === sheet)!.series;
+  const declaration = { ...original, name: `型号核验导入：${original.name}` };
   const inspection = await op<TableInspection>('library.import.inspect', { upload: sample.upload, designation: declaration.designation });
   const found = inspection.sheets.find(item => item.name === sheet)!;
   const mapping = Object.fromEntries(found.columns!.filter(column => column.suggested).map(column => [column.suggested!, column.index]));

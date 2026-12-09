@@ -37,6 +37,9 @@ cd frontend; node scripts/isolated-e2e.mjs verify-crossing-real-use.mjs # E2E_DA
 python -m pytest                                # 后端 + 仓库卫生检查；默认 3 worker，python -m pytest -n 0 串行；临时目录与默认交付输出按本次运行隔离
 python scripts/run_plugin_tests_hpc.py          # 原生仿真回归提交 Slurm，自动回收结果与核时
 cd studio; npm install; npm run build; npm start # Cable Studio：http://127.0.0.1:8200/ ；npm test 走工程师与 Agent 真实流程，npm run walk 在两种分辨率下走查界面
+python scripts/build_studio_release.py --studio-dist studio/dist --wheelhouse .data/studio-wheels --output artifacts/CableStudio.zip # 独立 Studio 发行；先按 studio/README.md 准备目标平台依赖
+python scripts/run_studio_release.py --help     # 仅在解压后的独立 Studio 发行目录运行；通常使用 start.sh / start.cmd
+cd studio; npm run workspace -- --help         # 完整工作区快照、校验、恢复及异常退出恢复；先停服
 python scripts/check_hygiene.py                 # 仓库卫生检查
 python scripts/clean.py [--dry-run]             # 清理本地中间文件
 python scripts/workspace_db.py backup --database .data/cablesim.sqlite --output .data/snapshots/library.sqlite

@@ -1,0 +1,291 @@
+"""Standalone release contracts: complete sources, immutable payloads and real runtime boundaries."""
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import threading
+
+import pytest
+
+from scripts import build_studio_release as builder
+from scripts import run_studio_release as launcher
+from scripts import studio_release_support as support
+from scripts.build_release import payload_files
+from scripts.release_support import FORMAT, MANIFEST, target
+
+
+def write(root, name, content="payload"):
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return path
+
+
+def seal(root, **extra):
+    value = {"format": FORMAT, "product": support.PRODUCT, "target": target(),
+             "node_runtime": {"version": "24.22.3"}, "files": payload_files(root, platform_name=target()["platform"]), **extra}
+    value["build_id"] = sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    write(root, MANIFEST, json.dumps(value))
+    return value
+
+
+@pytest.fixture
+def package(tmp_path):
+    root = tmp_path / "CableStudio"
+    for name in ("studio/" + support.ENTRY, "studio/" + support.MAINTENANCE,
+                 "studio/dist/index.html", "studio/package-lock.json", "requirements.lock",
+                 "runtime/python-runtime.json", "runtime/node-runtime.json"):
+        write(root, name)
+    write(root, support.METADATA, json.dumps({"format": support.FORMAT, "entry": support.ENTRY,
+                                            "maintenance": support.MAINTENANCE, "ui": "dist"}))
+    seal(root)
+    return root
+
+
+def test_manifest_accepts_standalone_and_detects_tampered_entry(package):
+    assert support.studio_manifest(package)["product"] == "cable-studio"
+    write(package, "studio/" + support.ENTRY, "changed")
+    with pytest.raises(RuntimeError, match="摘要不一致"):
+        support.studio_manifest(package)
+
+
+def test_manifest_rejects_other_product_and_missing_maintenance(package):
+    (package / MANIFEST).unlink()
+    seal(package, product="fusion")
+    with pytest.raises(RuntimeError, match="独立发行包"):
+        support.studio_manifest(package)
+    (package / MANIFEST).unlink()
+    (package / "studio" / support.MAINTENANCE).unlink()
+    seal(package)
+    with pytest.raises(RuntimeError, match="独立发行包"):
+        support.studio_manifest(package)
+
+
+def test_manifest_rejects_other_entry_even_if_correctly_rehashed(package):
+    (package / MANIFEST).unlink()
+    write(package, support.METADATA, json.dumps({"format": support.FORMAT, "entry": "fusion/server.ts",
+                                              "maintenance": support.MAINTENANCE, "ui": "dist"}))
+    seal(package)
+    with pytest.raises(RuntimeError, match="运行入口"):
+        support.studio_manifest(package)
+
+
+def test_workspace_and_program_must_not_contain_each_other(tmp_path):
+    root = tmp_path / "program"
+    for home in (root, root / "data", tmp_path):
+        with pytest.raises(RuntimeError, match="相互独立"):
+            support.workspace_home(root, home)
+    assert support.workspace_home(root, tmp_path / "workspace") == tmp_path / "workspace"
+
+
+def test_runtime_environment_binds_paths_and_keeps_only_explicit_model_credentials(tmp_path):
+    root, home = tmp_path / "program", tmp_path / "workspace"
+    environment = support.runtime_environment(root, home, 8300, {
+        "PATH": "/normal/bin", "HOME": "/user", "NODE_OPTIONS": "--import=/donor/inject.js",
+        "NODE_PATH": "/donor/modules", "PYTHONHOME": "/donor/python", "CABLESIM_DB": "/donor/db",
+        "CABLE_STUDIO_PYTHON": "/donor/python", "CABLE_STUDIO_HOME": "/donor/workspace",
+        "CABLE_STUDIO_MODEL_API_KEY": "test-key", "CABLE_STUDIO_MODEL_ID": "chosen-model",
+        "DEEPSEEK_API_KEY": "second-test-key", "UNRELATED_PROVIDER_KEY": "not-forwarded",
+        "HTTPS_PROXY": "http://proxy:8080", "LD_LIBRARY_PATH": "/donor/libs",
+    })
+    assert environment["CABLE_STUDIO_HOME"] == str(home)
+    assert environment["CABLE_STUDIO_PORT"] == "8300"
+    assert environment["CABLE_STUDIO_PYTHON"] == str(launcher.python_path(root))
+    assert environment["CABLE_STUDIO_MODEL_API_KEY"] == "test-key"
+    assert environment["DEEPSEEK_API_KEY"] == "second-test-key"
+    assert environment["HTTPS_PROXY"] == "http://proxy:8080"
+    assert environment["PIP_NO_INDEX"] == "1"
+    assert not {"NODE_OPTIONS", "NODE_PATH", "PYTHONHOME", "CABLESIM_DB", "UNRELATED_PROVIDER_KEY", "LD_LIBRARY_PATH"} & environment.keys()
+    with pytest.raises(RuntimeError, match="端口"):
+        support.runtime_environment(root, home, 0)
+
+
+def test_source_closure_includes_maintenance_python_skills_and_sealed_sources(tmp_path):
+    for name in builder.SUPPORT:
+        write(tmp_path, "scripts/" + name, "")
+    write(tmp_path, "studio/host/server.ts", "import {zip} from 'fflate'; import '../shared/types.ts';")
+    write(tmp_path, "studio/scripts/workspace.ts", "import '../host/snapshot.ts';")
+    write(tmp_path, "studio/host/snapshot.ts", "import {readFile} from 'node:fs'; import Database from 'better-sqlite3';")
+    for name in ("studio/shared/types.ts", "studio/core/studio_core/__init__.py", "studio/skills/report/SKILL.md",
+                 "studio/host/cad-data.json", "studio/README.md", "backend/kernel/catalogue_core/runner.py",
+                 "plugins/example/plugin.json", "plugin-spec/schema.json", "cablesim_sdk/model.py", "design/tokens.css"):
+        write(tmp_path, name, "")
+    write(tmp_path, "studio/fusion/server.ts", "not shipped")
+    write(tmp_path, "studio/ui/development.ts", "not shipped")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    files, dependencies = builder.studio_sources(tmp_path)
+    assert dependencies == {"fflate", "better-sqlite3"}
+    assert {"studio/host/snapshot.ts", "studio/core/studio_core/__init__.py", "studio/skills/report/SKILL.md",
+            "backend/kernel/catalogue_core/runner.py", "plugins/example/plugin.json", "studio/host/cad-data.json"} <= set(files)
+    assert not {"studio/fusion/server.ts", "studio/ui/development.ts"} & set(files)
+    write(tmp_path, "studio/host/snapshot.ts", "import './untracked.ts';")
+    write(tmp_path, "studio/host/untracked.ts", "")
+    with pytest.raises(RuntimeError, match="Git 跟踪"):
+        builder.studio_sources(tmp_path)
+
+
+def test_ui_requires_standalone_entry_and_rejects_symlinks(tmp_path):
+    write(tmp_path, "fusion.html")
+    write(tmp_path, "assets/main.js")
+    write(tmp_path, "assets/main.css")
+    with pytest.raises(RuntimeError, match="npm run build"):
+        builder.validate_ui(tmp_path)
+    write(tmp_path, "index.html")
+    builder.validate_ui(tmp_path)
+    try:
+        (tmp_path / "linked.js").symlink_to(tmp_path / "assets/main.js")
+    except OSError:
+        pytest.skip("host does not permit symlinks")
+    with pytest.raises(RuntimeError, match="符号链接"):
+        builder.validate_ui(tmp_path)
+
+
+def test_native_sqlite_failure_is_not_an_import_success(monkeypatch, tmp_path):
+    def fail(command, **kwargs):
+        assert "new Database(':memory:')" in command[3]
+        assert "await import('@earendil-works/pi-coding-agent')" in command[3]
+        assert kwargs['env']['PI_OFFLINE'] == '1'
+        assert kwargs['env']['PI_TELEMETRY'] == '0'
+        raise subprocess.CalledProcessError(1, command, stderr="ERR_DLOPEN_FAILED: incompatible Node ABI")
+    monkeypatch.setattr(support.subprocess, "run", fail)
+    with pytest.raises(RuntimeError, match="incompatible Node ABI"):
+        support.verify_node_modules(tmp_path / "node", tmp_path)
+
+
+def test_offline_prepare_uses_only_locked_wheels_and_never_records_keys(package, monkeypatch, tmp_path):
+    events = []
+    monkeypatch.setenv("CABLE_STUDIO_MODEL_API_KEY", "not-on-disk")
+    monkeypatch.setattr(launcher, "native_runtime_policy", lambda root: None)
+    monkeypatch.setattr(launcher, "node_runtime_policy", lambda root: None)
+    monkeypatch.setattr(launcher, "windows_path_policy", lambda *a, **kw: None)
+    monkeypatch.setattr(launcher, "windows_long_paths_enabled", lambda: True)
+    monkeypatch.setattr(launcher.release_node_runtime, "installed_node", lambda root: root / "node")
+    monkeypatch.setattr(launcher.release_node_runtime, "inspect_runtime", lambda node: {
+        "version": "24.22.3", "platform": target()["platform"], "arch": "x64", "typescript": "strip"})
+    monkeypatch.setattr(launcher.release_python_runtime, "installed_base_python", lambda root: root / "python")
+    def create(root, environment):
+        python = launcher.python_path(root)
+        python.parent.mkdir(parents=True)
+        python.write_bytes(b"test interpreter")
+    monkeypatch.setattr(launcher.release_python_runtime, "create_environment", create)
+    monkeypatch.setattr(launcher.subprocess, "run", lambda command, **kwargs: events.append(command))
+    monkeypatch.setattr(launcher, "verify_node_modules", lambda *args: {"node": "24.22.3", "abi": "137", "sqlite": "tested"})
+    def core(root, environment):
+        assert environment["CABLE_STUDIO_MODEL_API_KEY"] == "not-on-disk"
+        events.append("core ping")
+    monkeypatch.setattr(launcher, "verify_python_core", core)
+    home = tmp_path / "workspace"
+    launcher.prepare(package, home, 8200)
+    install = next(command for command in events if isinstance(command, list) and "install" in command)
+    assert {"--no-index", "--require-hashes", "--no-cache-dir"} <= set(install)
+    assert install[-1] == str(package / "requirements.lock")
+    assert "not-on-disk" not in (package / ".studio-install.json").read_text()
+    assert not home.exists()
+    events.clear()
+    launcher.prepare(package, home, 8200)
+    assert events == ["core ping"]
+
+
+def test_busy_port_is_refused_before_start():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as occupied:
+        occupied.bind(("127.0.0.1", 0))
+        occupied.listen()
+        with pytest.raises(RuntimeError, match="已被占用"):
+            launcher.check_port(occupied.getsockname()[1])
+
+
+def test_readiness_checks_the_actual_workspace(tmp_path):
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps({"home": str(tmp_path)}).encode())
+        def log_message(self, *args):
+            pass
+    class Process:
+        def poll(self):
+            return None
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    try:
+        assert launcher.wait_ready(Process(), server.server_port, tmp_path).endswith(f":{server.server_port}/")
+        with pytest.raises(RuntimeError, match="未在启动时限"):
+            launcher.wait_ready(Process(), server.server_port, tmp_path / "another", timeout=0.05)
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.join()
+
+
+def test_launchers_only_bootstrap_with_the_shipped_interpreter(tmp_path):
+    builder.write_launchers(tmp_path)
+    posix = (tmp_path / "start.sh").read_text()
+    windows = (tmp_path / "start.cmd").read_text()
+    assert 'runtime/python/bin/python3.12' in posix
+    assert 'scripts/run_studio_release.py' in posix
+    assert 'runtime\\python\\python.exe' in windows
+    assert 'scripts\\run_studio_release.py' in windows
+    assert 'install_release.py' not in posix + windows
+
+
+def test_workspace_dispatch_preserves_arguments_and_uses_bundled_node(tmp_path, monkeypatch):
+    root, home = tmp_path / 'program', tmp_path / 'workspace'
+    prepared = []
+    commands = []
+    monkeypatch.setattr(launcher, 'prepare', lambda app, directory, port: (prepared.append((app, directory, port)), {'bound': 'environment'}))
+    monkeypatch.setattr(launcher.release_node_runtime, 'installed_node', lambda app: app / 'runtime/node/bin/node')
+    def run(command, **kwargs):
+        commands.append((command, kwargs))
+        return subprocess.CompletedProcess(command, 7)
+    monkeypatch.setattr(launcher.subprocess, 'run', run)
+    arguments = ['restore', '--home', str(home), '--source', 'saved snapshot', '--sha256', 'a' * 64, '--confirm-replace']
+    assert launcher.workspace_command(root, arguments) == 7
+    assert prepared == [(root, home, 8200)]
+    assert commands == [([str(root / 'runtime/node/bin/node'), str(root / 'studio/scripts/workspace.ts'), *arguments],
+                         {'cwd': root, 'env': {'bound': 'environment'}})]
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX graceful process signalling')
+def test_shutdown_gives_host_time_to_finish_before_signalling_its_worker(tmp_path):
+    # A Python process stands in for Node and its child for the computing core. The
+    # worker records whether it was terminated before the host finished draining.
+    worker = '''import pathlib,signal,sys,time
+root=pathlib.Path(sys.argv[1])
+def stop(*args):
+    (root/'worker-order').write_text('after' if (root/'host-drained').exists() else 'before')
+    raise SystemExit(0)
+signal.signal(signal.SIGTERM,stop)
+print('ready',flush=True)
+while True: time.sleep(1)
+'''
+    host = '''import pathlib,signal,subprocess,sys,time
+root=pathlib.Path(sys.argv[1])
+child=subprocess.Popen([sys.executable,'-u','-c',sys.argv[2],str(root)],stdout=subprocess.PIPE,text=True)
+child.stdout.readline()
+def stop(*args):
+    time.sleep(.1)
+    (root/'host-drained').write_text('done')
+    child.terminate()
+    child.wait(timeout=5)
+    raise SystemExit(0)
+signal.signal(signal.SIGTERM,stop)
+print('ready',flush=True)
+while True: time.sleep(1)
+'''
+    process = subprocess.Popen([sys.executable, '-u', '-c', host, str(tmp_path), worker],
+                               stdout=subprocess.PIPE, text=True, start_new_session=True)
+    try:
+        assert process.stdout.readline().strip() == 'ready'
+        launcher.stop(process)
+        assert process.returncode == 0
+        assert (tmp_path / 'worker-order').read_text() == 'after'
+    finally:
+        if process.poll() is None:
+            launcher.stop(process)
+        process.stdout.close()

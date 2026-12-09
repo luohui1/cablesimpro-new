@@ -325,6 +325,8 @@ jobs:
           npm ci --ignore-scripts
           npm run build
           npm test
+          if [ -x /usr/bin/google-chrome ]; then export PLAYWRIGHT_EXECUTABLE_PATH=/usr/bin/google-chrome; fi
+          npm run walk
   native-plugins:
     name: Native plugins / Slurm dg83
     runs-on: [self-hosted, linux, cablesim-hpc]
@@ -592,6 +594,32 @@ jobs:
         run: python scripts/build_release.py --frontend-dist .data/release/frontend --output artifacts/CableSimPro-${{ runner.os }}.zip
       - name: Prepare evidence tools using the actual bundled Python and shipped wheels
         run: python scripts/prepare_release_verifier.py --archive artifacts/CableSimPro-${{ runner.os }}.zip --directory .data/release-verifier
+      - name: Read the pinned standalone Studio Node runtime
+        id: studio-node
+        run: python -c "import json,os; p=json.load(open('scripts/node_runtime.lock.json')); open(os.environ['GITHUB_OUTPUT'],'a').write('version='+p['version']+'\n')"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.studio-node.outputs.version }}
+      - name: Check standalone Studio release and build its workbench
+        run: |
+          python -m pytest -n 0 tests/test_studio_release.py --junitxml=artifacts/studio-release-${{ runner.os }}.xml
+          npm --prefix studio run build
+      - name: Build standalone Studio with the verified platform wheelhouse
+        run: >-
+          python scripts/build_studio_release.py --studio-dist studio/dist
+          --wheelhouse .data/release-verifier/CableSimPro/wheelhouse
+          --output artifacts/CableStudio-${{ runner.os }}.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CableStudio-release-${{ runner.os }}
+          retention-days: 14
+          path: |
+            artifacts/CableStudio-${{ runner.os }}.zip
+            artifacts/CableStudio-${{ runner.os }}.zip.json
+            artifacts/CableStudio-${{ runner.os }}.source.zip
+            artifacts/studio-release-${{ runner.os }}.xml
+          if-no-files-found: warn
       - name: Public shell launcher with no system Python or Node and only loopback (Linux)
         if: runner.os == 'Linux'
         shell: bash
