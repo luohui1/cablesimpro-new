@@ -29,7 +29,7 @@ function recent<T>(rows: T[], active: (row: T) => boolean): T[] {
   return head;
 }
 
-export function WorkbenchSidebar({ theme, onTheme, onSlot, collapsed, onCollapse }: { theme: 'light' | 'dark'; onTheme: () => void; onSlot: Slot; collapsed: boolean; onCollapse: () => void }) {
+export function WorkbenchSidebar({ theme, onTheme, onSlot, collapsed, onCollapse, onGuide }: { theme: 'light' | 'dark'; onTheme: () => void; onSlot: Slot; collapsed: boolean; onCollapse: () => void; onGuide: () => void }) {
   const [create, setCreate] = useState(false);
   const scroll = useRef<HTMLElement>(null);
   const navigate = useNavigate();
@@ -141,7 +141,7 @@ export function WorkbenchSidebar({ theme, onTheme, onSlot, collapsed, onCollapse
           <Icon name="route/profile" /><span>我的</span>
         </Link>
       </Button>
-      <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" className="sidebar-user"><Icon name="nav/settings" /><span>设置与外观</span><Icon name="action/chevrons-up-down" /></Button></DropdownMenuTrigger><DropdownMenuContent align="start"><DropdownMenuItem onSelect={onTheme}>{theme === 'light' ? '切换深色模式' : '切换浅色模式'}</DropdownMenuItem><DropdownMenuItem onSelect={() => void navigate({ to: '/settings', search: { theme } })}>系统设置</DropdownMenuItem>{import.meta.env.DEV && <DropdownMenuItem onSelect={() => void navigate({ to: '/gallery', search: { theme } })}>组件陈列（开发）</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
+      <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" className="sidebar-user"><Icon name="nav/settings" /><span>设置与外观</span><Icon name="action/chevrons-up-down" /></Button></DropdownMenuTrigger><DropdownMenuContent align="start"><DropdownMenuItem onSelect={onTheme}>{theme === 'light' ? '切换深色模式' : '切换浅色模式'}</DropdownMenuItem><DropdownMenuItem onSelect={() => void navigate({ to: '/settings', search: { theme } })}>系统设置</DropdownMenuItem><DropdownMenuItem onSelect={onGuide}>重看快速入门</DropdownMenuItem>{import.meta.env.DEV && <DropdownMenuItem onSelect={() => void navigate({ to: '/gallery', search: { theme } })}>组件陈列（开发）</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
     </nav>
     <CreateStudyDialog open={create} onOpenChange={setCreate} theme={theme} />
   </aside>;

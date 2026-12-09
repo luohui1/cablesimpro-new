@@ -801,3 +801,37 @@
 .memory-item header { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
 .memory-item p { white-space: pre-wrap; }
 .memory-editor { padding-block: var(--space-3); }
+
+/* The desktop launch is brief and does not depend on media codecs or the network. */
+.desktop-launch[open] {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-4);
+  inset: 0;
+  margin: auto;
+  inline-size: 100vw;
+  block-size: 100dvh;
+  max-inline-size: none;
+  max-block-size: none;
+  background: var(--ground);
+  color: var(--text);
+  border: 0;
+}
+.desktop-launch::backdrop { background: var(--ground); }
+.desktop-launch-brand {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  animation: desktop-launch-reveal 420ms ease-out both;
+}
+.desktop-launch-brand .brand-mark { inline-size: var(--space-12); block-size: auto; }
+.desktop-guide-step { display: grid; gap: var(--space-2); padding-block: var(--space-3); }
+.desktop-guide-step > :is(h3, p) { margin: 0; }
+.desktop-guide-step p { color: var(--text-secondary); }
+@keyframes desktop-launch-reveal {
+  from { opacity: 0; transform: translateY(var(--space-2)); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) { .desktop-launch-brand { animation: none; } }
+:root[data-reduced-motion="true"] .desktop-launch-brand { animation: none; }

@@ -5,6 +5,7 @@ import { prefetchCatalogs } from '@/lib/study-queries';
 import { preloadCommonChunks } from '@/lib/idle-preload';
 import { useIdleStart } from '@/lib/use-deferred-start';
 import { WorkbenchSidebar } from './workbench-sidebar';
+import { DesktopWelcome, useDesktopWelcome } from './desktop-welcome';
 
 /** 当前页面模块导航应放入的侧栏位置；由常驻外壳提供，AppShell 以 portal 写入。 */
 const ShellSlot = createContext<HTMLElement | null>(null);
@@ -30,6 +31,7 @@ function applyWidth(element: HTMLElement | null, width: number) {
 
 export function ShellLayout() {
   const shell = useRef<HTMLDivElement>(null);
+  const welcome = useDesktopWelcome();
   const search = useSearch({ strict: false }) as { theme?: string };
   const theme = search.theme === 'dark' ? 'dark' : 'light';
   const navigate = useNavigate();
@@ -85,9 +87,10 @@ export function ShellLayout() {
   return <div ref={shell} className="app-shell shell-workbench" data-collapsed={collapsed || undefined} data-animating={animating || undefined}>
     {/* 换页时旧页面保留到新页面就绪；顶部细进度条给出即时反馈（延迟 150 ms 出现，快的跳转看不到）。 */}
     <div className="route-progress" data-active={loading || undefined} aria-hidden="true" />
-    <WorkbenchSidebar theme={theme} onTheme={onTheme} onSlot={setSlot} collapsed={collapsed} onCollapse={toggle} />
+    <WorkbenchSidebar theme={theme} onTheme={onTheme} onSlot={setSlot} collapsed={collapsed} onCollapse={toggle} onGuide={welcome.showGuide} />
     {!collapsed && <div className="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="调整侧栏宽度" aria-valuemin={MIN_WIDTH} aria-valuemax={MAX_WIDTH} aria-valuenow={width.current} tabIndex={0} onPointerDown={startResize} onKeyDown={resizeByKey} onDoubleClick={(event) => { const reset = defaultWidth(); width.current = reset; applyWidth(shell.current, reset); store(WIDTH_KEY, String(reset)); event.currentTarget.setAttribute('aria-valuenow', String(reset)); }} />}
     <ShellSlot.Provider value={slot}><Outlet /></ShellSlot.Provider>
+    <DesktopWelcome state={welcome} theme={theme} />
   </div>;
 }
 
