@@ -3450,8 +3450,8 @@
             "description": "梯架/夹具至相邻墙面的净距；IEC 表3 installation 3 要求不小于 0.5D*e。",
             "x-unit": {
               "si": "m",
-              "display": "mm",
-              "scale": 1000,
+              "display": "m",
+              "scale": 1,
               "offset": 0
             },
             "x-group": "operating",
@@ -8271,8 +8271,8 @@
     },
     {
       "path": "src/cablesim_iec60287/main.py",
-      "sha256": "d00d10f216510bab0beaa4c031975d26bf3fd7a1b9f5a3bd60f9871ba4d5612f",
-      "size_bytes": 29235
+      "sha256": "13d9f56776ff6459a2d2797479ae8dae68a8430073b0a54ab0d219b7214a1910",
+      "size_bytes": 29326
     },
     {
       "path": "src/cablesim_iec60287/method.py",
@@ -8281,8 +8281,8 @@
     },
     {
       "path": "src/cablesim_iec60287/periodic.py",
-      "sha256": "deacdb636aa07796c0bff1ca6e1f2a1cd20b02e1910296a6881defdbe570334f",
-      "size_bytes": 6824
+      "sha256": "8ea6937791d3df0df7967a2807e9460f068d3fd1bfb8f7f5c21980eb4f5164aa",
+      "size_bytes": 6782
     },
     {
       "path": "src/cablesim_iec60287/rating_basis.py",
