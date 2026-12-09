@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { api } from '@/state/api';
 import { queryClient } from '@/state/queries';
 
@@ -73,6 +74,7 @@ export function ComponentsTab({ view }: Props) {
   const [draftDimensions, setDraftDimensions] = useState<Record<string, string>>({});
   const [draftManufacturing, setDraftManufacturing] = useState<Record<string, string>>({});
   const [draftMaterialRef, setDraftMaterialRef] = useState('');
+  const [draftComponentKey, setDraftComponentKey] = useState('');
   const [draftLayDirection, setDraftLayDirection] = useState('');
   const [publishNote, setPublishNote] = useState('根据组件装配修订');
   const [newComponentName, setNewComponentName] = useState('');
@@ -82,6 +84,12 @@ export function ComponentsTab({ view }: Props) {
   const [newComponentCapability, setNewComponentCapability] = useState('concentric_layer');
   const [newComponentMaterial, setNewComponentMaterial] = useState('');
   const [newComponentSource, setNewComponentSource] = useState('工程师录入，待补充图纸/标准条款');
+  const [newComponentSourceKind, setNewComponentSourceKind] = useState('engineer');
+  const [newComponentDocumentRevision, setNewComponentDocumentRevision] = useState('');
+  const [newComponentClause, setNewComponentClause] = useState('');
+  const [newComponentVerification, setNewComponentVerification] = useState('unverified');
+  const [newComponentDimensions, setNewComponentDimensions] = useState('{\n  "thickness": 0.0034\n}');
+  const [newComponentManufacturing, setNewComponentManufacturing] = useState('{\n  "form": "smooth"\n}');
   const assemblyQuery = useQuery({
     queryKey: assemblyKey,
     queryFn: () => api.op<ComponentAssembly | null>('components.assembly.get', { spec, version }),
@@ -114,7 +122,12 @@ export function ComponentsTab({ view }: Props) {
       return api.op<ComponentCatalog['definitions'][number]>('components.definition.register', {
         component_id: newComponentId, version: newComponentVersion, name: newComponentName, family,
         semantic_role: newComponentRole, geometry_capability: newComponentCapability, material_ref: newComponentMaterial,
-        source: { kind: 'engineer', reference: newComponentSource }, verification: 'unverified',
+        dimensions_m: parseDefinitionObject(newComponentDimensions, '尺寸'),
+        manufacturing: parseDefinitionObject(newComponentManufacturing, '制造参数'),
+        source: { kind: newComponentSourceKind, reference: newComponentSource,
+          ...(newComponentDocumentRevision.trim() ? { document_revision: newComponentDocumentRevision.trim() } : {}),
+          ...(newComponentClause.trim() ? { page_or_clause: newComponentClause.trim() } : {}) },
+        verification: newComponentVerification,
       });
     },
     onSuccess: () => {
@@ -146,8 +159,11 @@ export function ComponentsTab({ view }: Props) {
       const manufacturing = Object.fromEntries(Object.entries(draftManufacturing).filter(([, value]) => value.trim() !== '')
         .map(([key, value]) => [key, Number(value)]));
       if (draftLayDirection && draftLayDirection !== selected.manufacturing.lay_direction) manufacturing.lay_direction = draftLayDirection;
+      const [component_id, component_version] = draftComponentKey.split('@');
       return api.op<ComponentAssembly>('components.assembly.update', { spec, version, expected_assembly_sha256: assembly.assembly_sha256,
-        updates: [{ instance_id: selected.instance_id, ...(draftMaterialRef !== selected.material_ref ? { material_ref: draftMaterialRef } : {}),
+        updates: [{ instance_id: selected.instance_id,
+          ...(draftComponentKey !== selected.component_id + '@' + selected.component_version ? { component_id, component_version } : {}),
+          ...(draftMaterialRef !== selected.material_ref ? { material_ref: draftMaterialRef } : {}),
           ...(Object.keys(dimensions_m).length ? { dimensions_m } : {}), ...(Object.keys(manufacturing).length ? { manufacturing } : {}) }] });
     },
     onSuccess: next => {
@@ -165,15 +181,19 @@ export function ComponentsTab({ view }: Props) {
     || (instance.manufacturing.form === 'tape' && (instance.manufacturing.tape_application !== 'single_gap' && instance.manufacturing.tape_application !== 'two_tape_gap'
       || Number(instance.manufacturing.overlap ?? 0) > 0))) ?? [];
   const selected = assembly?.instances.find(instance => instance.instance_id === selectedInstance) ?? null;
+  const compatibleDefinitions = definitions.filter(item => selected && item.semantic_role === selected.semantic_role
+    && view.entry.payload.materials.some(material => material.id === item.material_ref));
   const geometry = geometryQuery.data?.assembly_sha256 === assemblyQuery.data?.assembly_sha256 ? geometryQuery.data : null;
   const selectedLayer = geometry?.model.layers.find(layer => layer.component_instance_id === selectedInstance);
   const draftChanged = Boolean(selected && (draftMaterialRef !== selected.material_ref
+    || draftComponentKey !== selected.component_id + '@' + selected.component_version
     || draftLayDirection !== (typeof selected.manufacturing.lay_direction === 'string' ? selected.manufacturing.lay_direction : '')
     || Object.entries(draftDimensions).some(([key, value]) => value.trim() !== '' && Number(value) / dimensionScale(key) !== selected.dimensions_m[key])
     || Object.entries(draftManufacturing).some(([key, value]) => value.trim() !== '' && Number(value) !== Number(selected.manufacturing[key]))));
   useEffect(() => {
-    if (!selected) { setDraftDimensions({}); setDraftManufacturing({}); setDraftMaterialRef(''); setDraftLayDirection(''); return; }
+    if (!selected) { setDraftDimensions({}); setDraftManufacturing({}); setDraftMaterialRef(''); setDraftLayDirection(''); setDraftComponentKey(''); return; }
     setDraftMaterialRef(selected.material_ref);
+    setDraftComponentKey(selected.component_id + '@' + selected.component_version);
     setDraftLayDirection(typeof selected.manufacturing.lay_direction === 'string' ? selected.manufacturing.lay_direction : '');
     setDraftDimensions(Object.fromEntries(Object.entries(selected.dimensions_m).map(([key, value]) => [key, String(value * dimensionScale(key))])));
     setDraftManufacturing(Object.fromEntries(Object.entries(selected.manufacturing).filter(([key, value]) => editableManufacturing.has(key) && typeof value === 'number')
@@ -218,7 +238,17 @@ export function ComponentsTab({ view }: Props) {
           <label className="grid gap-1 text-xs text-ink-2"><span>几何能力</span><Select value={newComponentCapability} onValueChange={value => setNewComponentCapability(value ?? 'not_implemented')}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent>{['solid_round','concentric_layer','profile_offset','helical_wire','helical_tape','two_tape','explicit_profile','not_implemented'].map(value => <SelectItem key={value} value={value}>{capabilityNames[value] ?? value}</SelectItem>)}</SelectContent></Select></label>
           <label className="grid gap-1 text-xs text-ink-2"><span>材料引用</span><Select value={newComponentMaterial} onValueChange={value => setNewComponentMaterial(value ?? '')}><SelectTrigger className="w-full"><SelectValue placeholder="选择已登记材料" /></SelectTrigger><SelectContent>{view.entry.payload.materials.map(material => <SelectItem key={material.id} value={material.id}>{material.label} · {material.id}</SelectItem>)}</SelectContent></Select></label>
         </div>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+          <label className="grid gap-1 text-xs text-ink-2"><span>来源类型</span><Select value={newComponentSourceKind} onValueChange={value => setNewComponentSourceKind(value ?? 'engineer')}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent>{[['manufacturer','制造商资料'],['standard','标准'],['drawing','工程图纸'],['measurement','实测'],['engineer','工程师录入'],['internal','内部模板']].map(([value,label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></label>
+          <label className="grid gap-1 text-xs text-ink-2"><span>核验状态</span><Select value={newComponentVerification} onValueChange={value => setNewComponentVerification(value ?? 'unverified')}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent>{[['unverified','未核验'],['manufacturer_data','制造商数据'],['standard_reference','标准依据'],['engineer_verified','工程师核验']].map(([value,label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></label>
+          <label className="grid gap-1 text-xs text-ink-2"><span>文件修订</span><Input value={newComponentDocumentRevision} onChange={event => setNewComponentDocumentRevision(event.target.value)} placeholder="例如 Rev.B" /></label>
+          <label className="grid gap-1 text-xs text-ink-2"><span>页码 / 条款</span><Input value={newComponentClause} onChange={event => setNewComponentClause(event.target.value)} placeholder="例如 4.2 / 第 8 页" /></label>
+        </div>
         <label className="grid gap-1 text-xs text-ink-2"><span>来源文件 / 标准条款 / 图纸编号</span><Input value={newComponentSource} onChange={event => setNewComponentSource(event.target.value)} /></label>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+          <label className="grid gap-1 text-xs text-ink-2"><span>尺寸（SI 单位 JSON）</span><Textarea rows={4} value={newComponentDimensions} onChange={event => setNewComponentDimensions(event.target.value)} /></label>
+          <label className="grid gap-1 text-xs text-ink-2"><span>制造参数 JSON</span><Textarea rows={4} value={newComponentManufacturing} onChange={event => setNewComponentManufacturing(event.target.value)} /></label>
+        </div>
         {registerMutation.error && <Alert variant="destructive"><AlertTitle>组件定义注册失败</AlertTitle><AlertDescription>{errorText(registerMutation.error)}</AlertDescription></Alert>}
         <div className="flex justify-end"><Button size="sm" onClick={() => registerMutation.mutate()} disabled={registerMutation.isPending || !newComponentName.trim() || !newComponentMaterial || !newComponentSource.trim()}>{registerMutation.isPending ? '正在注册…' : '注册新组件版本'}</Button></div>
       </section>
@@ -263,6 +293,17 @@ export function ComponentsTab({ view }: Props) {
       {selected && <section className="grid gap-3 rounded-lg border border-line p-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-semibold">组件参数编辑</h4><p className="mt-1 text-xs text-ink-2">保存会生成新的装配修订，不改写型号原版本。尺寸输入单位为 mm；标称截面积为 mm²。</p></div>
           <Badge variant="outline">实例 {selected.instance_id}</Badge></div>
+        <label className="grid max-w-md gap-1 text-xs text-ink-2"><span>组件定义版本</span>
+          <Select value={draftComponentKey} onValueChange={value => {
+            const key = value ?? '';
+            setDraftComponentKey(key);
+            const definition = compatibleDefinitions.find(item => item.component_id + '@' + item.version === key);
+            if (definition) setDraftMaterialRef(definition.material_ref);
+          }}>
+            <SelectTrigger className="w-full"><SelectValue placeholder="选择组件定义" /></SelectTrigger>
+            <SelectContent>{compatibleDefinitions.map(item => <SelectItem key={item.component_id + '@' + item.version} value={item.component_id + '@' + item.version}>{item.name} · {item.component_id}@{item.version}</SelectItem>)}</SelectContent>
+          </Select>
+        </label>
         <label className="grid max-w-md gap-1 text-xs text-ink-2"><span>材料引用</span>
           <Select value={draftMaterialRef} onValueChange={value => setDraftMaterialRef(value ?? '')}>
             <SelectTrigger className="w-full"><SelectValue placeholder="选择材料" /></SelectTrigger>
