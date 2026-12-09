@@ -333,11 +333,27 @@ export function EmergencyRatingPage() {
         throw new Error('FEM 工件缺少有效的 rated_response 节点。');
       }
       const requiredNumbers = ['reference_current_a', 'initial_current_a', 'initial_to_reference_resistance_ratio', 'steady_joule_rise_k'];
-      if (requiredNumbers.some(key => typeof value[key] !== 'number')
-          || typeof value.circuit_id !== 'string' || typeof value.response_source !== 'string' || typeof value.source !== 'string') {
-        throw new Error('FEM 工件缺少参考电流、初始状态、稳态温升或来源字段。');
+      if (requiredNumbers.some(key => typeof value[key] !== 'number' || !Number.isFinite(value[key]))
+          || typeof value.circuit_id !== 'string' || !value.circuit_id.trim()
+          || typeof value.response_source !== 'string' || !value.response_source.trim()
+          || typeof value.source !== 'string' || !value.source.trim()) {
+        throw new Error('FEM 工件缺少有效参考电流、初始状态、稳态温升或来源字段。');
+      }
+      const reference = value.reference_current_a as number;
+      const initial = value.initial_current_a as number;
+      const ratio = value.initial_to_reference_resistance_ratio as number;
+      const steady = value.steady_joule_rise_k as number;
+      if (reference <= 0 || initial < 0 || ratio <= 0 || ratio > 1 || steady <= 0
+          || (initial / reference) ** 2 * ratio >= 1) {
+        throw new Error('FEM 工件的参考电流、初始电流、电阻比或稳态温升超出应急方法适用范围。');
       }
       const rated = points as { time_s: number; rise_k: number }[];
+      if (rated.some((point, index) => point.time_s <= 0 || point.rise_k <= 0
+          || !Number.isFinite(point.time_s) || !Number.isFinite(point.rise_k)
+          || point.rise_k > steady
+          || (index > 0 && (point.time_s <= rated[index - 1].time_s || point.rise_k < rated[index - 1].rise_k)))) {
+        throw new Error('FEM 阶跃响应节点必须为正的有限值，时间严格递增、温升不下降且不超过声明稳态温升。');
+      }
       setRecord(null);
       setCircuitId(value.circuit_id as string);
       setReferenceCurrent(String(value.reference_current_a));
