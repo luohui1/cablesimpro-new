@@ -60,7 +60,7 @@ export function buildCableDxf(cable: CableType, materials: readonly Material[], 
       if (!item.profile) return ['0','CIRCLE','8',item.layer,'10',fmt(item.cx),'20',fmt(item.cz),'30','0','40',fmt(item.radius)];
       const start = item.profile.rotation - item.profile.angle / 2;
       const end = item.profile.rotation + item.profile.angle / 2;
-      const point = (radius: number, angle: number) => [fmt(item.cx + radius * Math.cos(angle) * 1), fmt(item.cz + radius * Math.sin(angle) * 1)];
+      const point = (radius: number, angle: number): [string, string] => [fmt(item.cx + radius * Math.cos(angle)), fmt(item.cz + radius * Math.sin(angle))];
       const [outerStartX, outerStartY] = point(item.radius, start);
       const [outerEndX, outerEndY] = point(item.radius, end);
       const [innerStartX, innerStartY] = point(item.inner, start);
