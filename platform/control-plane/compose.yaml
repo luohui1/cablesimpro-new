@@ -1,0 +1,48 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: cablesim_control
+      POSTGRES_USER: cablesim
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - control-plane-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cablesim -d cablesim_control"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ../..
+      dockerfile: platform/control-plane/Dockerfile
+    env_file:
+      - .env
+    environment:
+      CABLESIM_DATABASE_URL: postgresql+psycopg://cablesim:${POSTGRES_PASSWORD}@db:5432/cablesim_control
+      CABLESIM_AUTO_CREATE_SCHEMA: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["sh", "-c", "alembic upgrade head && uvicorn control_plane.app:app --host 0.0.0.0 --port 8300"]
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+      args:
+        VITE_OIDC_AUTHORITY: ${VITE_OIDC_AUTHORITY}
+        VITE_OIDC_CLIENT_ID: ${VITE_OIDC_CLIENT_ID}
+        VITE_OIDC_REDIRECT_URI: ${VITE_OIDC_REDIRECT_URI}
+        VITE_OIDC_AUDIENCE: ${VITE_OIDC_AUDIENCE}
+        VITE_OIDC_SCOPE: ${VITE_OIDC_SCOPE}
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  control-plane-db:
