@@ -41,7 +41,8 @@ const dateText = (value: string) => {
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 };
 function samePeriodicThermalReference(a: PeriodicRatingRecord, b: PeriodicRatingRecord) {
-  return a.input.circuit_id === b.input.circuit_id
+  return !!a.assessment && !!b.assessment
+    && a.input.circuit_id === b.input.circuit_id
     && a.input.reference_current_a === b.input.reference_current_a
     && a.input.initial_current_a === b.input.initial_current_a
     && a.input.initial_to_reference_resistance_ratio === b.input.initial_to_reference_resistance_ratio
