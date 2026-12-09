@@ -53,7 +53,7 @@ export function ratingOperations(studio: Studio): Operation[] {
     { id: 'air-rating.list', title: '空气敷设计算记录', kind: 'read', parameters: obj({}),
       description: '列出本机保存的 IEC 60287 自由空气敷设计算记录。每条记录包含型号版本、输入摘要、插件版本和完整计算工件。',
       execute: async (): Promise<AirRatingRecord[]> => listAirRatings(studio.home) },
-    { id: 'air-rating.run', title: '运行空气敷设 IEC 60287 计算', kind: 'run', human_only: true,
+    { id: 'air-rating.run', title: '运行空气敷设 IEC 60287 计算', kind: 'run',
       parameters: obj({
         model_id: str({ description: '型号库中的单芯电缆型号标识' }),
         ambient_temperature_c: num({ minimum: -20, maximum: 80, description: '空气环境温度，°C' }),
