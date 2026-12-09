@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { reportFailure } from '@/components/notice';
@@ -45,6 +45,17 @@ const dateText = (value: string) => {
 const secondsText = (value: number) => value >= 3600
   ? `${(value / 3600).toFixed(2)} h`
   : `${value.toFixed(1)} s`;
+
+function sameEmergencyThermalReference(a: EmergencyRatingRecord, b: EmergencyRatingRecord) {
+  return a.input.circuit_id === b.input.circuit_id
+    && a.input.reference_current_a === b.input.reference_current_a
+    && a.input.initial_current_a === b.input.initial_current_a
+    && a.input.initial_to_reference_resistance_ratio === b.input.initial_to_reference_resistance_ratio
+    && a.input.steady_joule_rise_k === b.input.steady_joule_rise_k
+    && JSON.stringify(a.input.rated_response) === JSON.stringify(b.input.rated_response)
+    && a.input.response_source === b.input.response_source
+    && a.input.source === b.input.source;
+}
 
 function NumberField({ id, label, unit, value, onChange, placeholder }: {
   id: string; label: string; unit: string; value: string; onChange: (value: string) => void; placeholder?: string;
@@ -253,7 +264,14 @@ export function EmergencyRatingPage() {
   const [source, setSource] = useState('');
   const [femArtifactText, setFemArtifactText] = useState('');
   const [record, setRecord] = useState<EmergencyRatingRecord | null>(null);
+  const [selectedCompareIds, setSelectedCompareIds] = useState<string[]>([]);
   const history = useQuery({ queryKey: ['emergency-rating-runs'], queryFn: () => api.op<EmergencyRatingRecord[]>('emergency-rating.list', {}) });
+  const comparisonRecords = useMemo(
+    () => (history.data ?? []).filter(item => selectedCompareIds.includes(item.id)),
+    [history.data, selectedCompareIds],
+  );
+  const comparisonComparable = comparisonRecords.length >= 2
+    && comparisonRecords.slice(1).every(item => sameEmergencyThermalReference(comparisonRecords[0], item));
   const mutation = useMutation({
     mutationFn: () => {
       const reference = numeric(referenceCurrent), initial = numeric(initialCurrent);
@@ -405,13 +423,57 @@ export function EmergencyRatingPage() {
           </div>}
           <div className="grid gap-2">
             <div className="flex items-center justify-between"><h2 className="m-0 text-sm font-semibold">最近应急计算</h2><Button variant="ghost" size="sm" onClick={() => void history.refetch()}>刷新</Button></div>
-            {(history.data ?? []).slice(0, 8).map(item => <button key={item.id} type="button" onClick={() => setRecord(item)}
-              className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2 text-left hover:bg-hover">
-              <span className="min-w-0"><span className="block truncate text-sm font-medium">{item.input.circuit_id}</span><span className="block text-xs text-ink-2">{dateText(item.created)}</span></span>
-              <span className="shrink-0 text-sm font-semibold tabular-nums">{item.result.current_curve[0]?.permissible_current_a.toFixed(1) ?? '—'} A</span>
-            </button>)}
+            {(history.data ?? []).slice(0, 8).map(item => {
+              const selected = selectedCompareIds.includes(item.id);
+              return <div key={item.id} className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2">
+                <button type="button" onClick={() => setRecord(item)} className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left">
+                  <span className="min-w-0"><span className="block truncate text-sm font-medium">{item.input.circuit_id}</span><span className="block text-xs text-ink-2">{dateText(item.created)}</span></span>
+                  <span className="shrink-0 text-sm font-semibold tabular-nums">{item.result.current_curve[0]?.permissible_current_a.toFixed(1) ?? '—'} A</span>
+                </button>
+                <Button type="button" size="sm" variant={selected ? 'secondary' : 'ghost'}
+                  disabled={!selected && selectedCompareIds.length >= 4}
+                  onClick={() => setSelectedCompareIds(ids => selected ? ids.filter(id => id !== item.id) : [...ids, item.id])}>
+                  {selected ? '已加入' : '对比'}
+                </Button>
+              </div>;
+            })}
             {!history.data?.length && <p className="m-0 text-sm text-ink-2">暂无保存的应急计算记录。</p>}
           </div>
+          {comparisonRecords.length > 0 && <section className="grid gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="m-0 text-sm font-semibold">应急方案对比</h2>
+              <div className="flex items-center gap-2">
+                <Badge variant="secondary">{comparisonRecords.length}/4</Badge>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedCompareIds([])}>清空</Button>
+              </div>
+            </div>
+            {comparisonRecords.length >= 2 && <Badge variant={comparisonComparable ? 'success' : 'attention'}>
+              {comparisonComparable ? '同一额定阶跃响应，可比较应急电流' : '热响应/初始状态不同，不可直接排名'}
+            </Badge>}
+            <div className="overflow-x-auto rounded-lg border border-line">
+              <table className="w-full min-w-[680px] text-xs">
+                <thead className="bg-subtle/60 text-left text-ink-2"><tr>
+                  <th className="px-3 py-2">记录 / 回路</th><th className="px-3 py-2">待校核电流</th>
+                  <th className="px-3 py-2">首个节点允许电流</th><th className="px-3 py-2">持续时间判断</th>
+                </tr></thead>
+                <tbody>{comparisonRecords.map(item => {
+                  const duration = item.result.duration;
+                  const durationText = !item.input.overload_current_a || !duration ? '未计算'
+                    : duration.status === 'within_reference_continuous_rating' ? '参考连续额定范围内'
+                      : duration.status === 'bracketed_by_supplied_response'
+                        ? `安全下界 ${secondsText(duration.safe_duration_s ?? 0)} · 估计 ${secondsText(duration.estimated_time_s ?? 0)}`
+                        : `阈值未达到 · 已观测 ${secondsText(duration.observed_duration_s ?? 0)}`;
+                  return <tr key={item.id} className="border-t border-line">
+                    <td className="px-3 py-2"><span className="block font-medium">{item.input.circuit_id}</span><span className="text-ink-2">{item.id.slice(0, 18)}</span></td>
+                    <td className="px-3 py-2 tabular-nums">{item.input.overload_current_a?.toFixed(1) ?? '未输入'} A</td>
+                    <td className="px-3 py-2 font-semibold tabular-nums">{item.result.current_curve[0]?.permissible_current_a.toFixed(1) ?? '—'} A</td>
+                    <td className="px-3 py-2">{durationText}</td>
+                  </tr>;
+                })}</tbody>
+              </table>
+            </div>
+            <p className="m-0 text-xs text-ink-2">对比仅读取不可变记录。只有回路、参考电流、初始状态、阶跃响应来源和完整响应节点一致时，才适合比较不同应急电流；持续时间仅在各自输入响应覆盖范围内有效。</p>
+          </section>}
         </aside>
       </div>
     </div>
