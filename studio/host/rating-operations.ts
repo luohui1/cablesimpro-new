@@ -62,7 +62,8 @@ function saveAirRating(home: string, record: Omit<AirRatingRecord, 'id' | 'creat
         ks: num({ exclusiveMinimum: 0, maximum: 1, description: '集肤效应系数，须有来源' }),
         kp: num({ exclusiveMinimum: 0, maximum: 1, description: '邻近效应系数，须有来源' }),
         eddy: oneOf(['ignored', 'trefoil'], { description: '护套涡流模型' }),
-        air_support: oneOf(['ladder_cleats', 'vertical_wall'], { description: 'IEC 表3支承方式' }),
+        air_support: oneOf(['ladder_cleats'], { description: 'IEC 表3非连续梯架/夹具支承方式' }),
+        wall_clearance_m: num({ exclusiveMinimum: 0, description: '梯架/夹具至相邻墙面的净距，m；不得小于0.5D*e' }),
         direct_solar: bool({ description: '是否直接暴露于日照' }),
         solar_surface_material: opt(oneOf(['bitumen_jute', 'cr', 'pvc', 'pe', 'other'])),
         solar_absorption_coefficient: opt(num({ minimum: 0, maximum: 1 })),
@@ -74,7 +75,7 @@ function saveAirRating(home: string, record: Omit<AirRatingRecord, 'id' | 'creat
       execute: async (params: {
         model_id: string; ambient_temperature_c: number; current_a: number; frequency_hz: number;
         bonding: 'both_ends' | 'single_point'; ks: number; kp: number; eddy: 'ignored' | 'trefoil';
-        air_support: 'ladder_cleats' | 'vertical_wall'; direct_solar: boolean;
+        air_support: 'ladder_cleats'; wall_clearance_m: number; direct_solar: boolean;
         solar_surface_material?: 'bitumen_jute' | 'cr' | 'pvc' | 'pe' | 'other';
         solar_absorption_coefficient?: number; solar_absorption_source?: string;
         solar_irradiance_w_m2?: number; source: string;
@@ -83,7 +84,7 @@ function saveAirRating(home: string, record: Omit<AirRatingRecord, 'id' | 'creat
         const computed = await studio.core.call<any>('air-rating.run', {
           cable, ambient_temperature_c: params.ambient_temperature_c, current_a: params.current_a,
           frequency_hz: params.frequency_hz, bonding: params.bonding, ks: params.ks, kp: params.kp,
-          eddy: params.eddy, air_support: params.air_support, direct_solar: params.direct_solar,
+          eddy: params.eddy, air_support: params.air_support, wall_clearance_m: params.wall_clearance_m, direct_solar: params.direct_solar,
           solar_surface_material: params.solar_surface_material,
           solar_absorption_coefficient: params.solar_absorption_coefficient,
           solar_absorption_source: params.solar_absorption_source,
