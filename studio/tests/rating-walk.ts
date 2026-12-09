@@ -58,6 +58,16 @@ export async function walkRating(browser: Browser, base: string, out: string, pr
       await page.waitForTimeout(650);
       await page.screenshot({ path: join(out, `${width}-${label}.png`) });
       for (const issue of await page.evaluate(probe)) problems.push(`${width} ${label}: ${issue}`);
+      // Every status item stays readable inside the drawing's footer, including a long method identity on a narrow canvas.
+      const clippedStatus = await page.locator('footer').filter({ hasText: '二维正交 X–Z' }).evaluateAll(footers => footers.flatMap(footer => {
+        const area = footer.getBoundingClientRect();
+        return [...footer.children].flatMap(child => {
+          const rect = child.getBoundingClientRect();
+          return rect.left < area.left - 1 || rect.right > area.right + 1 || rect.top < area.top - 1 || rect.bottom > area.bottom + 1
+            || child.scrollWidth > child.clientWidth + 1 ? [child.textContent] : [];
+        });
+      }));
+      for (const text of clippedStatus) problems.push(`${width} ${label}: canvas status does not fit: "${text}"`);
     };
     const projectId = () => /\/p\/(p-[0-9a-f]+)/.exec(page.url())![1];
     const view = (id = projectId()) => get<ProjectView>(`/api/projects/${id}`);

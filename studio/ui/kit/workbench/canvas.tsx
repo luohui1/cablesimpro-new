@@ -24,7 +24,7 @@ export function CanvasFrame({ tools, view, legend, status, children, className }
       {view && <div className="absolute top-3 right-3">{view}</div>}
       {legend && <div className="absolute bottom-3 left-3">{legend}</div>}
     </div>
-    {status && <footer className="flex h-8 shrink-0 items-center gap-6 overflow-hidden border-t border-line bg-surface px-4 text-xs whitespace-nowrap text-ink-2 tabular-nums">{status}</footer>}
+    {status && <footer className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-6 gap-y-1 border-t border-line bg-surface px-4 py-1 text-xs text-ink-2 tabular-nums *:min-w-0 *:max-w-full *:break-words">{status}</footer>}
   </div>;
 }
 
