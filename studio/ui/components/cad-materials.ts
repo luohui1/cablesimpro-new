@@ -40,27 +40,34 @@ const surfaceFunctions = /* glsl */`
   uniform float cadGrainBump;
   uniform float cadGrainVariation;
 
-  // Coherent 3D micro-height, no UV seams and no painted wear or geometry.
-  // Analytic screen footprint suppresses frequencies above the pixel sampling limit.
-  float cadSurfaceGrain(vec3 q, out float keep){
-    vec3 waves = vec3(dot(q, vec3(.83, .71, .24)),
+  // Keep each microfinish band below the screen sampling limit independently.
+  // Compute slope analytically so no derivative ever samples a footprint-dependent value.
+  void cadSurfaceGrain(vec3 q, out float height, out vec2 slope){
+    vec3 bands = vec3(dot(q, vec3(.83, .71, .24)),
                       dot(q, vec3(.57, -.68, .89)),
                       dot(q, vec3(.49, .31, -1.03)));
-    vec3 footprint = fwidth(waves);
-    vec3 weight = 1.0 - smoothstep(vec3(.65), vec3(2.4), footprint);
-    keep = dot(weight, vec3(.5, .29, .21));
-    vec3 grain = sin(waves + vec3(.32, .26, .28) * sin(waves.zxy * .41));
-    return dot(grain, vec3(.5, .29, .21));
+    vec3 modDepth = vec3(.32, .26, .28);
+    vec3 phase = bands + modDepth * sin(bands.zxy * .41);
+    vec3 dx = dFdx(bands);
+    vec3 dy = dFdy(bands);
+    vec3 modulation = modDepth * .41 * cos(bands.zxy * .41);
+    dx += modulation * dx.zxy;
+    dy += modulation * dy.zxy;
+    vec3 footprint = abs(dx) + abs(dy);
+    vec3 weight = vec3(.5, .29, .21) * (1.0 - smoothstep(vec3(.65), vec3(2.4), footprint));
+    height = dot(weight, sin(phase));
+    vec3 derivative = weight * cos(phase);
+    slope = vec2(dot(derivative, dx), dot(derivative, dy));
   }
 
   // Surface gradient in view space; does not read or alter the OCCT tessellation.
-  vec3 cadPerturbNormal(vec3 position, vec3 n, float height, float strength, float side){
+  vec3 cadPerturbNormal(vec3 position, vec3 n, vec2 slope, float strength, float side){
     vec3 x = dFdx(position);
     vec3 y = dFdy(position);
     vec3 r1 = cross(y, n);
     vec3 r2 = cross(n, x);
     float det = dot(x, r1) * side;
-    vec3 gradient = dFdx(height) * r1 + dFdy(height) * r2;
+    vec3 gradient = slope.x * r1 + slope.y * r2;
     return normalize(max(abs(det), 1e-8) * n - sign(det) * gradient * strength);
   }
 `;
@@ -75,7 +82,7 @@ export function createCadMaterials() {
         color: new Color().setRGB(...finish.srgb, SRGBColorSpace), roughness: finish.rough, metalness: finish.metal,
         clippingPlanes: [plane], envMapIntensity: finish.metal ? 1 : .57, anisotropy: finish.brushing ?? 0,
       });
-      material.customProgramCacheKey = () => 'cable-cad-surface-v2';
+      material.customProgramCacheKey = () => 'cable-cad-surface-v3';
       material.onBeforeCompile = shader => {
         shader.uniforms.cadGrainScale = { value: new Vector3(...finish.scale) };
         shader.uniforms.cadGrainBump = { value: finish.bump };
@@ -94,15 +101,14 @@ export function createCadMaterials() {
           .replace('#include <common>', `#include <common>\n${surfaceFunctions}`)
           .replace('#include <roughnessmap_fragment>', /* glsl */`
             #include <roughnessmap_fragment>
-            float cadKeep;
-            vec3 cadQ = vCadSurfaceMm * cadGrainScale;
-            // Different packing directions break the repeating specular bands on coiled wires.
-            float cadGrain = cadSurfaceGrain(cadQ, cadKeep);
-            roughnessFactor = clamp(roughnessFactor + cadGrain * cadGrainVariation * cadKeep, .15, .99);
+            float cadGrain;
+            vec2 cadSlope;
+            cadSurfaceGrain(vCadSurfaceMm * cadGrainScale, cadGrain, cadSlope);
+            roughnessFactor = clamp(roughnessFactor + cadGrain * cadGrainVariation, .15, .99);
           `)
           .replace('#include <normal_fragment_maps>', /* glsl */`
             #include <normal_fragment_maps>
-            normal = cadPerturbNormal(-vViewPosition, normal, cadGrain, cadGrainBump * cadKeep, faceDirection);
+            normal = cadPerturbNormal(-vViewPosition, normal, cadSlope, cadGrainBump, faceDirection);
             #ifdef USE_ANISOTROPY
               // Longitudinal drawing grain in millimetre space; don't infer UVs from the CAD mesh.
               vec3 axis = mat3(viewMatrix) * vec3(0.0, 0.0, 1.0);

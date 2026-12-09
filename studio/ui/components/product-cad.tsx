@@ -1,4 +1,5 @@
 // The plugin-built solid shown with three.js: published display meshes only, never a locally invented shape.
+import { Ruler, ZoomIn, ZoomOut } from 'lucide-react';
 import { animate } from 'motion';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -7,6 +8,9 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import studioLight from '@/assets/cad-studio-small.hdr?url';
 import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Separator } from '@/components/ui/separator';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { CadLayer, CadPrototype, ProductCad } from '@shared/cad';
 import { cadSection } from './cad-section';
@@ -31,6 +35,54 @@ const MATERIAL_COLORS: Record<string, string> = { conductor: '#c7884b', conducto
 
 const VIEWS = { iso: '斜视', end: '端面 +Z', front: '正视 +Y', side: '侧视 +X' } as const;
 type CadView = keyof typeof VIEWS;
+const CAD_NUMBER = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 });
+const mm = (metres?: number | null) => typeof metres === 'number' && Number.isFinite(metres) ? CAD_NUMBER.format(metres * 1000) : undefined;
+
+function CadDimensions({ model, view, selected, isolated, single, cutaway }: {
+  model: ProductCad['model']; view: CadView; selected: string; isolated?: string; single: boolean; cutaway: boolean;
+}) {
+  const layers = isolated ? model.layers.filter(layer => layer.entity === isolated)
+    : selected ? model.layers.filter(layer => layer.role === selected) : [];
+  const mode = isolated ? (single ? '单丝筛选' : '隔离层') : cutaway ? '阶梯剖切' : '完整模型';
+  const diameter = mm(model.outer_diameter_m);
+  const length = mm(model.length_m);
+  const rows = [
+    { label: '显示模式', value: mode },
+    { label: '相机投影', value: `${VIEWS[view]} · ${view === 'iso' ? '透视' : '正交'}` },
+    { label: '整缆外径', value: diameter === undefined ? '未提供' : `${diameter} mm` },
+    { label: '名义截取长度', value: length === undefined ? '未提供' : `${length} mm` },
+  ];
+  return <Popover>
+    <PopoverTrigger render={<Button variant="ghost" size="sm" />}><Ruler data-icon="inline-start" />检查数据</PopoverTrigger>
+    <PopoverContent align="end" side="top" className="max-h-80 w-72 overflow-y-auto gap-3 p-4" aria-label="模型检查数据">
+      <h2 className="m-0 text-sm font-medium text-ink">模型检查数据</h2>
+      <dl className="m-0 grid gap-2 text-xs tabular-nums">
+        {rows.map(({ label, value }) => <div key={label} className="flex items-start justify-between gap-3"><dt className="text-ink-2">{label}</dt><dd className="m-0 text-right text-ink">{value}</dd></div>)}
+      </dl>
+      {layers.map(layer => {
+        const start = mm(layer.inner_radius_m);
+        const end = mm(layer.outer_radius_m);
+        const wire = mm(layer.construction?.wire_diameter);
+        const lay = mm(layer.construction?.lay_length);
+        const material = model.material_sources?.find(source => source.id === layer.material)?.label;
+        const facts = [
+          ...(material ? [{ label: '材料', value: material }] : []),
+          ...(start !== undefined && end !== undefined ? [{ label: '局部径向边界', value: `${start} – ${end} mm` }] : []),
+          ...(typeof layer.solid_count === 'number' ? [{ label: '原层实体', value: String(layer.solid_count) }] : []),
+          ...(wire !== undefined ? [{ label: '单丝直径', value: `${wire} mm` }] : []),
+          ...(lay !== undefined ? [{ label: '绞距', value: `${lay} mm` }] : []),
+        ];
+        return <section key={layer.entity} className="grid gap-2 border-t border-line pt-3">
+          <h3 className="m-0 text-xs font-medium text-ink">{layer.label ?? layer.role}</h3>
+          {facts.length ? <dl className="m-0 grid gap-2 text-xs tabular-nums">
+            {facts.map(({ label, value }) => <div key={label} className="flex items-start justify-between gap-3"><dt className="text-ink-2">{label}</dt><dd className="m-0 max-w-40 text-right text-ink">{value}</dd></div>)}
+          </dl> : <p className="m-0 text-xs text-ink-2">本层未附带尺寸明细。</p>}
+        </section>;
+      })}
+      <p className="m-0 border-t border-line pt-3 text-xs text-ink-2">来自 CAD 工件，不是屏幕量测。名义长度不是 STEP 装配包围盒长度；视图操作不修改 STEP。</p>
+    </PopoverContent>
+  </Popover>;
+}
 
 // Match the chosen CSS viewport at rest, not the device's entire 2× or 3× backing buffer
 // during camera motion. A fixed budget also protects the software WebGL fallback.
@@ -58,6 +110,7 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
   const currentView = useRef<CadView>('iso');
   const lightStep = useRef(0);
   const relight = useRef<(() => void) | null>(null);
+  const zoom = useRef<((factor: number) => void) | null>(null);
   const fit = useRef<((view: CadView) => void) | null>(null);
   const display = useRef<((cut: boolean, role: string, entity: string | undefined, single: boolean, close: boolean) => void) | null>(null);
   useEffect(() => {
@@ -338,6 +391,19 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
         orbit.addEventListener('change', orbitChange);
         draw();
       };
+      zoom.current = factor => {
+        if (!orbit) return;
+        if (camera instanceof THREE.OrthographicCamera) {
+          camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, .25, 24);
+          camera.updateProjectionMatrix();
+        } else {
+          const offset = camera.position.clone().sub(orbit.target);
+          const distance = THREE.MathUtils.clamp(offset.length() / factor, span / 100, span * 12);
+          camera.position.copy(orbit.target).add(offset.setLength(distance));
+        }
+        orbit.update();
+        draw();
+      };
       fit.current = resize;
       observer = new ResizeObserver(() => resize()); observer.observe(element); resize(); setError('');
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
@@ -348,7 +414,7 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       if (settle !== undefined) window.clearTimeout(settle);
       if (sectionTimer !== undefined) window.clearTimeout(sectionTimer);
       delete element.dataset.cadSection; delete element.dataset.cadSectionFaces; delete element.dataset.cadLighting;
-      fit.current = null; display.current = null; relight.current = null;
+      fit.current = null; zoom.current = null; display.current = null; relight.current = null;
       observer?.disconnect(); controls?.dispose();
       instances.forEach(item => item.dispose());
       geometries.forEach(item => item.dispose()); materials.forEach(item => item.dispose());
@@ -364,13 +430,20 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
   };
   return <>
     <div className={className} ref={container} role="img" aria-label="CadQuery 生成的电缆 CAD 实体" data-cad-display={isolatedEntity ? (singleWire ? 'single-wire' : 'isolated') : cutaway ? 'peel' : 'solid'} data-cad-entity={isolatedEntity} />
-    {navigation && !error && <div className="absolute inset-x-3 bottom-3 ml-auto flex w-fit max-w-full flex-wrap items-center justify-end gap-1 rounded-lg border border-line bg-surface p-1 shadow-menu" data-cad-view={view}>
+    {navigation && !error && <div aria-label="三维检查工具" role="group" className="absolute inset-x-3 bottom-3 ml-auto flex w-fit max-w-full flex-wrap items-center justify-end gap-1 rounded-lg border border-line bg-surface p-1 shadow-menu" data-cad-view={view}>
       <ToggleGroup value={[view]} onValueChange={next => { if (next[0] && Object.hasOwn(VIEWS, next[0])) setPreset(next[0] as CadView); }} aria-label="三维相机方向">
         {Object.entries(VIEWS).map(([value, label]) => <ToggleGroupItem key={value} value={value}>{label}</ToggleGroupItem>)}
       </ToggleGroup>
-      <Button variant="ghost" size="sm" onClick={() => setPreset(view)}>复位视角</Button>
+      <Separator orientation="vertical" className="mx-1 hidden h-5 sm:block" />
+      <div className="flex items-center">
+        <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="缩小模型" onClick={() => zoom.current?.(1 / 1.2)} />}><ZoomOut /></TooltipTrigger>
+          <TooltipContent>缩小模型</TooltipContent></Tooltip>
+        <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="放大模型" onClick={() => zoom.current?.(1.2)} />}><ZoomIn /></TooltipTrigger>
+          <TooltipContent>放大模型</TooltipContent></Tooltip>
+        <Button variant="ghost" size="sm" onClick={() => setPreset(view)}>复位视角</Button>
+      </div>
       <Button variant="ghost" size="sm" onClick={() => relight.current?.()} title="只旋转摄影棚光照，不移动模型">旋转灯光</Button>
-      <span className="px-2 text-xs text-ink-2">{view === 'iso' ? '透视' : '正交'} · mm · 只读</span>
+      <CadDimensions model={data.model} view={view} selected={selected} isolated={isolatedEntity} single={singleWire} cutaway={cutaway} />
       {!isolatedEntity && cutaway && sectionStatus !== 'none' && <span className="px-2 text-xs text-ink-2" title={sectionStatus === 'partial'
         ? '开放或无法验证的轮廓不补面；下载 STEP 不受影响。' : '封面从显示网格闭环生成；下载 STEP 不受影响。'}>
         {sectionStatus === 'partial' ? '部分轮廓未封面' : '网格剖切封面'}

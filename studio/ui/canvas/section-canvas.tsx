@@ -3,7 +3,7 @@
 // (cables, dimensions, isotherm values) and the HTML layer (cable labels, inset). The tools, the temperature scale and the
 // status line are the kit's canvas frame around it.
 import { animate } from 'motion';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '@/components/ui/input-group';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { CanvasFrame, CanvasLayer, CanvasTool, CanvasToolbar, CanvasToolbarSeparator, TemperatureLegend } from '@/kit/workbench/canvas';
@@ -15,9 +15,10 @@ import { CableGlyph } from './cable-glyph';
 import { frame, gridStep, mixCamera, toScreen, toWorld, zoomAt, type Camera, type Inset, type Size } from './camera';
 import { FieldLayer } from './field-layer';
 import { levelOnRay, type FieldModel } from './field-model';
-import { beside, centred, textWidth, type Rect, type Side } from './labels';
+import { beside, centred, hits, textWidth, type Rect, type Side } from './labels';
 import { Minimap } from './overlays';
 import { lensBox, type Scene, type SceneCable } from './scene';
+import { horizontalSpacing } from './spacing';
 import { DARK_SOIL, soilRamp } from './soil';
 import { useView, type Lens } from './view';
 
@@ -32,7 +33,8 @@ const RAY_ANGLES = [34, 146, -34, -146, 90, -90, 62, 118].map(degrees => (degree
 
 interface Chip extends Rect { id: string; name: string; value: string | null; limiting: boolean }
 interface IsoLabel extends Rect { level: number }
-interface Span { x0: number; x1: number; y: number; from0: number; from1: number; label: string; rect: Rect }
+interface Clearance { x0: number; x1: number; y: number; label: string; rect: Rect | null; together?: boolean }
+interface Span { x0: number; x1: number; y: number; from0: number; from1: number; label: string; rect: Rect; clearance: Clearance | null }
 interface Depth { x: number; top: number; bottom: number; broken: boolean; refX: number; label: string; rect: Rect }
 
 /** Everything that depends on the camera: screen positions and a collision-free place for every label. */
@@ -54,14 +56,49 @@ function compose(scene: Scene, field: FieldModel | null, camera: Camera, size: S
   let depth: Depth | null = null;
   if (options.dimensions) {
     const pair = spacingPair(scene);
-    if (pair) {
+    const spacing = pair && horizontalSpacing(scene, ...pair);
+    if (pair && spacing) {
       const [a, b] = pair.map(item => cables.find(cable => cable.id === item.id) as (typeof cables)[number]);
-      const y = Math.max(a.sy + a.r, b.sy + b.r) + 22;
-      const label = `${compact(scene.spacing as number * 1000)} mm`;
+      const [r0, r1] = spacing.radius.map(radius => radius * camera.scale);
+      const y = Math.max(a.sy + r0, b.sy + r1) + 22;
+      const label = `中心距 ${compact(spacing.center * 1000)} mm`;
       const width = textWidth(label) + pad;
       const rect = { x: (a.sx + b.sx) / 2 - width / 2, y: y + 7, w: width, h: tall };
-      span = { x0: a.sx, x1: b.sx, y, from0: a.sy + a.r + 4, from1: b.sy + b.r + 4, label, rect };
-      taken.push(rect, { x: a.sx - 4, y: a.sy + a.r, w: b.sx - a.sx + 8, h: y - a.sy - a.r + 4 });
+      const from0 = a.sy + r0 + 4;
+      const from1 = b.sy + r1 + 4;
+      span = { x0: a.sx, x1: b.sx, y, from0, from1, label, rect, clearance: null };
+      taken.push(rect, { x: a.sx - 4, y: Math.min(from0, from1), w: b.sx - a.sx + 8, h: y - Math.min(from0, from1) + 4 });
+      if (spacing.clear !== null) {
+        const name = spacing.kind === '管间' ? '管间净距' : '缆间净距';
+        const label = `${name} ${compact(spacing.clear * 1000)} mm`;
+        const x0 = a.sx + r0;
+        const x1 = b.sx - r1;
+        const below = rect.y + tall + 8;
+        const above = Math.min(a.sy - r0, b.sy - r1) - 12;
+        span.clearance = { x0, x1, y: below, label, rect: null };
+        const width = textWidth(label) + 8;
+        for (const [line, labelY] of [[below, below + 15], [above, above - 15]]) {
+          const tick = { x: x0 - 4, y: line - 4, w: Math.max(0, x1 - x0) + 8, h: 8 };
+          if (tick.x < area.x || tick.x + tick.w > area.x + area.w || tick.y < area.y || tick.y + tick.h > area.y + area.h || taken.some(item => hits(tick, item, 2))) continue;
+          const clearRect = centred((x0 + x1) / 2, labelY, width, 20, [...taken, tick], area);
+          if (!clearRect) continue;
+          span.clearance = { x0, x1, y: line, label, rect: clearRect };
+          taken.push(clearRect, tick);
+          break;
+        }
+        // Where a separate edge-to-edge annotation does not fit, keep both values
+        // in the center-distance caption rather than hiding a known clearance.
+        if (!span.clearance.rect) {
+          const combinedWidth = Math.max(rect.w, width + pad);
+          const together = { x: Math.max(area.x, Math.min(area.x + area.w - combinedWidth, (a.sx + b.sx - combinedWidth) / 2)),
+            y: rect.y, w: combinedWidth, h: tall + 16 };
+          if (together.w <= area.w && together.y + together.h <= size.height - 4) {
+            span.rect = together;
+            span.clearance.together = true;
+            taken.push(together);
+          }
+        }
+      }
     }
     if (scene.depth !== null) {
       const x = point(scene.group.left, 0)[0] - 34;
@@ -154,7 +191,7 @@ function spacingPair(scene: Scene): [SceneCable, SceneCable] | null {
   for (let i = 0; i < sorted.length; i += 1) {
     for (let j = i + 1; j < sorted.length; j += 1) {
       const [a, b] = [sorted[i], sorted[j]];
-      if (Math.abs(a.z - b.z) < 1e-4 && Math.abs(Math.abs(a.x - b.x) - scene.spacing) < 5e-4) return a.x < b.x ? [a, b] : [b, a];
+      if (Math.abs(a.z - b.z) < 1e-6 && Math.abs(Math.abs(a.x - b.x) - scene.spacing) < 5e-4) return a.x < b.x ? [a, b] : [b, a];
     }
   }
   return null;
@@ -206,6 +243,7 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
   /** Null when what is shown cannot be changed (an earlier record). */
   edit: SectionEdit | null;
 }) {
+  const dimensionDescription = useId();
   const [editing, setEditing] = useState<'depth' | 'spacing' | null>(null);
   const [ghost, setGhost] = useState<Ghost | null>(null);
   const shallowest = scene.shape.radius + 0.02;
@@ -417,7 +455,8 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
 
     <canvas ref={surface} className="absolute inset-0 size-full" />
 
-    {view && camera && <svg width={size.width} height={size.height} className="absolute inset-0" role="img" aria-label="敷设断面">
+    {view && camera && <svg width={size.width} height={size.height} className="absolute inset-0" role="img" aria-label="敷设断面" aria-describedby={view.span ? dimensionDescription : undefined}>
+      {view.span && <desc id={dimensionDescription}>{view.span.label}{view.span.clearance ? `，${view.span.clearance.label}` : ''}</desc>}
       <defs>
         <pattern id="ground-hatch" width={8} height={8} patternUnits="userSpaceOnUse">
           <path d="M0 8 8 0" stroke="var(--text-weak)" strokeWidth={1} />
@@ -449,9 +488,26 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
       {view.span && <g stroke={ruleColour} strokeWidth={1} fill="none">
         <path d={`M${view.span.x0} ${view.span.from0}V${view.span.y + 5}M${view.span.x1} ${view.span.from1}V${view.span.y + 5}M${view.span.x0} ${view.span.y}H${view.span.x1}`} />
         <path d={`M${view.span.x0 - 4} ${view.span.y + 4}l8 -8M${view.span.x1 - 4} ${view.span.y + 4}l8 -8`} strokeWidth={1.5} />
-        {!edit && <text x={view.span.rect.x + view.span.rect.w / 2} y={view.span.rect.y + 10} textAnchor="middle" dominantBaseline="central" fontSize={13}
-          fill="var(--text)" stroke="none">{view.span.label}</text>}
+        {!edit && <>
+          <text x={view.span.rect.x + view.span.rect.w / 2} y={view.span.rect.y + 10} textAnchor="middle" dominantBaseline="central" fontSize={13}
+            fill="var(--text)" stroke="none">{view.span.label}</text>
+          {view.span.clearance?.together && <text data-clearance="caption" x={view.span.rect.x + view.span.rect.w / 2} y={view.span.rect.y + 26}
+            textAnchor="middle" dominantBaseline="central" fontSize={13} fill="var(--text-secondary)" stroke="none">{view.span.clearance.label}</text>}
+        </>}
       </g>}
+
+      {view.span?.clearance?.rect && (() => {
+        const clear = view.span.clearance;
+        const label = clear.rect;
+        if (!label) return null;
+        return <g data-clearance="horizontal" stroke={ruleColour} strokeWidth={1} fill="none">
+          {clear.x1 - clear.x0 > 4
+            ? <path d={`M${clear.x0} ${clear.y - 4}v8M${clear.x1} ${clear.y - 4}v8M${clear.x0} ${clear.y}H${clear.x1}`} />
+            : <path d={`M${(clear.x0 + clear.x1) / 2} ${clear.y - 4}v8`} />}
+          <text x={label.x + label.w / 2} y={label.y + label.h / 2} textAnchor="middle" dominantBaseline="central" fontSize={13}
+            fill="var(--text-secondary)" stroke="none">{clear.label}</text>
+        </g>;
+      })()}
 
       {view.depth && <g stroke={ruleColour} strokeWidth={1} fill="none">
         <path d={`M${view.depth.x} ${view.depth.top + (view.depth.broken ? 14 : 0)}V${view.depth.bottom}M${view.depth.x - 5} ${view.depth.bottom}H${view.depth.refX}`} />
@@ -503,8 +559,10 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
           ? <CapsuleField value={Number((value * scale).toFixed(4))} unit={unit} label={which === 'depth' ? '中心埋深' : '中心距'} least={least * scale} onLeave={() => setEditing(null)}
             onApply={next => edit.commit(which === 'depth' ? { depth_m: next } : { spacing_m: next / 1000 })} />
           : <button type="button" data-dimension={which} onClick={() => setEditing(which)} style={{ width: dimension.rect.w, height: dimension.rect.h }}
-            className="flex cursor-text items-center justify-center rounded-full border border-control bg-panel text-13 whitespace-nowrap text-ink shadow-lift transition-colors duration-fast ease-std hover:border-ink">
-            {dimension.label}
+            className="flex cursor-text flex-col items-center justify-center rounded-full border border-control bg-panel text-13 whitespace-nowrap text-ink shadow-lift transition-colors duration-fast ease-std hover:border-ink">
+            <span>{dimension.label}</span>
+            {which === 'spacing' && view.span?.clearance?.together &&
+              <span data-clearance="caption" className="text-ink-2">{view.span.clearance.label}</span>}
           </button>}
       </div>)}
 

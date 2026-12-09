@@ -1,0 +1,141 @@
+{
+  "payload": {
+    "materials": [
+      {
+        "id": "material/cu",
+        "label": "设计铜导体",
+        "category": "conductor",
+        "density": 8900
+      },
+      {
+        "id": "material/xlpe",
+        "label": "设计XLPE",
+        "category": "insulation",
+        "density": 920
+      },
+      {
+        "id": "material/fill",
+        "label": "设计填充料",
+        "category": "filler",
+        "density": 1100
+      },
+      {
+        "id": "material/pe",
+        "label": "设计PE护套",
+        "category": "polymer",
+        "density": 940
+      }
+    ],
+    "cable_type": {
+      "id": "cable_type/sector-4x240",
+      "label": "0.6/1 kV 扇形4×240 工程示例（非厂家）",
+      "construction": "multi_core",
+      "rating": {
+        "u0": 600,
+        "u": 1000,
+        "max_conductor_temperature": {
+          "normal": 363.15
+        }
+      },
+      "cores": [
+        {
+          "id": "core/c1",
+          "x": 0.008,
+          "z": 0.0,
+          "conductor": {
+            "material": "material/cu",
+            "form": "sectoral",
+            "nominal_area": 0.00024,
+            "diameter": 0.037,
+            "sector_angle_deg": 90,
+            "sector_rotation_deg": 0,
+            "lay_factor": 1.02
+          },
+          "layers": [
+            {
+              "role": "insulation",
+              "material": "material/xlpe",
+              "thickness": 0.0016
+            }
+          ]
+        },
+        {
+          "id": "core/c2",
+          "x": 4.898587196589413e-19,
+          "z": 0.008,
+          "conductor": {
+            "material": "material/cu",
+            "form": "sectoral",
+            "nominal_area": 0.00024,
+            "diameter": 0.037,
+            "sector_angle_deg": 90,
+            "sector_rotation_deg": 90,
+            "lay_factor": 1.02
+          },
+          "layers": [
+            {
+              "role": "insulation",
+              "material": "material/xlpe",
+              "thickness": 0.0016
+            }
+          ]
+        },
+        {
+          "id": "core/c3",
+          "x": -0.008,
+          "z": 9.797174393178825e-19,
+          "conductor": {
+            "material": "material/cu",
+            "form": "sectoral",
+            "nominal_area": 0.00024,
+            "diameter": 0.037,
+            "sector_angle_deg": 90,
+            "sector_rotation_deg": 180,
+            "lay_factor": 1.02
+          },
+          "layers": [
+            {
+              "role": "insulation",
+              "material": "material/xlpe",
+              "thickness": 0.0016
+            }
+          ]
+        },
+        {
+          "id": "core/c4",
+          "x": -1.4695761589768239e-18,
+          "z": -0.008,
+          "conductor": {
+            "material": "material/cu",
+            "form": "sectoral",
+            "nominal_area": 0.00024,
+            "diameter": 0.037,
+            "sector_angle_deg": 90,
+            "sector_rotation_deg": 270,
+            "lay_factor": 1.02
+          },
+          "layers": [
+            {
+              "role": "insulation",
+              "material": "material/xlpe",
+              "thickness": 0.0016
+            }
+          ]
+        }
+      ],
+      "common_layers": [
+        {
+          "role": "filler",
+          "material": "material/fill",
+          "thickness": 0.001
+        },
+        {
+          "role": "oversheath",
+          "material": "material/pe",
+          "thickness": 0.0025,
+          "form": "smooth"
+        }
+      ]
+    }
+  }
+}

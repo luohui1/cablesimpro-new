@@ -126,7 +126,7 @@
 - 示例数据在 `ui/pages/gallery/host-records.ts`（本分支宿主的记录）、`library-data.ts`、`samples.ts`、`run-document.ts`；屏里的数都从这里取。
 - 标准给出的值带条款和页码；表里写“手册未列”“—”，不编值。
 
-- 交付文件以官方 Card、Tabs、Input Group、Table 和 Empty 拼装，预览和下载只读保存的文件；计算书回链到该运行，规格书回链到其准确版次。工程校正用 Dialog、Field、Select、Checkbox 和 Table，将基准核对、工程师确认与保存记录分开。
+- 交付文件以官方 Card、Tabs、Input Group 和 Empty 拼装，HTML 与 PDF 分组并使用不同格式图标，预览和下载只读保存的文件；计算书回链到该运行，规格书回链到其准确版次。校正先比较基准与结果，再下钻系数和标准来源，人工确认与明细折叠分开。CAD 样件用非比例结构示意区分类型，生成后让出空间给真实工程视图。
 
 ## 能做和不能做
 
