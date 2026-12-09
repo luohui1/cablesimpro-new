@@ -38,7 +38,7 @@ test('2D section draws explicitly dimensioned sectoral conductors as sector prof
   sector.cores[0].conductor.sector_rotation_deg = 0;
   const shape = cableShape(sector, materials);
   assert.equal(shape.rings[0].profile?.angle_rad, Math.PI / 2);
-  assert.ok(shape.radius > sector.cores[0].conductor.diameter / 2);
+  assert.equal(shape.radius, sector.cores[0].conductor.diameter / 2);
 });
 
 test('2D section refuses stranded conductors and helical layers rather than drawing circular substitutes', () => {
