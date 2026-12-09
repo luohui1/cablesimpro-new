@@ -283,6 +283,7 @@ function registerDefinition(studio: Studio, params: {
   const sourceKinds = new Set(['manufacturer', 'standard', 'drawing', 'measurement', 'engineer', 'internal']);
   const verificationStates = new Set(['unverified', 'manufacturer_data', 'standard_reference', 'engineer_verified']);
   if (!roles.has(params.semantic_role) || !families.has(params.family) || !capabilities.has(params.geometry_capability)) fail('COMPONENT_DEFINITION_INVALID', '组件角色、族或几何能力不在注册词汇表中。');
+  if (params.family !== familyFor(params.semantic_role)) fail('COMPONENT_FAMILY_MISMATCH', '组件族必须与语义角色一致：' + params.semantic_role + ' → ' + familyFor(params.semantic_role));
   if (!sourceKinds.has(params.source.kind) || !verificationStates.has(params.verification)) fail('COMPONENT_DEFINITION_INVALID', '组件来源类型或核验状态无效。');
   if (!studio.library.entries().some(entry => entry.payload.materials.some(material => material.id === params.material_ref))) fail('COMPONENT_MATERIAL_MISSING', '材料引用尚未出现在产品材料库中：' + params.material_ref);
   for (const [key, value] of Object.entries(params.dimensions_m ?? {})) {
@@ -291,6 +292,7 @@ function registerDefinition(studio: Studio, params: {
   const allowedManufacturing = new Set(['form', 'wire_count', 'lay_direction', 'tape_count', 'overlap', 'lay_factor', 'tape_gap', 'reverse_binder_count', 'insulated_wires', 'minimum_overlap']);
   for (const [key, value] of Object.entries(params.manufacturing ?? {})) {
     if (!allowedManufacturing.has(key)) fail('COMPONENT_MANUFACTURING_LOCKED', '组件定义制造字段不在允许词汇表中：' + key);
+    if (key === 'form' && (typeof value !== 'string' || !['smooth', 'solid_round', 'stranded_round', 'stranded_round_compacted', 'sectoral', 'segmental', 'hollow', 'wires', 'tape', 'corrugated', 'unspecified'].includes(value))) fail('COMPONENT_MANUFACTURING_INVALID', '组件 form 必须使用受支持的构造词汇。');
     if (typeof value === 'number' && !Number.isFinite(value)) fail('COMPONENT_MANUFACTURING_INVALID', '制造参数 ' + key + ' 必须为有限数值。');
     if (['wire_count', 'tape_count', 'reverse_binder_count'].includes(key) && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)) fail('COMPONENT_MANUFACTURING_INVALID', key + ' 必须为正整数。');
     if (key === 'lay_direction' && value !== 'left' && value !== 'right') fail('COMPONENT_MANUFACTURING_INVALID', 'lay_direction 仅允许 left/right。');
