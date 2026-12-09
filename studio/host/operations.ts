@@ -5,7 +5,7 @@ import { arr, bool, compile, int, nullable, num, obj, oneOf, opt, str, type Sche
 import { compact, describeChanges, describeStart, fixed, KIND_NAMES, PHASE_NAMES } from '../shared/format.ts';
 import type {
   CardRef, Change, Conditions, Installation, Issue, LayoutOption, LibraryEntry, MethodChoice, PartName, Parts, Preview, ProjectMeta,
-  ProjectView, RunRecord, StudioEvent,
+  ProjectView, RatingComparison, RunRecord, StudioEvent,
 } from '../shared/types.ts';
 import { userInfo } from 'node:os';
 import { type Core, StudioError } from './core.ts';
@@ -18,7 +18,7 @@ import { typeOperations } from './type-operations.ts';
 import { ratingOperations } from './rating-operations.ts';
 
 /** Who runs an operation. For the agent, task_id is the conversation and signal ends a long wait when the person stops it. */
-export interface Context { by: 'human' | 'agent'; task_id?: string; signal?: AbortSignal }
+export interface Context { by: 'human' | 'agent'; task_id?: string; signal?: AbortSignal; assertScope?: () => void }
 export interface Plan { changes: Change[]; parts: Partial<Parts> }
 /** What a person is shown before accepting an agent's write: the changes with their old and new values, and where they lead. */
 export interface Review {
@@ -165,6 +165,7 @@ export class Studio {
       throw new StudioError({ code: 'INPUT_INVALID', message: `参数不符合要求：${path} ${first.message ?? ''}`.trim(), path: path || undefined });
     }
     await this.ready();
+    context.assertScope?.();
     return operation.execute(params, context);
   }
 
@@ -233,6 +234,7 @@ export class Studio {
   }
 
   async #saveRun(id: string, parts: Parts, record: any, context: Context): Promise<RunRecord> {
+    context.assertScope?.();
     const saved = this.store.saveRun(id, this.#entry(id, parts, record, context));
     this.emit({ type: 'project', project_id: id });
     return saved;
@@ -250,8 +252,10 @@ export class Studio {
     const plain = (text: string | undefined, names?: Map<string, string>): string | undefined =>
       text?.replace(/\b(cable|circuit)\/[\w-]+/g, id => names?.get(id) ?? (id.startsWith('cable') ? '某根电缆' : '某回路'));
     const issueOf = (issue: Issue | undefined, names?: Map<string, string>) => (issue ? { ...issue, message: plain(issue.message, names) } : undefined);
-    const briefRun = (record: RunRecord): unknown => {
-      const base = { ...header(record), kind: record.kind, method: record.method_card?.method ? `${record.method_card.method} ${record.method_card.method_version}` : undefined, tier_basis: record.method_card?.tier.basis };
+    const briefRun = (record: RunRecord) => {
+      const base = { ...header(record), kind: record.kind, inputs_sha256: record.inputs_sha256,
+        method: record.method_card?.method ? `${record.method_card.method} ${record.method_card.method_version}` : undefined,
+        plugin_version: record.plugin_version, tier_basis: record.method_card?.tier.basis };
       if (record.kind === 'sweep') {
         return { ...base, variable: record.sweep!.label, unit: record.sweep!.unit,
                  points: record.sweep!.points.map(point => ({ value: point.value, ampacity_a: point.ampacity_a, hottest_conductor_c: point.hottest_conductor_c, error: plain(point.error?.message) })) };
@@ -263,7 +267,8 @@ export class Studio {
                    ampacity_a: row.ampacity_a, meets_target: row.meets_target, conductor_at_target_c: row.conductor_at_target_c,
                    error: plain((row.error ?? row.at_target_error)?.message) })) };
       }
-      const summary = record.summary!;
+      const summary = record.summary;
+      if (!summary) return { ...base, error: { code: 'RESULT_MISSING', message: '这条记录未保存校核结果，不能给出允许电流。' } };
       if (summary.status !== 'succeeded') return { ...base, error: issueOf(summary.error) };
       // A cable is told to the model by a name it can say to an engineer, never by the calculation's own identifier: a model copies what it reads.
       // The names come from the cables at the saved load or, when the load could not be held, from the cables at the rated current.
@@ -362,7 +367,11 @@ export class Studio {
       const next: MethodChoice = { ...before.method, parameters: { ...before.method.parameters, ...patch } };
       return planned(id, { method: next })();
     };
-    const write = (plan: (params: any) => Promise<Plan>) => async (params: any) => this.#apply(params.project, await plan(params));
+    const write = (plan: (params: any) => Promise<Plan>) => async (params: any, context: Context) => {
+      const ready = await plan(params);
+      context.assertScope?.();
+      return this.#apply(params.project, ready);
+    };
 
     const duct = obj({
       inner_diameter_m: num({ exclusiveMinimum: 0, description: '管内径，m' }),
@@ -511,7 +520,33 @@ export class Studio {
       { id: 'run.get', tool: 'get_run', title: '读取运行记录', kind: 'read',
         description: '读取一条运行记录的结果摘要：允许电流、各电缆温度、损耗、热阻，或扫描点、选型候选表。',
         parameters: obj({ project, run: str({ description: '运行记录标识，例如 run-1a2b3c4d' }) }),
-        execute: async (params: { project: string; run: string }) => store.run(params.project, params.run), brief: briefRun, card: runCard },
+        execute: async (params: { project: string; run: string }) => store.run(params.project, params.run),
+        brief: (record: RunRecord) => ({ ...briefRun(record), current_inputs: record.inputs_sha256 === inputsDigest(store.parts(record.project.id)) }),
+        card: runCard },
+      { id: 'run.compare', tool: 'compare_rating_runs', title: '对比两条已保存的校核', kind: 'read',
+        description: '对比同一工程的两条已保存的成功载流量校核。仅在方法版本和统计口径相同时给允许电流差；不会修改工程或重跑。',
+        parameters: obj({ project, baseline: str({ description: '基准运行标识' }), candidate: str({ description: '对照运行标识' }) }),
+        execute: async (params: { project: string; baseline: string; candidate: string }): Promise<RatingComparison> => {
+          const baseline = store.run(params.project, params.baseline);
+          const candidate = store.run(params.project, params.candidate);
+          const row = (saved: RunRecord) => {
+            const ampacity = saved.summary?.ampacity;
+            if (saved.kind !== 'rating' || saved.status !== 'succeeded' || !ampacity || !Number.isFinite(ampacity.value_a)) {
+              throw new StudioError({ code: 'COMPARISON_INCOMPLETE', message: '比较需要两条有有效允许电流的成功校核记录。' }, 422);
+            }
+            return { run: saved.id, sequence: saved.sequence, inputs_sha256: saved.inputs_sha256, plugin: saved.plugin_id,
+              plugin_version: saved.plugin_version, method_version: saved.method_version, manifest_sha256: saved.manifest_sha256,
+              basis: ampacity.basis, basis_name: ampacity.basis_name, value_a: ampacity.value_a };
+          };
+          const a = row(baseline);
+          const b = row(candidate);
+          const comparable = baseline.capability === candidate.capability && a.plugin === b.plugin && a.plugin_version === b.plugin_version
+            && a.method_version === b.method_version && a.manifest_sha256 === b.manifest_sha256 && a.basis === b.basis;
+          return { baseline: a, candidate: b, delta_a: comparable ? b.value_a - a.value_a : null,
+            note: comparable ? '差值为对照减基准；多项输入变化时不能归因于某一项。' : '方法版本或载流量口径不同，只并列展示，不给差值。' };
+        },
+        card: (params: { project: string }, comparison: RatingComparison): CardRef =>
+          ({ kind: 'rating_comparison', project: params.project, comparison }) },
       { id: 'report.export', tool: 'export_report', title: '导出计算书', kind: 'run',
         description: '把一条运行记录导出为计算书（可打印的 HTML 文件），保存在工程的 reports 文件夹。',
         parameters: obj({ project, run: str(), open: opt(bool()) }),

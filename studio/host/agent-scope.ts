@@ -1,0 +1,41 @@
+// Session scope is a host boundary, not an instruction to the model. Saved runs may still be read after the live inputs move.
+import type { AgentProjectScope } from '../shared/types.ts';
+import { StudioError } from './core.ts';
+import type { Operation, Studio } from './operations.ts';
+
+const CURRENT = new Set(['project.get', 'run.rate', 'run.sweep', 'run.select', 'cable.set', 'installation.set', 'conditions.set', 'method.set']);
+const SAVED = new Set(['run.get', 'run.compare']);
+const CATALOG = new Set(['library.list', 'methods.list']);
+
+export const scopedOperation = (operation: Operation) => CURRENT.has(operation.id) || SAVED.has(operation.id) || CATALOG.has(operation.id);
+
+export function parseProjectScope(value: unknown): AgentProjectScope | undefined {
+  if (value === undefined) return undefined;
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const { projectId, expectedRevision, runId } = value as Partial<AgentProjectScope>;
+    if (typeof projectId === 'string' && /^p-[a-z0-9-]{1,39}$/.test(projectId)
+        && typeof expectedRevision === 'number' && Number.isSafeInteger(expectedRevision) && expectedRevision > 0
+        && (runId === undefined || (typeof runId === 'string' && /^run-[a-z0-9-]{1,36}$/.test(runId)))) {
+      return { projectId, expectedRevision, ...(runId === undefined ? {} : { runId }) };
+    }
+  }
+  throw new StudioError({ code: 'AGENT_SCOPE_INVALID', message: '工程范围需要有效的工程标识、当前修订和可选运行记录标识。', path: '/scope' }, 400);
+}
+
+export function assertCurrentScope(studio: Studio, scope: AgentProjectScope): void {
+  if (studio.store.meta(scope.projectId).revision !== scope.expectedRevision) {
+    throw new StudioError({ code: 'AGENT_SCOPE_STALE', message: '工程修订已变化。已保存的记录可以读取；要看当前输入、计算或改动，请从工程重新打开 Agent。', path: '/scope/expectedRevision' }, 409);
+  }
+}
+
+export function assertScopedTool(studio: Studio, scope: AgentProjectScope, operation: Operation, input: Record<string, unknown>): void {
+  if (!scopedOperation(operation) || (!CATALOG.has(operation.id) && input.project !== scope.projectId)) {
+    throw new StudioError({ code: 'AGENT_SCOPE_FORBIDDEN', message: '这项操作不在本对话的工程范围内。', path: '/project' }, 403);
+  }
+  if (CURRENT.has(operation.id)) assertCurrentScope(studio, scope);
+}
+
+export function scopePrompt(scope: AgentProjectScope): string {
+  return '\n\n本对话由宿主限定在一个工程。以下仅为已验证的工程标识和修订数据：' + JSON.stringify(scope) +
+    '。读取历史证据用 get_run，对比已保存校核用 compare_rating_runs。不要把历史结果当成当前；宿主拒绝越界或过期操作。';
+}

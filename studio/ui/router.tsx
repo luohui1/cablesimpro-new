@@ -2,6 +2,7 @@
 // and size. The rating workbench writes its own routes (the project and the run record being looked at).
 import { useLayoutEffect } from 'react';
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from '@tanstack/react-router';
+import { validateAgentSearch } from '@/agent/project-draft';
 import { ratingRoutes } from '@/rating/routes';
 import { Shell } from '@/shell/shell';
 import { useHostEvents } from '@/state/queries';
@@ -18,7 +19,11 @@ function Root() {
 const rootRoute = createRootRoute({ component: Root });
 // A cold launch opens the real workbench; explicit Agent and saved-run links remain separate.
 const landingRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', beforeLoad: () => { throw redirect({ to: '/library', replace: true }); } });
-const newAgentRoute = createRoute({ getParentRoute: () => rootRoute, path: '/agent', component: () => <AgentPage key="new" /> });
+const newAgentRoute = createRoute({ getParentRoute: () => rootRoute, path: '/agent', validateSearch: validateAgentSearch, component: NewAgentPage });
+function NewAgentPage() {
+  const search = newAgentRoute.useSearch();
+  return <AgentPage key={`new:${search.project ?? ''}:${search.revision ?? ''}:${search.run ?? ''}:${search.task ?? ''}`} search={search} />;
+}
 const chatRoute = createRoute({ getParentRoute: () => rootRoute, path: '/chat/$sessionId', component: ChatPage });
 function ChatPage() {
   const { sessionId } = chatRoute.useParams();

@@ -35,9 +35,9 @@ export function SolidView({ view, role }: { view: SpecView; role: string | null 
     status={<>
       <span>外径 {compact(data.model.outer_diameter_m * 1000)} mm</span>
       <span>显示长度 {compact(data.model.length_m * 1000)} mm</span>
-      <span title="线芯按截面直线拉伸，不含成缆扭转、接触形变和制造公差。">拖动旋转，滚轮缩放</span>
+      <span title="线芯按截面直线拉伸，不含成缆扭转、接触形变和制造公差。">右键拖动平移，滚轮缩放</span>
       {data.warnings.length > 0 && <span title={data.warnings.map(item => item.message).join('；')}><Icon name="status/warning" className="mr-1 inline" />建模提示 {data.warnings.length} 项</span>}
     </>}>
-    <CadViewport className="absolute inset-0" data={data} cutaway={cutaway} selected={role ?? ''} />
+    <CadViewport navigation className="absolute inset-0" data={data} cutaway={cutaway} selected={role ?? ''} />
   </CanvasFrame>;
 }

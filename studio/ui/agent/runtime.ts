@@ -2,10 +2,11 @@
 // runs and switches conversations through the host's API, and reads the messages the host rebuilds from its session files.
 import { useNavigate } from '@tanstack/react-router';
 import { useExternalStoreRuntime, type AppendMessage, type AttachmentAdapter, type ThreadMessageLike } from '@assistant-ui/react';
+import { useEffect } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import type { ChatMessage, ChatStep } from '@shared/types';
+import type { AgentProjectScope, ChatMessage, ChatStep } from '@shared/types';
 import { reportFailure } from '@/components/notice';
-import { api } from '@/state/api';
+import { ApiError, api } from '@/state/api';
 import { chatQuery, queryClient, useChat, useChats } from '@/state/queries';
 import { ALL_STARTERS } from './starters';
 
@@ -47,34 +48,34 @@ function convert(message: ChatMessage): ThreadMessageLike {
   return { role: 'assistant', id: message.id, createdAt: new Date(message.created), status, content };
 }
 
-export function useAgentRuntime(sessionId: string | undefined) {
+export function useAgentRuntime(sessionId: string | undefined, scope?: AgentProjectScope, blocked = false) {
   const navigate = useNavigate();
   const chats = useChats();
   const view = useChat(sessionId);
 
   const send = useMutation({
-    mutationFn: async (input: { text: string; files: { upload: string; file: string }[] }) => api.send(input.text, sessionId, input.files),
+    mutationFn: async (input: { text: string; files: { upload: string; file: string }[] }) => api.send(input.text, sessionId, input.files, undefined, scope),
     onSuccess: async reply => {
       if (reply.session === sessionId) return;
       // A new conversation: load it once so its first message is on the page when the address changes.
-      await queryClient.fetchQuery({ ...chatQuery(reply.session), staleTime: 0 });
+      await queryClient.prefetchQuery({ ...chatQuery(reply.session), staleTime: 0 });
       // Awaited: the send stays pending until the address has changed, so a second message cannot slip in between and start another conversation.
       await navigate({ to: '/chat/$sessionId', params: { sessionId: reply.session } });
     },
     onError: reportFailure,
   });
 
-  return useExternalStoreRuntime<ChatMessage>({
+  const runtime = useExternalStoreRuntime<ChatMessage>({
     messages: view.data?.items ?? [],
     convertMessage: convert,
     isRunning: Boolean(view.data?.running) || send.isPending,
     isLoading: Boolean(sessionId) && view.isPending,
     // The first message of a new conversation is on its way; a second one sent now would start another conversation.
-    isSendDisabled: !sessionId && send.isPending,
+    isSendDisabled: blocked || (!sessionId && send.isPending),
     suggestions: ALL_STARTERS.map(task => ({ title: task.title, label: task.result, prompt: task.prompt })),
     onNew: async message => {
       const { text, files } = toSend(message);
-      if (text || files.length) await send.mutateAsync({ text, files }).catch(() => undefined);
+      if (!blocked && (text || files.length)) await send.mutateAsync({ text, files }).catch(() => undefined);
     },
     onCancel: async () => {
       if (sessionId) await api.stop(sessionId);
@@ -83,14 +84,14 @@ export function useAgentRuntime(sessionId: string | undefined) {
     onReload: async () => {
       const last = [...(view.data?.items ?? [])].reverse().find(item => item.role === 'user');
       const text = last?.parts.map(part => (part.type === 'text' ? part.text : '')).join('').trim();
-      if (last && text) await send.mutateAsync({ text, files: (last.attachments ?? []).map(item => ({ upload: item.upload, file: item.file })) }).catch(() => undefined);
+      if (!blocked && last && text) await send.mutateAsync({ text, files: (last.attachments ?? []).map(item => ({ upload: item.upload, file: item.file })) }).catch(() => undefined);
     },
     // With a queue adapter every send goes through it, idle or not. The host does the queueing: a message sent while the agent works
     // is held until the current step is done and shown on the page as waiting, so this adapter only passes the message on.
     queue: {
       items: [], steerItems: [],
-      enqueue: message => { const { text, files } = toSend(message); if (text || files.length) send.mutate({ text, files }); },
-      steer: message => { const { text, files } = toSend(message); if (text || files.length) send.mutate({ text, files }); },
+      enqueue: message => { const { text, files } = toSend(message); if (!blocked && (text || files.length)) send.mutate({ text, files }); },
+      steer: message => { const { text, files } = toSend(message); if (!blocked && (text || files.length)) send.mutate({ text, files }); },
       move: () => undefined, edit: () => undefined, remove: () => undefined,
     },
     adapters: {
@@ -105,4 +106,13 @@ export function useAgentRuntime(sessionId: string | undefined) {
       },
     },
   });
+  // A rejected request did not become a turn. Restore only explicit client-side refusals, never ambiguous transport failures.
+  const { error, variables } = send;
+  useEffect(() => {
+    const composer = runtime.thread.composer;
+    if (error instanceof ApiError && error.status >= 400 && error.status < 500 && variables?.text && !composer.getState().text) {
+      composer.setText(variables.text);
+    }
+  }, [runtime, error, variables]);
+  return runtime;
 }

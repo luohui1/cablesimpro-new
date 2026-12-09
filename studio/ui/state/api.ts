@@ -1,4 +1,4 @@
-import type { AgentStatus, ChatAttachment, ChatSummary, ChatView, Issue, LibraryEntry, Proposal, ProjectMeta, ProjectView, RunRecord, StudioEvent } from '@shared/types';
+import type { AgentProjectScope, AgentStatus, ChatAttachment, ChatSummary, ChatView, Issue, LibraryEntry, Proposal, ProjectMeta, ProjectView, RunRecord, StudioEvent } from '@shared/types';
 import type { StructureAttachmentInput } from '@shared/fusion-types';
 
 export class ApiError extends Error {
@@ -41,8 +41,8 @@ export const api = {
   chats: () => request<ChatSummary[]>('/api/chat/sessions'),
   chat: (id: string) => request<ChatView>(`/api/chat/sessions/${id}`),
   /** Starts a conversation (no session yet), adds to one, or steers an agent that is busy. */
-  send: (text: string, session?: string, attachments?: ChatAttachment[] | StructureAttachmentInput[], context?: { workspace_id: string; study_id?: string; label?: string }) =>
-    post<{ session: string; accepted: 'started' | 'steered' }>('/api/chat/messages', { session, text, attachments, context }),
+  send: (text: string, session?: string, attachments?: ChatAttachment[] | StructureAttachmentInput[], context?: { workspace_id: string; study_id?: string; label?: string }, scope?: AgentProjectScope) =>
+    post<{ session: string; accepted: 'started' | 'steered' }>('/api/chat/messages', { session, text, attachments, context, scope }),
   stop: (session: string) => post(`/api/chat/sessions/${session}/stop`),
   decide: (proposal: string, accept: boolean, note?: string, session?: string) => post<Proposal>(`/api/proposals/${proposal}/decision`, { accept, note, session }),
   /** A structure table, kept on the host; the agent reads it by the identifier it gets back. */

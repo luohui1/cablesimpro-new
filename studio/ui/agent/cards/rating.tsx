@@ -6,6 +6,8 @@ import { compact, fixed, PHASE_NAMES } from '@shared/format';
 import { reportFailure } from '@/components/notice';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { CardAction, CardFrame, CardLoading, OpenInWorkbench, RatingCard, RefusalCard } from '@/kit/chat/cards';
+import { Disclosure } from '@/kit/disclosure';
+import { Metric } from '@/kit/metric';
 import type { Tier } from '@/kit/marks';
 import { api } from '@/state/api';
 import { useRun } from '@/state/queries';
@@ -20,9 +22,12 @@ export function RunResult({ card }: { card: RunRef }) {
   if (run.isPending) return <CardLoading icon="calc/ampacity" title="载流量结果" />;
   if (run.error) return <RefusalCard kind="error" title="载流量结果" reason={`读不出这条运行记录：${run.error.message}`} actions={<OpenInWorkbench onClick={() => open(card.href)} />} />;
   const record = run.data;
-  if (record.kind === 'sweep') return <SweepResult record={record} href={card.href} />;
-  if (record.kind === 'selection') return <SelectionResult record={record} href={card.href} />;
-  return <RatingResult record={record} card={card} />;
+  return <div className="flex min-w-0 flex-col gap-2">
+    {record.kind === 'sweep' ? <SweepResult record={record} href={card.href} />
+      : record.kind === 'selection' ? <SelectionResult record={record} href={card.href} />
+      : <RatingResult record={record} card={card} />}
+    <RunEvidence record={record} />
+  </div>;
 }
 
 function RatingResult({ record, card }: { record: RunRecord; card: RunRef }) {
@@ -39,21 +44,48 @@ function RatingResult({ record, card }: { record: RunRecord; card: RunRef }) {
       actions={<OpenInWorkbench onClick={() => open(card.href)} />} />;
   }
   // The cable at the saved load; when the load could not be held, the cable at the rated current.
-  const states = summary.operating?.cables.length ? summary.operating.cables : summary.rated?.cables ?? [];
-  const limiting = states.find(item => item.id === summary.ampacity?.limiting_cable) ?? states[0];
+  const held = Boolean(summary.operating?.cables.length);
+  const states = held ? summary.operating?.cables ?? [] : summary.rated?.cables ?? [];
+  const limiting = states.find(item => item.id === summary.ampacity?.limiting_cable);
   const circuit = summary.circuits?.find(item => item.limiting_cable === summary.ampacity?.limiting_cable);
   const several = (summary.circuits?.length ?? 0) > 1;
   const name = limiting ? [PHASE_NAMES[limiting.phase] ?? limiting.phase, several ? summary.circuits?.find(item => item.id === limiting.circuit)?.label : undefined].filter(Boolean).join(' · ') : '—';
-  const held = Boolean(summary.operating?.cables.length);
-  return <RatingCard title={`${cable} · 第 ${record.sequence} 条记录`} tier={(record.method_card?.tier.tier ?? 'exploratory') as Tier}
-    current={fixed(summary.ampacity.value_a)} basis={summary.ampacity.basis_name ?? ''}
-    limiting={{ name, conductor: limiting?.conductor_c ?? 0, limit: limiting?.limit_c ?? 0, ambient: summary.ambient_c ?? 0,
-      load: held && limiting ? `${compact(limiting.current_a)} A` : '—', margin: held && circuit?.margin_a !== undefined && circuit.margin_a !== null ? `${fixed(circuit.margin_a)} A` : '—' }}
-    figure={<SectionThumb record={record} className="h-auto w-40" />}
-    actions={<>
-      <CardAction icon="result/report" disabled={sheet.isPending} onClick={() => sheet.mutate()}>计算书</CardAction>
-      <OpenInWorkbench onClick={() => open(card.href)} />
-    </>} />;
+  const actions = <>
+    <CardAction icon="result/report" disabled={sheet.isPending} onClick={() => sheet.mutate()}>计算书</CardAction>
+    <OpenInWorkbench onClick={() => open(card.href)} />
+  </>;
+  const title = `${cable} · 第 ${record.sequence} 条记录`;
+  const current = fixed(summary.ampacity.value_a);
+  const basis = summary.ampacity.basis_name ?? '';
+  if (!limiting || summary.ambient_c === undefined || !Number.isFinite(limiting.conductor_c) || !Number.isFinite(limiting.limit_c) || !Number.isFinite(summary.ambient_c)) {
+    return <CardFrame icon="calc/ampacity" title={title} actions={actions} data-card="rating">
+      <Metric label="允许电流" value={current} unit="A" detail={basis} />
+      <p className="m-0 mt-3 text-sm text-ink-2">保存记录未提供足够的温度数据，不绘制温度读数。</p>
+    </CardFrame>;
+  }
+  return <div className="max-sm:[&_[data-card=rating]>div>div>div:first-child]:hidden">
+    <RatingCard title={title} tier={(record.method_card?.tier.tier ?? 'exploratory') as Tier}
+      current={current} basis={basis}
+      limiting={{ name, conductor: limiting.conductor_c, limit: limiting.limit_c, ambient: summary.ambient_c,
+        load: held ? `${compact(limiting.current_a)} A` : '—', margin: held && circuit?.margin_a !== undefined && circuit.margin_a !== null ? `${fixed(circuit.margin_a)} A` : '—' }}
+      figure={<SectionThumb record={record} className="h-auto w-40" />}
+      actions={actions} />
+    {!held && <p className="m-0 mt-2 px-2 text-sm text-ink-2">温度取额定工况。保存负荷未得到稳态温度。</p>}
+  </div>;
+}
+
+function RunEvidence({ record }: { record: RunRecord }) {
+  const method = record.method_card;
+  return <Disclosure title="方法依据与限制" className="rounded-card border border-line bg-surface">
+    <div className="flex min-w-0 flex-col gap-2 px-4 pb-3 text-sm">
+      <p className="m-0 text-ink">{method?.method ?? '记录未提供方法说明'} · {record.plugin_id} {record.plugin_version} · 方法 {record.method_version}</p>
+      {method?.standards.length ? <p className="m-0 text-ink-2">依据：{method.standards.join('；')}</p> : null}
+      {method?.scope.length ? <p className="m-0 text-ink-2">适用范围：{method.scope.join('；')}</p> : null}
+      {method?.assumptions.length ? <ul className="m-0 list-disc space-y-1 pl-4 text-ink-2">{method.assumptions.map((item, i) => <li key={i}>{item}</li>)}</ul> : null}
+      {record.summary?.warnings?.length ? <ul className="m-0 list-disc space-y-1 pl-4 text-attention-ink">{record.summary.warnings.map((item, i) => <li key={i}>{item.message}</li>)}</ul> : null}
+      <p className="m-0 break-all text-xs text-ink-2">输入 SHA-256：{record.inputs_sha256}</p>
+    </div>
+  </Disclosure>;
 }
 
 function SweepResult({ record, href }: { record: RunRecord; href: string }) {

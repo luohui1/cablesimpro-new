@@ -16,7 +16,7 @@ function groupOf(updated: string, now: Date): Group {
   return days <= 0 ? '今天' : days === 1 ? '昨天' : days < 7 ? '近 7 天' : '更早';
 }
 
-export function ConversationList() {
+export function ConversationList({ onSelected }: { onSelected?: () => void } = {}) {
   const chats = useChats();
   const [search, setSearch] = useState('');
   const ids = useAuiState(state => state.threads.threadIds);
@@ -26,7 +26,7 @@ export function ConversationList() {
   const rows = (chats.data ?? []).filter(item => ids.includes(item.id) && (!needle || item.title.toLowerCase().includes(needle)));
   return <ThreadListPrimitive.Root className="flex h-full min-h-0 flex-col">
     <ChatSidebar header={<>
-      <ThreadListPrimitive.New render={<NewChatButton />} />
+      <ThreadListPrimitive.New onClick={onSelected} render={<NewChatButton />} />
       <ChatSearch value={search} onChange={event => setSearch(event.target.value)} />
     </>}>
       {loading
@@ -36,18 +36,18 @@ export function ConversationList() {
           : GROUPS.map(label => {
             const inGroup = rows.filter(item => groupOf(item.updated, now) === label);
             return inGroup.length === 0 ? null : <ChatGroup key={label} label={label}>
-              {inGroup.map(item => <ThreadListPrimitive.ItemByIndex key={item.id} index={ids.indexOf(item.id)} components={{ ThreadListItem: Conversation }} />)}
+              {inGroup.map(item => <ThreadListPrimitive.ItemByIndex key={item.id} index={ids.indexOf(item.id)} components={{ ThreadListItem: () => <Conversation onSelected={onSelected} /> }} />)}
             </ChatGroup>;
           })}
     </ChatSidebar>
   </ThreadListPrimitive.Root>;
 }
 
-function Conversation() {
+function Conversation({ onSelected }: { onSelected?: () => void }) {
   const aui = useAui();
   const title = useAuiState(state => state.threadListItem.title) || '新对话';
   const running = useAuiState(state => state.threadListItem.isRunning);
   const active = useAuiState(state => state.threadListItem.id === state.threads.mainThreadId);
   // The kit's item draws its own content, which a primitive's render would replace with nothing; the switch is the thread list's own.
-  return <ChatItem title={title} active={active} running={running} onClick={() => aui.threadListItem.switchTo()} />;
+  return <ChatItem title={title} active={active} running={running} onClick={() => { void aui.threadListItem.switchTo(); onSelected?.(); }} />;
 }

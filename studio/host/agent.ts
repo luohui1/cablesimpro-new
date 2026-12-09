@@ -10,15 +10,23 @@ import { createProvider, envApiKeyAuth, InMemoryCredentialStore, type Model } fr
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy';
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import type { AgentSession, ExtensionFactory, ModelRuntime, SessionManager } from '@earendil-works/pi-coding-agent';
-import type { AgentStatus, ChatAttachment, ChatSummary, ChatView, Proposal } from '../shared/types.ts';
+import type { AgentProjectScope, AgentStatus, ChatAttachment, ChatSummary, ChatView, Proposal } from '../shared/types.ts';
+import { assertCurrentScope, assertScopedTool, scopePrompt } from './agent-scope.ts';
 import { failureText, operationTools, skillReader } from './agent-tools.ts';
 import { attachmentNote, chatMessages, plainText, titleOf, type PiMessage } from './chat-view.ts';
 import { StudioError } from './core.ts';
 import type { Operation, Studio } from './operations.ts';
+import { digest } from './store.ts';
 
 const STUDIO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SKILLS = join(STUDIO, 'skills');
 const PROPOSAL_ENTRY = 'cable-studio.proposal';
+const SCOPE_ENTRY = 'cable-studio.project-scope';
+
+function storedScope(manager: SessionManager): AgentProjectScope | undefined {
+  const entry = manager.getEntries().find(item => item.type === 'custom' && item.customType === SCOPE_ENTRY);
+  return entry?.type === 'custom' ? entry.data as AgentProjectScope : undefined;
+}
 
 /** pi's system prompt with the working folder dropped and each skill's location replaced by its name. */
 export function noPaths(prompt: string): string {
@@ -106,11 +114,13 @@ export async function modelFromEnvironment(env: NodeJS.ProcessEnv = process.env)
 }
 
 interface Decision { accept: boolean; note?: string }
-interface Waiting { proposal: Proposal; conversation: string; settle(decision: Decision): void }
+interface Waiting { proposal: Proposal; conversation: string; scope?: AgentProjectScope; settle(decision: Decision): void }
 interface Live {
   id: string;
   session: AgentSession;
   manager: SessionManager;
+  scope?: AgentProjectScope;
+  approved: Map<string, { operation: string; digest: string; stale?: () => string | null }>;
   running: boolean;
   /** The assistant message being written. */
   partial?: PiMessage;
@@ -222,9 +232,10 @@ export class AgentService {
       proposals: this.#proposals(id, manager), describe: this.#describe, error: live?.error });
     const first = messages.find(message => message.role === 'user');
     const last = messages.at(-1);
+    const scope = live?.scope ?? (manager && storedScope(manager));
     return { id, title: first ? titleOf(plainText(first)) : '新对话', created: new Date(first?.timestamp ?? Date.now()).toISOString(),
       updated: new Date(last?.timestamp ?? Date.now()).toISOString(), message_count: items.length, running: live?.running ?? false, revision: live?.revision ?? 0,
-      epoch: this.#epoch, items, waiting: this.#pending(id) };
+      epoch: this.#epoch, ...(scope && { scope }), items, waiting: this.#pending(id) };
   }
 
   #changed(live: Live, now = false): void {
@@ -256,7 +267,8 @@ export class AgentService {
     const rows: ChatSummary[] = infos.map(info => {
       seen.add(info.id);
       return { id: info.id, title: info.name ?? titleOf(info.firstMessage), created: info.created.toISOString(), updated: info.modified.toISOString(),
-        message_count: info.messageCount, running: Boolean(this.#live.get(info.id)?.running), revision: this.#live.get(info.id)?.revision ?? 0, epoch: this.#epoch };
+        message_count: info.messageCount, running: Boolean(this.#live.get(info.id)?.running), revision: this.#live.get(info.id)?.revision ?? 0, epoch: this.#epoch,
+        ...(this.#live.get(info.id)?.scope && { scope: this.#live.get(info.id)!.scope }) };
     });
     for (const live of this.#live.values()) {
       if (seen.has(live.id)) continue;
@@ -282,20 +294,34 @@ export class AgentService {
   #gate(live: () => Live): ExtensionFactory {
     return pi_ => {
       // The model has no use for the machine's paths: the working folder is left out, and a skill is named, not located. The reader takes the name.
-      pi_.on('before_agent_start', event => ({ systemPrompt: noPaths(event.systemPrompt) }));
+      pi_.on('before_agent_start', event => {
+        const scope = live().scope;
+        return { systemPrompt: noPaths(event.systemPrompt) + (scope ? scopePrompt(scope) : '') };
+      });
       pi_.on('tool_call', async (event, ctx) => {
         if (event.toolName === 'read') return undefined;
         const operation = this.#tool(event.toolName);
         if (!operation) return { block: true, reason: `没有工具 ${event.toolName}。` };
-        if (operation.kind !== 'write') return undefined;
         const studio = this.#studio;
         const conversation = live();
         const input = event.input as Record<string, unknown>;
+        try {
+          if (conversation.scope) assertScopedTool(studio, conversation.scope, operation, input);
+        } catch (error) {
+          return { block: true, reason: failureText(error, [studio.home]) };
+        }
+        if (operation.kind !== 'write') return undefined;
         // What only a person may decide is taken out before anyone looks at the change, so what is reviewed is what runs.
         operation.agentParams?.(input);
         let review;
         try {
           review = await studio.reviewFor(operation, input);
+          if (conversation.scope) {
+            assertCurrentScope(studio, conversation.scope);
+            if (review.project !== conversation.scope.projectId || review.issue) {
+              return { block: true, reason: review.issue ? failureText(new Error(review.issue.message), [studio.home]) : '工程审阅对象与当前范围不同。' };
+            }
+          }
         } catch (error) {
           return { block: true, reason: failureText(error, [studio.home]) };
         }
@@ -306,9 +332,10 @@ export class AgentService {
         // The change is made on the version the person is shown.
         if (review.version !== undefined && input.version === undefined) input.version = review.version;
         const proposal: Proposal = { id: 'pr-' + randomBytes(4).toString('hex'), session_id: conversation.id, step_id: event.toolCallId, project_id: review.project,
-          operation: operation.id, title: review.title, changes: review.changes, preview: review.preview ?? null, issue: review.issue ?? null, status: 'pending' };
+          operation: operation.id, title: review.title, changes: review.changes, preview: review.preview ?? null, issue: review.issue ?? null,
+          ...(conversation.scope && { checks: [`仅修改此工程；审阅时工程修订为 ${conversation.scope.expectedRevision}`] }), status: 'pending' };
         const decision = await new Promise<Decision>(settle => {
-          this.#waiting.set(proposal.id, { proposal, conversation: conversation.id, settle });
+          this.#waiting.set(proposal.id, { proposal, conversation: conversation.id, scope: conversation.scope, settle });
           // Without this a stop would wait for a person who may never answer.
           if (ctx.signal?.aborted) settle({ accept: false, note: '任务已停止' });
           else ctx.signal?.addEventListener('abort', () => settle({ accept: false, note: '任务已停止' }), { once: true });
@@ -325,8 +352,10 @@ export class AgentService {
         // Accepted means accepted as it was shown: what the card was about (the project's inputs, the library's version of a model) may
         // have moved on while it waited, and then nothing is written.
         try {
+          if (conversation.scope) assertCurrentScope(studio, conversation.scope);
           const moved = review.stale?.();
           if (moved) return { block: true, reason: moved };
+          if (conversation.scope) conversation.approved.set(event.toolCallId, { operation: operation.id, digest: digest(input), stale: review.stale });
         } catch (error) {
           return { block: true, reason: failureText(error, [studio.home]) };
         }
@@ -348,7 +377,7 @@ export class AgentService {
     this.#changed(live);
   }
 
-  async #open(id?: string): Promise<Live> {
+  async #open(id?: string, requestedScope?: AgentProjectScope): Promise<Live> {
     const config = await this.#config();
     const { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } = await pi();
     for (const dir of [this.#cwd, this.#agentDir, this.#sessions]) mkdirSync(dir, { recursive: true });
@@ -360,7 +389,9 @@ export class AgentService {
     } else {
       manager = SessionManager.create(this.#cwd, this.#sessions);
     }
-    const live: Live = { id: manager.getSessionId(), manager, session: undefined as unknown as AgentSession, running: false, queued: [], dirty: false, revision: 0, unsubscribe: () => undefined };
+    const scope = id ? storedScope(manager) : requestedScope;
+    if (!id && scope) manager.appendCustomEntry(SCOPE_ENTRY, scope);
+    const live: Live = { id: manager.getSessionId(), manager, scope, approved: new Map(), session: undefined as unknown as AgentSession, running: false, queued: [], dirty: false, revision: 0, unsubscribe: () => undefined };
     const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: true, maxRetries: 2 }, enableInstallTelemetry: false });
     const loader = new DefaultResourceLoader({
       cwd: this.#cwd, agentDir: this.#agentDir, settingsManager,
@@ -373,7 +404,17 @@ export class AgentService {
     const { skills, diagnostics } = loader.getSkills();
     for (const item of diagnostics) console.warn('技能文件有问题：', JSON.stringify(item));
     const reader = skillReader(skills, path => readFileSync(path, 'utf-8'));
-    const tools = [...operationTools(this.#studio, () => live.id), reader];
+    const tools = [...operationTools(this.#studio, () => live.id, scope, {
+      assert: (callId, operation, params) => {
+        const approved = live.approved.get(callId);
+        if (!approved || approved.operation !== operation.id || approved.digest !== digest(params)) {
+          throw new StudioError({ code: 'APPROVAL_MISSING', message: '这项改动没有本次审阅的批准，或参数已不同。' }, 403);
+        }
+        const moved = approved.stale?.();
+        if (moved) throw new StudioError({ code: 'APPROVAL_STALE', message: moved }, 409);
+      },
+      forget: callId => { live.approved.delete(callId); },
+    }), reader];
     const { session } = await createAgentSession({
       cwd: this.#cwd, agentDir: this.#agentDir, modelRuntime: config.models, model: config.model, thinkingLevel: config.thinking,
       settingsManager, resourceLoader: loader, tools: tools.map(tool => tool.name), customTools: tools, sessionManager: manager,
@@ -386,7 +427,7 @@ export class AgentService {
   }
 
   /** The running conversation, opened from its file when the host has not touched it since it started; a new one when no id is given. */
-  async #conversation(id?: string): Promise<Live> {
+  async #conversation(id?: string, scope?: AgentProjectScope): Promise<Live> {
     if (id) {
       const live = this.#live.get(id);
       if (live) return live;
@@ -394,12 +435,19 @@ export class AgentService {
       this.#opening.set(id, opening);
       return opening;
     }
-    return this.#open();
+    return this.#open(undefined, scope);
   }
 
   /** Starts a conversation or, when one is given, adds to it. While the agent is busy a new message steers it after its current step. */
-  async send(id: string | undefined, text: string, attachments: ChatAttachment[] = []): Promise<{ session: string; accepted: 'started' | 'steered' }> {
-    const live = await this.#conversation(id);
+  async send(id: string | undefined, text: string, attachments: ChatAttachment[] = [], scope?: AgentProjectScope): Promise<{ session: string; accepted: 'started' | 'steered' }> {
+    if (!id && scope) {
+      assertCurrentScope(this.#studio, scope);
+      if (scope.runId) this.#studio.store.run(scope.projectId, scope.runId);
+    }
+    const live = await this.#conversation(id, scope);
+    if (id && scope && (live.scope?.projectId !== scope.projectId || live.scope.expectedRevision !== scope.expectedRevision || live.scope.runId !== scope.runId)) {
+      throw new StudioError({ code: 'AGENT_SCOPE_MISMATCH', message: '现有对话不能改绑到其他工程、修订或运行记录。', path: '/scope' }, 409);
+    }
     const message = text.trim() + attachmentNote(attachments);
     if (live.running) {
       // No expansion: a message that starts with /skill: would otherwise be expanded with the skill file's location on this machine.
@@ -413,6 +461,7 @@ export class AgentService {
       live.error = error instanceof Error ? error.message : String(error);
     }).finally(() => {
       live.running = false;
+      live.approved.clear();
       live.partial = undefined;
       this.#changed(live, true);
     });
@@ -420,9 +469,21 @@ export class AgentService {
     return { session: live.id, accepted: 'started' };
   }
 
-  decide(proposalId: string, accept: boolean, note?: string): Proposal {
+  decide(proposalId: string, accept: boolean, note?: string, session?: string): Proposal {
     const waiting = this.#waiting.get(proposalId);
     if (!waiting) throw new StudioError({ code: 'PROPOSAL_UNKNOWN', message: '这项改动已经处理过，或已不存在。' }, 404);
+    if ((waiting.scope || session !== undefined) && session !== waiting.conversation) {
+      throw new StudioError({ code: 'PROPOSAL_SESSION_MISMATCH', message: '只有这项改动所在的对话能处理它。', path: '/session' }, 403);
+    }
+    this.#waiting.delete(proposalId);
+    if (accept && waiting.scope) {
+      try {
+        assertCurrentScope(this.#studio, waiting.scope);
+      } catch (error) {
+        waiting.settle({ accept: false, note: '工程修订已变化，未应用这项改动。' });
+        throw error;
+      }
+    }
     waiting.settle({ accept, note });
     return { ...waiting.proposal, status: accept ? 'accepted' : 'rejected', note };
   }

@@ -193,8 +193,10 @@ export function ProjectScreen({ projectId, runId }: { projectId: string; runId: 
 
   // The newest record of any kind names the switcher when there is no rating to show.
   const marked = shown ?? runs[0];
+  // Keep the name and marks on their own row at narrow sizes; the controls wrap without squeezing the title.
   return <>
-    <PageHeader trail={[{ label: '载流量计算', onClick: () => void navigate({ to: '/workbench' }) }]} title={view?.meta.name ?? '载流量计算'}
+    <PageHeader trail={[{ label: '载流量工程', onClick: () => void navigate({ to: '/workbench', search: { list: true } }) }]} title={view?.meta.name ?? '载流量计算'}
+      className="max-lg:flex-wrap max-lg:gap-2 max-lg:px-3 max-lg:[&>div:first-child]:basis-full max-lg:[&>div:first-child>div:last-child]:flex-wrap max-lg:[&_h1]:basis-full max-lg:[&_h1]:whitespace-normal max-lg:[&_h1]:break-words max-lg:[&>div:last-child]:min-w-0 max-lg:[&>div:last-child]:basis-full max-lg:[&>div:last-child]:flex-wrap"
       marks={marked
         ? <>
           <Button variant="outline" size="sm" onClick={() => setPanel('runs')}>

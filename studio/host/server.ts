@@ -6,6 +6,7 @@ import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ChatAttachment, StudioEvent } from '../shared/types.ts';
 import { AgentService, type ModelConfig } from './agent.ts';
+import { parseProjectScope } from './agent-scope.ts';
 import { Core, StudioError } from './core.ts';
 import { Library } from './library.ts';
 import { Studio } from './operations.ts';
@@ -98,7 +99,7 @@ export function createApp(options: { home?: string; runtime?: ModelConfig | null
     if (method === 'POST' && head === 'ops' && id) return send(response, 200, await studio.invoke(id, await body(request), { by: 'human' }));
     if (method === 'POST' && head === 'proposals' && id && section === 'decision') {
       const decision = await body(request);
-      return send(response, 200, agent.decide(id, decision.accept === true, typeof decision.note === 'string' ? decision.note : undefined));
+      return send(response, 200, agent.decide(id, decision.accept === true, typeof decision.note === 'string' ? decision.note : undefined, typeof decision.session === 'string' ? decision.session : undefined));
     }
     if (head === 'projects' && id) {
       if (method === 'GET' && !section) return send(response, 200, await studio.view(id));
@@ -127,7 +128,7 @@ export function createApp(options: { home?: string; runtime?: ModelConfig | null
           throw new StudioError({ code: 'INPUT_INVALID', message: '请写下要交办的事。', path: '/text' });
         }
         if (message.session !== undefined && typeof message.session !== 'string') throw new StudioError({ code: 'INPUT_INVALID', message: '对话标识不对。', path: '/session' });
-        return send(response, 200, await agent.send(message.session, typeof message.text === 'string' ? message.text : '', attachments));
+        return send(response, 200, await agent.send(message.session, typeof message.text === 'string' ? message.text : '', attachments, parseProjectScope(message.scope)));
       }
       if (method === 'POST' && id === 'sessions' && section && item === 'stop') { await agent.stop(section); return send(response, 200, { stopped: true }); }
     }

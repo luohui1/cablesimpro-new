@@ -23,15 +23,15 @@ import { StepGroup } from './steps';
 const isNewChatView = (state: AssistantState) => state.thread.messages.length === 0 && (!state.thread.isLoading || state.threads.isLoading);
 const isHistoryLoadingView = (state: AssistantState) => state.thread.messages.length === 0 && state.thread.isLoading && !state.threads.isLoading;
 
-export function Thread({ notice }: { notice?: ReactNode }) {
+export function Thread({ notice, scoped = false, blocked = false }: { notice?: ReactNode; scoped?: boolean; blocked?: boolean }) {
   const empty = useAuiState(isNewChatView);
   return <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
     {empty
       ? <div className="flex min-h-0 flex-1 flex-col overflow-y-auto py-8">
-        <AgentEmpty title="今天要处理哪款电缆？" lead="导入结构表、按国标核对、算载流量、出规格书和计算书——交给我做，改动由你审。" className="2xl:max-w-4xl"
-          notice={notice} composer={<div className="flex flex-col gap-2"><Composer /><ImportDrop /></div>}
-          groups={STARTERS.map(group => ({ label: group.label, icon: group.icon, ...TILES[group.label],
-            tasks: <Starters first={ALL_STARTERS.indexOf(group.tasks[0])} count={group.tasks.length} /> }))} />
+        <AgentEmpty title={scoped ? "围绕当前工程继续" : "今天要处理哪款电缆？"} lead={scoped ? "解释保存结果，校核当前输入，或比较历史记录。改动先审，数值以求解器记录为准。" : "导入结构表、按国标核对、算载流量、出规格书和计算书。改动由你审。"} className="max-sm:[&>.grid]:grid-cols-1 2xl:max-w-4xl"
+          notice={notice} composer={<div className="flex flex-col gap-2"><Composer blocked={blocked} scoped={scoped} />{!scoped && !blocked && <ImportDrop />}</div>}
+          groups={scoped ? [] : STARTERS.map(group => ({ label: group.label, icon: group.icon, ...TILES[group.label],
+            tasks: <Starters first={ALL_STARTERS.indexOf(group.tasks[0])} count={group.tasks.length} disabled={blocked} /> }))} />
       </div>
       : <>
         {/* A new turn starts at the top of the page, and a conversation that is opened shows its latest turn from the person's words on,
@@ -51,7 +51,7 @@ export function Thread({ notice }: { notice?: ReactNode }) {
               className="absolute -top-12 left-1/2 z-10 -translate-x-1/2 rounded-full shadow-menu disabled:invisible xl:top-auto xl:bottom-1 xl:left-full xl:ml-3 xl:translate-x-0" />}>
               <Icon name="action/arrow-down" />
             </ThreadPrimitive.ScrollToBottom>
-            <Composer placeholder="接着交办，或追问这条结果" />
+            <Composer placeholder="接着交办，或追问这条结果" blocked={blocked} scoped={scoped} />
           </ThreadColumn>
         </div>
       </>}
@@ -96,28 +96,31 @@ function ImportDrop() {
 }
 
 /** The starting tasks of one group, each a task starter that sends its prompt when clicked. */
-function Starters({ first, count }: { first: number; count: number }) {
-  return <>{Array.from({ length: count }, (_, offset) => <ThreadPrimitive.SuggestionByIndex key={first + offset} index={first + offset} components={{ Suggestion: Starter }} />)}</>;
+function Starters({ first, count, disabled }: { first: number; count: number; disabled: boolean }) {
+  return <>{Array.from({ length: count }, (_, offset) => <ThreadPrimitive.SuggestionByIndex key={first + offset} index={first + offset} components={{ Suggestion: disabled ? DisabledStarter : Starter }} />)}</>;
 }
 
-function Starter() {
+function DisabledStarter() { return <Starter disabled />; }
+
+function Starter({ disabled = false }: { disabled?: boolean }) {
   const title = useAuiState(state => state.suggestion.title);
   const task = ALL_STARTERS.find(item => item.title === title);
   if (!task) return null;
-  return <SuggestionPrimitive.Trigger send render={<TaskStarter icon={task.icon} title={task.title} result={task.result} />} />;
+  return <SuggestionPrimitive.Trigger disabled={disabled} send render={<TaskStarter icon={task.icon} title={task.title} result={task.result} />} />;
 }
 
 // ---- The composer ----
 
-function Composer({ placeholder = '交办一件事，或把 Excel、CSV 结构表拖到这里' }: { placeholder?: string }) {
+function Composer({ placeholder, blocked, scoped }: { placeholder?: string; blocked: boolean; scoped: boolean }) {
+  const hint = placeholder ?? (scoped ? '询问当前工程，或从上方选择一个任务' : '交办一件事，或把 Excel、CSV 结构表拖到这里');
   return <ComposerPrimitive.Root>
-    <ComposerPrimitive.AttachmentDropzone render={<ComposerFrame />}>
+    <ComposerPrimitive.AttachmentDropzone disabled={blocked || scoped} render={<ComposerFrame />}>
       <div className="flex w-full flex-row flex-wrap items-center gap-2 px-1 empty:hidden">
         <ComposerPrimitive.Attachments>{() => <ComposerChip />}</ComposerPrimitive.Attachments>
       </div>
-      <ComposerPrimitive.Input className={composerInputClass} placeholder={placeholder} rows={1} autoFocus enterKeyHint="send" aria-label="给 Agent 的消息" />
+      <ComposerPrimitive.Input className={composerInputClass} placeholder={hint} rows={1} autoFocus={!blocked} disabled={blocked} enterKeyHint="send" aria-label="给 Agent 的消息" />
       <ComposerBar
-        start={<ComposerPrimitive.AddAttachment render={<ComposerAttach />} />}
+        start={scoped ? <span className="text-xs text-ink-2">模型可能收到工程资料 · 变更需批准</span> : <ComposerPrimitive.AddAttachment disabled={blocked} render={<ComposerAttach />} />}
         end={<>
           <AuiIf condition={state => state.thread.isRunning && state.thread.capabilities.cancel}><ComposerPrimitive.Cancel render={<ComposerStop />} /></AuiIf>
           <ComposerPrimitive.Send render={<ComposerSend title="发送；任务进行中发送会在当前一步做完后插话" />} />

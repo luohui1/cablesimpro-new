@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { Button } from '@/components/ui/button';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { CadPrototype, ProductCad } from '@shared/cad';
 
 function unpack(text: string, kind: 'positions' | 'triangles') {
@@ -21,11 +23,17 @@ function meshGeometry(prototype: CadPrototype) {
 }
 const MATERIAL_COLORS: Record<string, string> = { conductor: '#c7884b', conductor_screen: '#3b4651', insulation: '#eee8db', insulation_screen: '#3b4651', metallic_screen: '#b5784f', filler: '#d0d6d2', binder: '#9aaba7', bedding: '#7e929b', armour: '#8797a6', oversheath: '#243548' };
 
+const VIEWS = { iso: '自由视角', end: '端面 +Z', front: '正视 +Y', side: '侧视 +X' } as const;
+type CadView = keyof typeof VIEWS;
+
 /** `background` is the colour the view is cleared to; without it the view is transparent and the surface behind it shows.
  *  `className` replaces the default frame (`cad-viewport`, a fixed-height box) when the caller sizes the view itself. */
-export function CadViewport({ data, cutaway, selected, background, className = 'cad-viewport' }: { data: ProductCad; cutaway: boolean; selected: string; background?: string; className?: string }) {
+export function CadViewport({ data, cutaway, selected, background, navigation = false, className = 'cad-viewport' }: { data: ProductCad; cutaway: boolean; selected: string; background?: string; navigation?: boolean; className?: string }) {
   const container = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
+  const [view, setView] = useState<CadView>('iso');
+  const currentView = useRef<CadView>('iso');
+  const fit = useRef<((view: CadView) => void) | null>(null);
   useEffect(() => {
     if (!container.current) return;
     const element = container.current;
@@ -75,35 +83,78 @@ export function CadViewport({ data, cutaway, selected, background, className = '
       const centre = bounds.getCenter(new THREE.Vector3());
       const span = bounds.getSize(new THREE.Vector3()).length();
       if (!Number.isFinite(span) || span <= 0) throw new Error('CAD 实体范围无效。');
-      const camera = new THREE.PerspectiveCamera(35, 1, span / 1000, span * 20);
-      camera.position.copy(centre).add(new THREE.Vector3(span * .9, span * .55, span * 1.2));
-      camera.lookAt(centre);
-      controls = new OrbitControls(camera, renderer.domElement); controls.target.copy(centre); controls.enableDamping = false;
+      const perspective = new THREE.PerspectiveCamera(35, 1, span / 1000, span * 20);
+      const orthographic = new THREE.OrthographicCamera(-1, 1, 1, -1, span / 1000, span * 20);
+      let camera: THREE.PerspectiveCamera | THREE.OrthographicCamera = perspective;
+      let orbit: OrbitControls<THREE.PerspectiveCamera | THREE.OrthographicCamera> | undefined;
       const draw = () => renderer?.render(scene, camera);
-      controls.addEventListener('change', draw);
-      const resize = () => {
-        if (!renderer || !controls) return;
+      const resize = (requested?: CadView) => {
+        if (!renderer) return;
         const width = element.clientWidth, height = element.clientHeight;
-        renderer.setSize(width, height); camera.aspect = width / Math.max(1, height);
-        // Fit all visible bounding-box corners to both dimensions after a resize.
-        const direction = camera.position.clone().sub(centre).normalize();
+        if (!width || !height) return;
+        renderer.setSize(width, height);
+        const aspect = width / height;
+        const preset = requested ?? (!orbit ? currentView.current : undefined);
+        const direction = preset === 'end' ? new THREE.Vector3(0, 0, 1) : preset === 'front' ? new THREE.Vector3(0, 1, 0)
+          : preset === 'side' ? new THREE.Vector3(1, 0, 0) : preset === 'iso' ? new THREE.Vector3(.9, .55, 1.2).normalize()
+            : camera.position.clone().sub(orbit?.target ?? centre).normalize();
+        if (preset) {
+          camera = preset === 'iso' ? perspective : orthographic;
+          camera.up.set(0, preset === 'front' || preset === 'side' ? 0 : 1, preset === 'front' || preset === 'side' ? 1 : 0);
+        }
         const right = new THREE.Vector3().crossVectors(camera.up, direction).normalize();
         const up = new THREE.Vector3().crossVectors(direction, right).normalize();
-        const vertical = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-        const horizontal = vertical * camera.aspect;
-        let distance = 0;
+        const vertical = Math.tan(THREE.MathUtils.degToRad(perspective.fov / 2));
+        let distance = 0, extent = 0;
         for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) for (const z of [bounds.min.z, bounds.max.z]) {
           const corner = new THREE.Vector3(x, y, z).sub(centre);
-          distance = Math.max(distance, corner.dot(direction) + Math.max(Math.abs(corner.dot(right)) / horizontal, Math.abs(corner.dot(up)) / vertical));
+          const halfHeight = Math.max(Math.abs(corner.dot(right)) / aspect, Math.abs(corner.dot(up)));
+          distance = Math.max(distance, corner.dot(direction) + halfHeight / vertical);
+          extent = Math.max(extent, halfHeight);
         }
-        camera.position.copy(centre).addScaledVector(direction, distance * 1.16);
-        controls.target.copy(centre); controls.update(); camera.updateProjectionMatrix(); draw();
+        if (camera === perspective) {
+          perspective.aspect = aspect;
+          camera.position.copy(centre).addScaledVector(direction, Math.max(distance * 1.16, span / 100));
+        } else {
+          const half = Math.max(extent * 1.16, span / 1000);
+          Object.assign(orthographic, { left: -half * aspect, right: half * aspect, top: half, bottom: -half, zoom: 1 });
+          camera.position.copy(centre).addScaledVector(direction, span * 2);
+        }
+        if (preset) {
+          orbit?.dispose();
+          orbit = new OrbitControls(camera, renderer.domElement);
+          controls = orbit;
+          orbit.enableDamping = false;
+          orbit.enableRotate = preset === 'iso';
+          orbit.addEventListener('change', draw);
+        }
+        if (!orbit) return;
+        orbit.target.copy(centre);
+        camera.updateProjectionMatrix();
+        orbit.update();
+        draw();
       };
-      observer = new ResizeObserver(resize); observer.observe(element); resize(); setError('');
+      fit.current = resize;
+      observer = new ResizeObserver(() => resize()); observer.observe(element); resize(); setError('');
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
-    return () => { observer?.disconnect(); controls?.dispose(); geometries.forEach(item => item.dispose()); materials.forEach(item => item.dispose()); renderer?.dispose(); renderer?.domElement.remove(); };
+    return () => { fit.current = null; observer?.disconnect(); controls?.dispose(); geometries.forEach(item => item.dispose()); materials.forEach(item => item.dispose()); renderer?.dispose(); renderer?.domElement.remove(); };
   }, [data, cutaway, selected, background]);
-  return <><div className={className} ref={container} role="img" aria-label="CadQuery 生成的电缆 CAD 实体" />{error && <p role="alert" className="absolute inset-x-3 top-3 z-10 m-0 rounded-nav bg-error-fill px-3 py-2 text-sm text-error">三维显示不可用：{error}仍可下载原始 STEP 文件。</p>}</>;
+  const setPreset = (next: CadView) => {
+    currentView.current = next;
+    setView(next);
+    fit.current?.(next);
+  };
+  return <>
+    <div className={className} ref={container} role="img" aria-label="CadQuery 生成的电缆 CAD 实体" />
+    {navigation && !error && <div className="absolute inset-x-3 bottom-3 ml-auto flex w-fit max-w-full flex-wrap items-center justify-end gap-1 rounded-lg border border-line bg-surface p-1 shadow-menu" data-cad-view={view}>
+      <ToggleGroup value={[view]} onValueChange={next => { if (next[0] && Object.hasOwn(VIEWS, next[0])) setPreset(next[0] as CadView); }} aria-label="三维相机方向">
+        {Object.entries(VIEWS).map(([value, label]) => <ToggleGroupItem key={value} value={value}>{label}</ToggleGroupItem>)}
+      </ToggleGroup>
+      <Button variant="ghost" size="sm" onClick={() => setPreset(view)}>复位视角</Button>
+      <span className="px-2 text-xs text-ink-2">{view === 'iso' ? '透视' : '正交'} · mm · 只读</span>
+    </div>}
+    {error && <p role="alert" className="absolute inset-x-3 top-3 z-10 m-0 rounded-nav bg-error-fill px-3 py-2 text-sm text-error">三维显示不可用：{error}仍可下载原始 STEP 文件。</p>}
+  </>;
 }
 
 export function download(text: string, filename: string, mime: string) {

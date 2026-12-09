@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { str, type Schema } from '@earendil-works/pi-schema';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { StudioError } from './core.ts';
-import type { Studio } from './operations.ts';
+import type { AgentProjectScope } from '../shared/types.ts';
+import { assertScopedTool, scopedOperation } from './agent-scope.ts';
+import type { Operation, Studio } from './operations.ts';
 
 /** A result longer than this is cut: the model's context and the session file are not a place for a mesh or a table of hundreds of rows. */
 const OUTPUT_LIMIT = 24_000;
@@ -58,13 +60,25 @@ export function shortened(text: string): string {
 }
 
 /** One tool for every operation that has a tool name and that the agent may run. Calls run one at a time, in the order the model gives them. */
-export function operationTools(studio: Studio, conversation: () => string): ToolDefinition[] {
-  return studio.agentOperations().map(operation => ({
+export interface ScopedApproval {
+  assert(id: string, operation: Operation, params: Record<string, unknown>): void;
+  forget(id: string): void;
+}
+
+export function operationTools(studio: Studio, conversation: () => string, scope?: AgentProjectScope, approval?: ScopedApproval): ToolDefinition[] {
+  return studio.agentOperations().filter(operation => !scope || scopedOperation(operation)).map(operation => ({
     name: operation.tool!, label: operation.title, description: operation.description, parameters: schema(operation.parameters),
     executionMode: 'sequential' as const,
-    execute: async (_id: string, params: Record<string, unknown>, signal: AbortSignal | undefined) => {
+    execute: async (id: string, params: Record<string, unknown>, signal: AbortSignal | undefined) => {
       try {
-        const result = await studio.invoke(operation.id, params, { by: 'agent', task_id: conversation(), signal });
+        const assertScope = scope ? () => {
+          assertScopedTool(studio, scope, operation, params);
+          if (operation.kind === 'write') {
+            if (!approval) throw new StudioError({ code: 'APPROVAL_MISSING', message: '这项改动没有本次审阅的批准。' }, 403);
+            approval.assert(id, operation, params);
+          }
+        } : undefined;
+        const result = await studio.invoke(operation.id, params, { by: 'agent', task_id: conversation(), signal, assertScope });
         const card = operation.card?.(params, result);
         const notes = operation.notes?.(params, result);
         const told = JSON.stringify(scrubValue(operation.brief ? operation.brief(result) : result, [studio.home])) ?? 'null';
@@ -72,6 +86,8 @@ export function operationTools(studio: Studio, conversation: () => string): Tool
                  details: { ...(card ? { card } : {}), ...(notes?.length ? { notes } : {}) } };
       } catch (error) {
         throw new Error(failureText(error, [studio.home]));
+      } finally {
+        approval?.forget(id);
       }
     },
   } satisfies ToolDefinition));

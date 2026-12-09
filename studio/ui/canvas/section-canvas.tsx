@@ -366,10 +366,17 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
     }));
   })() : null;
 
-  const drawing = <div ref={host} data-gpu={gpu} tabIndex={0}
-    className={cn('absolute inset-0 touch-none overflow-hidden outline-none select-none active:cursor-grabbing', edit && hovered ? 'cursor-move' : 'cursor-grab')}
+  const drawing = <div ref={host} data-gpu={gpu} tabIndex={0} aria-label="二维敷设断面，X 横向、Z 向上，Home 适合窗口"
+    className={cn('absolute inset-0 touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing', edit && hovered ? 'cursor-move' : 'cursor-grab')}
     onKeyDown={event => {
-      if (!edit || !selected || event.target !== event.currentTarget) return;
+      if (event.target !== event.currentTarget) return;
+      if (event.key === 'Home' && live.current) {
+        event.preventDefault();
+        moved.current = false;
+        glide(home(lens));
+        return;
+      }
+      if (!edit || !selected) return;
       const stride = event.shiftKey ? 5 : 1;
       if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
         event.preventDefault();
@@ -531,7 +538,9 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
       stops={ticks.map(position => (shaded ? ramp.field(position) : ramp.css(position)))} strength={shaded && dark ? DARK_SOIL : 1}
       lines={shaded && layers.isotherms ? STEP_K : undefined} /> : undefined}
     status={<>
-      <span>视图：{lens === 'overview' ? '全景' : '电缆簇'}</span>
+      <span>二维正交 X–Z · 坐标 m</span>
+      <span>{edit ? '可编辑敷设尺寸' : '只读视图'}</span>
+      {camera && <span>网格 {compact(gridStep(camera.scale))} m</span>}
       {gpu === 'none' ? <span>这台设备不能用 GPU 绘图，温度场没有显示</span> : notice && <span>{notice}</span>}
       {status}
     </>}>

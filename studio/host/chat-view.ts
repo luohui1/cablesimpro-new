@@ -71,6 +71,9 @@ export function chatMessages(input: ViewInput): ChatMessage[] {
       if (block.type === 'text' && block.text?.trim()) {
         target.parts.push({ type: 'text', text: block.text });
       } else if (block.type === 'toolCall' && block.id && block.name) {
+        // The runtime can publish a saved assistant message before clearing the same streaming snapshot.
+        // Reuse the saved step and its result rather than showing the proposal twice.
+        if (steps.has(block.id)) continue;
         const args = block.arguments ?? {};
         const shown = input.describe(block.name, args);
         const step: ChatStep = { type: 'step', id: block.id, tool: block.name, label: shown.label, status: 'running', ...(shown.target ? { target: shown.target } : {}) };

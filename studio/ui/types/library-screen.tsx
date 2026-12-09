@@ -8,16 +8,18 @@ import type { ReviewState, SeriesSummary, SeriesView, SpecRow } from '@shared/ty
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Icon, Spinner } from '@/kit/icon';
 import { ReviewMark, VerdictBar } from '@/kit/marks';
 import { DataTable, type Column } from '@/kit/workbench/data-table';
-import { PageHeader, Toolbar } from '@/kit/workbench/page';
+import { PageHeader } from '@/kit/workbench/page';
 import { EmptyState } from '@/kit/workbench/premise';
 import { api } from '@/state/api';
 import { useProductLibrary } from '@/state/queries';
 import { TypeFrame } from './frame';
+import { Pick } from './forms';
 import { lastOpened, ORIGIN_NAMES, originOf, rememberOpened } from './model';
 
 type Row = SpecRow & { series: string };
@@ -26,6 +28,9 @@ const CORES: Record<number, string> = { 1: '单芯', 3: '三芯' };
 const ORIGIN_ORDER = ['factory', 'public', 'demo'];
 const seriesOrigin = (series: SeriesSummary) => originOf(series.origin);
 const dimension = (row: SpecRow, key: string) => row.dimensions?.[key]?.value ?? null;
+const voltageKey = (series: SeriesSummary) => `${series.u0_v}/${series.u_v ?? ''}`;
+const voltageLabel = (series: SeriesSummary) => `${compact(series.u0_v / 1000)}/${series.u_v == null ? '—' : compact(series.u_v / 1000)} kV`;
+const coreLabel = (cores: number) => CORES[cores] ?? `${cores} 芯`;
 
 // Dimensions to one decimal as a catalogue prints them; resistance to four significant figures; weight whole.
 const COLUMNS: Column<Row>[] = [
@@ -44,7 +49,7 @@ const COLUMNS: Column<Row>[] = [
 function SeriesHeader({ series }: { series: SeriesSummary }) {
   return <span className="flex min-w-0 items-center gap-3">
     <span className="truncate font-medium text-ink">{series.name}</span>
-    <span className="shrink-0 text-ink-2">{compact(series.u0_v / 1000)}/{series.u_v == null ? '—' : compact(series.u_v / 1000)} kV · {CORES[series.cores] ?? `${series.cores} 芯`}</span>
+    <span className="shrink-0 text-ink-2">{voltageLabel(series)} · {coreLabel(series.cores)}</span>
   </span>;
 }
 
@@ -58,6 +63,8 @@ export function LibraryScreen() {
   const [query, setQuery] = useState('');
   const [origin, setOrigin] = useState('all');
   const [review, setReview] = useState<'all' | ReviewState>('all');
+  const [voltage, setVoltage] = useState('all');
+  const [cores, setCores] = useState('all');
   const [selected, setSelected] = useState(lastOpened);
   const [opened, setOpened] = useState<string[] | null>(null);
 
@@ -65,17 +72,22 @@ export function LibraryScreen() {
   const normalised = raw.replace(/[x*]/g, '×');
   const has = (haystack: string) => !raw || haystack.includes(raw) || haystack.includes(normalised);
   const filtering = Boolean(raw) || review !== 'all';
-  const narrowed = filtering || origin !== 'all';
+  const classificationCount = Number(voltage !== 'all') + Number(cores !== 'all');
+  const narrowed = filtering || origin !== 'all' || classificationCount > 0;
+  const matchesSeries = (item: SeriesSummary) => (origin === 'all' || seriesOrigin(item) === origin)
+    && (voltage === 'all' || voltageKey(item) === voltage) && (cores === 'all' || String(item.cores) === cores);
   // With nothing opened by hand, the series of the size opened last is open, or else the first one.
-  const initial = list.find(item => selected.startsWith(`${item.id}.`))?.id ?? list[0]?.id;
+  const firstMatching = list.find(matchesSeries);
+  const initial = list.find(item => matchesSeries(item) && selected.startsWith(`${item.id}.`))?.id ?? firstMatching?.id;
+  const defaultOpened = initial === undefined ? [] : [initial];
   const groups = list.flatMap((item, index) => {
-    if (origin !== 'all' && seriesOrigin(item) !== origin) return [];
+    if (!matchesSeries(item)) return [];
     const loaded = views[index]?.data;
     const rows: Row[] = (loaded?.specs ?? []).map(row => ({ ...row, series: item.id }));
     const seriesHit = has(`${item.name} ${item.manufacturer} ${item.designation}`.toLowerCase());
     const shown = rows.filter(row => (review === 'all' || row.review === review) && (seriesHit || has(`${row.key} ${row.name}`.toLowerCase())));
     if (filtering && loaded && shown.length === 0) return [];
-    const isOpen = filtering || (opened ?? [initial]).includes(item.id);
+    const isOpen = filtering || (opened ?? defaultOpened).includes(item.id);
     return [{
       key: item.id,
       header: <SeriesHeader series={item} />,
@@ -90,7 +102,7 @@ export function LibraryScreen() {
       rows: shown,
       open: isOpen,
       onToggle: () => setOpened(current => {
-        const base = current ?? [initial];
+        const base = current ?? defaultOpened;
         return base.includes(item.id) ? base.filter(id => id !== item.id) : [...base, item.id];
       }),
     }];
@@ -98,7 +110,12 @@ export function LibraryScreen() {
 
   const total = list.reduce((sum, item) => sum + item.specs, 0);
   const origins = ORIGIN_ORDER.filter(key => list.some(item => seriesOrigin(item) === key));
-  const clear = () => { setQuery(''); setOrigin('all'); setReview('all'); };
+  const voltageOptions = [{ value: 'all', label: '全部电压' }, ...[...new Map(list.map(item => [voltageKey(item), item])).values()]
+    .sort((a, b) => a.u0_v - b.u0_v || (a.u_v ?? 0) - (b.u_v ?? 0))
+    .map(item => ({ value: voltageKey(item), label: voltageLabel(item) }))];
+  const coreOptions = [{ value: 'all', label: '全部芯数' }, ...[...new Set(list.map(item => item.cores))]
+    .sort((a, b) => a - b).map(count => ({ value: String(count), label: coreLabel(count) }))];
+  const clear = () => { setQuery(''); setOrigin('all'); setReview('all'); setVoltage('all'); setCores('all'); setOpened(null); };
   const open = (row: Row) => {
     rememberOpened(row.id);
     setSelected(row.id);
@@ -130,20 +147,36 @@ export function LibraryScreen() {
     <PageHeader title="型号库" marks={list.length > 0 ? <Badge variant="secondary">{list.length} 个系列 · {total} 个规格</Badge> : undefined}
       actions={<Button variant="outline" onClick={() => void navigate({ to: '/library/new', search: {} })}><Icon name="action/add" data-icon="inline-start" />新建型号</Button>}
       primary={<Button onClick={() => void navigate({ to: '/library/import' })}><Icon name="action/import" data-icon="inline-start" />导入结构表</Button>} />
-    <Toolbar>
-      <InputGroup className="w-72">
+    <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-2 sm:px-4">
+      <InputGroup className="w-72 max-w-full">
         <InputGroupAddon><Icon name="action/search" /></InputGroupAddon>
         <InputGroupInput placeholder="搜索型号、规格或制造商" aria-label="搜索型号库" value={query} onChange={event => setQuery(event.target.value)} />
       </InputGroup>
-      {origins.length > 1 && <ToggleGroup value={[origin]} onValueChange={value => setOrigin(value[0] ?? 'all')} aria-label="来源" className="ml-2">
+      {origins.length > 1 && <ToggleGroup value={[origin]} onValueChange={value => setOrigin(value[0] ?? 'all')} aria-label="来源" className="max-w-full flex-wrap">
         <ToggleGroupItem value="all">全部</ToggleGroupItem>
         {origins.map(key => <ToggleGroupItem key={key} value={key}>{ORIGIN_NAMES[key]}</ToggleGroupItem>)}
       </ToggleGroup>}
-      <ToggleGroup value={[review]} onValueChange={value => setReview((value[0] ?? 'all') as 'all' | ReviewState)} aria-label="审核状态" className="ml-2">
+      <ToggleGroup value={[review]} onValueChange={value => setReview((value[0] ?? 'all') as 'all' | ReviewState)} aria-label="审核状态" className="max-w-full flex-wrap">
         <ToggleGroupItem value="all">全部状态</ToggleGroupItem>
         {Object.entries(REVIEW_NAMES).map(([key, name]) => <ToggleGroupItem key={key} value={key}>{name}</ToggleGroupItem>)}
       </ToggleGroup>
-    </Toolbar>
+      {list.length > 0 && <Popover>
+        <PopoverTrigger render={<Button variant="outline" size="sm" />}>
+          型号筛选{classificationCount > 0 && <span className="tabular-nums">· {classificationCount}</span>}
+        </PopoverTrigger>
+        <PopoverContent align="start" className="p-3">
+          <PopoverTitle>型号筛选</PopoverTitle>
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-ink-2">额定电压 U₀/U</span>
+            <Pick label="额定电压 U₀/U" value={voltage} options={voltageOptions} onValueChange={value => { setVoltage(value); setOpened(null); }} />
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-ink-2">芯数</span>
+            <Pick label="芯数" value={cores} options={coreOptions} onValueChange={value => { setCores(value); setOpened(null); }} />
+          </div>
+        </PopoverContent>
+      </Popover>}
+    </div>
     {body}
   </TypeFrame>;
 }
