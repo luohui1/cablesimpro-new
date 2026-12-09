@@ -1,5 +1,6 @@
 // The plugin-built solid shown with three.js: published display meshes only, never a locally invented shape.
 import { Ruler, ZoomIn, ZoomOut } from 'lucide-react';
+import { WorkspaceIcon } from '@/kit/icon';
 import { animate } from 'motion';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -54,7 +55,7 @@ function CadDimensions({ model, view, selected, isolated, single, cutaway }: {
     { label: '名义截取长度', value: length === undefined ? '未提供' : `${length} mm` },
   ];
   return <Popover>
-    <PopoverTrigger render={<Button variant="ghost" size="sm" />}><Ruler data-icon="inline-start" />检查数据</PopoverTrigger>
+    <PopoverTrigger render={<Button variant="ghost" size="sm" />}><WorkspaceIcon name="tool/dimension" data-icon="inline-start" fallback={<Ruler data-icon="inline-start" />} />检查数据</PopoverTrigger>
     <PopoverContent align="end" side="top" className="max-h-80 w-72 overflow-y-auto gap-3 p-4" aria-label="模型检查数据">
       <h2 className="m-0 text-sm font-medium text-ink">模型检查数据</h2>
       <dl className="m-0 grid gap-2 text-xs tabular-nums">
@@ -481,9 +482,9 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       </ToggleGroup>
       <Separator orientation="vertical" className="mx-1 hidden h-5 sm:block" />
       <div className="flex items-center">
-        <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="缩小模型" onClick={() => zoom.current?.(1 / 1.2)} />}><ZoomOut /></TooltipTrigger>
+        <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="缩小模型" onClick={() => zoom.current?.(1 / 1.2)} />}><WorkspaceIcon name="tool/zoom-out" fallback={<ZoomOut />} /></TooltipTrigger>
           <TooltipContent>缩小模型</TooltipContent></Tooltip>
-        <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="放大模型" onClick={() => zoom.current?.(1.2)} />}><ZoomIn /></TooltipTrigger>
+        <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="放大模型" onClick={() => zoom.current?.(1.2)} />}><WorkspaceIcon name="tool/zoom-in" fallback={<ZoomIn />} /></TooltipTrigger>
           <TooltipContent>放大模型</TooltipContent></Tooltip>
         <Button variant="ghost" size="sm" onClick={() => setPreset(view)}>复位视角</Button>
       </div>

@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils"
 
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
+import { WorkspaceIcon } from "@/kit/icon"
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
@@ -68,8 +69,7 @@ function DialogContent({
               />
             }
           >
-            <XIcon
-            />
+            <WorkspaceIcon name="action/close" fallback={<XIcon />} />
             <span className="sr-only">关闭</span>
           </DialogPrimitive.Close>
         )}

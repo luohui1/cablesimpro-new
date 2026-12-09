@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react"
+import { WorkspaceIcon } from "@/kit/icon"
 import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { cn } from "@/lib/utils"
 
@@ -49,7 +50,7 @@ function SelectTrigger({
       {children}
       <SelectPrimitive.Icon
         render={
-          <ChevronDownIcon className="pointer-events-none size-4 text-ink-2" />
+          <WorkspaceIcon name="action/chevron-down" className="pointer-events-none size-4 text-ink-2" fallback={<ChevronDownIcon className="pointer-events-none size-4 text-ink-2" />} />
         }
       />
     </SelectPrimitive.Trigger>
@@ -133,7 +134,7 @@ function SelectItem({
           <span className="pointer-events-none absolute right-2 flex size-4 items-center justify-center" />
         }
       >
-        <CheckIcon className="pointer-events-none" />
+        <WorkspaceIcon name="action/check" className="pointer-events-none" fallback={<CheckIcon className="pointer-events-none" />} />
       </SelectPrimitive.ItemIndicator>
     </SelectPrimitive.Item>
   )
@@ -165,7 +166,7 @@ function SelectScrollUpButton({
       )}
       {...props}
     >
-      <ChevronUpIcon />
+      <WorkspaceIcon name="action/chevron-up" fallback={<ChevronUpIcon />} />
     </SelectPrimitive.ScrollUpArrow>
   )
 }
@@ -183,7 +184,7 @@ function SelectScrollDownButton({
       )}
       {...props}
     >
-      <ChevronDownIcon />
+      <WorkspaceIcon name="action/chevron-down" fallback={<ChevronDownIcon />} />
     </SelectPrimitive.ScrollDownArrow>
   )
 }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -19,6 +19,7 @@ test('operation registry and the restricted skill reader have supported action i
       assert.notEqual(toolAction(name).family, 'other', `${name} must map to a real action family`);
       assert.notEqual(icon, 'agent/step-run', `${name} must map to a semantic icon`);
       assert.ok(iconExists(icon), `${name}: missing design/icons/${icon}.svg`);
+      assert.ok(iconExists(`agent-custom/${icon.replace('/', '-')}`), `${name}: missing original Agent artwork`);
     }
   } finally {
     await app.close();
@@ -43,4 +44,23 @@ test('action families are based on stable tool identities, never the state or tr
   assert.equal(toolAction('set_conditions').family, 'change');
   assert.equal(toolAction('export_report').family, 'deliver');
   assert.equal(toolAction('运行校核').family, 'other');
+});
+
+test('Agent icon artwork uses the native 24px stroke system without copied or linked paths', () => {
+  const dir = new URL('../../design/icons/agent-custom/', import.meta.url);
+  const assets = readdirSync(dir).filter(file => file.endsWith('.svg'));
+  const artwork = assets.map(file => {
+    const svg = readFileSync(new URL(file, dir), 'utf8');
+    for (const attribute of ['viewBox="0 0 24 24"', 'fill="none"', 'stroke="currentColor"', 'stroke-width="1.5"']) {
+      assert.ok(svg.includes(attribute), `${file} is missing ${attribute}`);
+    }
+    assert.doesNotMatch(svg, /<(script|style|image|foreignObject|use)\b|(?:href|on\w+)\s*=/i, file);
+    const vector = (markup: string) => markup.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '').replace(/<title>[\s\S]*?<\/title>/, '').replace(/\s+/g, '');
+    const separator = file.indexOf('-');
+    const previous = new URL(`../${file.slice(0, separator)}/${file.slice(separator + 1)}`, dir);
+    if (existsSync(previous)) assert.notEqual(vector(svg), vector(readFileSync(previous, 'utf8')), file);
+    return vector(svg);
+  });
+  assert.ok(artwork.length >= 70);
+  assert.equal(new Set(artwork).size, artwork.length);
 });

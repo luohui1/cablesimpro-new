@@ -80,7 +80,7 @@
 | `disclosure`：`Disclosure` `DisclosurePanel` `DisclosureMore` `DisclosureRoot` | 面板里点开才看的分组（损耗、热阻、已通过的核对项），“其余 N 项” |
 | `metric`：`Metric` `LimitMeter` `MetricGroup` | 一屏的主数字；数值对着它的限值；几个一起读的数放进一个框 |
 | `properties`：`PropertyGroup` `PropertyList` | 名称、数值、单位三列对齐 |
-| `icon`：`Icon` `ProductMark` `Spinner` | 自有图标 `design/icons`（`group/name`） |
+| `icon`：`Icon` `ProductMark` `Spinner` | 自有图标 `design/icons`（`group/name`）；Agent 工作区按同一语义键加载 `agent-custom/group-name.svg`，品牌图形不换 |
 
 接 assistant-ui 时：叶子部件都收任意属性，可放进原语的 `render={…}`（如 `<ComposerPrimitive.Send render={<ComposerSend />} />`）；只收 `className` 的原语用 `composerInputClass`。
 

@@ -2,6 +2,7 @@
 // Base Nova registry slots and Base UI collapsible; local tokens, waiting state and reduced-motion handling.
 import * as React from "react"
 import { ChevronRightIcon } from "lucide-react"
+import { WorkspaceIcon } from "@/kit/icon"
 import { cn } from "@/lib/utils"
 
 import {
@@ -121,7 +122,7 @@ function TraceCollapsibleTrigger({
     >
       {children}
       <TraceIcon className="transition-transform duration-std motion-reduce:transition-none group-aria-expanded/trace-collapsible-trigger:rotate-90">
-        <ChevronRightIcon />
+        <WorkspaceIcon name="action/chevron-right" fallback={<ChevronRightIcon />} />
       </TraceIcon>
     </CollapsibleTrigger>
   )

@@ -4,6 +4,7 @@ import * as React from "react"
 import { Command as CommandPrimitive } from "cmdk"
 import { cn } from "@/lib/utils"
 import { SearchIcon } from "lucide-react"
+import { WorkspaceIcon } from "@/kit/icon"
 
 import {
   Dialog,
@@ -82,7 +83,7 @@ function CommandInput({
           {...props}
         />
         <InputGroupAddon>
-          <SearchIcon />
+          <WorkspaceIcon name="action/search" fallback={<SearchIcon />} />
         </InputGroupAddon>
       </InputGroup>
     </div>

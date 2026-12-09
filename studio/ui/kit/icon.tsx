@@ -1,7 +1,12 @@
 // The repository's own icons (design/icons/<group>/<name>.svg): a 24 px grid, 1.5 px stroke, drawn in the text colour.
-// Every icon on a kit part comes from here; lucide-react only fills a gap the set has (the sun of the theme switch).
-import type { SVGProps } from 'react';
+// Agent artwork is chosen by the workspace, not by the message, label or server payload.
+import { createContext, useContext, type ReactNode, type SVGProps } from 'react';
 import { cn } from '@/lib/utils';
+
+const AgentArtwork = createContext(false);
+export function AgentIconScope({ enabled, children }: { enabled: boolean; children: ReactNode }) {
+  return <AgentArtwork.Provider value={enabled}>{children}</AgentArtwork.Provider>;
+}
 
 const sources = import.meta.glob('../../../design/icons/*/*.svg', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 
@@ -11,12 +16,25 @@ const ICONS: Record<string, string> = Object.fromEntries(Object.entries(sources)
   svg.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '').replace(/<title>[\s\S]*?<\/title>/, ''),
 ]));
 
-/** `name` is group/name, for example `calc/ampacity`. Sizes: size-4 in text and buttons, size-5 in tiles. */
-export function Icon({ name, className, ...props }: { name: string } & Omit<SVGProps<SVGSVGElement>, 'dangerouslySetInnerHTML'>) {
-  const body = ICONS[name];
+type IconProps = { name: string } & Omit<SVGProps<SVGSVGElement>, 'dangerouslySetInnerHTML'>;
+
+function original(name: string) {
+  return `agent-custom/${name.replace('/', '-')}`;
+}
+
+/** `name` remains the semantic key (for example calc/ampacity), independent of artwork. */
+export function Icon({ name, className, ...props }: IconProps) {
+  const custom = useContext(AgentArtwork) && Object.hasOwn(ICONS, original(name));
+  const body = ICONS[custom ? original(name) : name];
   if (!body) throw new Error(`缺少图标：${name}`);
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"
-    aria-hidden="true" data-icon={name} className={cn('size-4 shrink-0', className)} {...props} dangerouslySetInnerHTML={{ __html: body }} />;
+    aria-hidden="true" data-icon={name} data-icon-artwork={custom ? 'agent-original' : 'studio'} className={cn('size-4 shrink-0', className)} {...props} dangerouslySetInnerHTML={{ __html: body }} />;
+}
+
+/** Re-skin the embedded shadcn control in Agent, without changing its Workbench icon or behaviour. */
+export function WorkspaceIcon({ fallback, ...props }: IconProps & { fallback: ReactNode }) {
+  const enabled = useContext(AgentArtwork);
+  return enabled && Object.hasOwn(ICONS, original(props.name)) ? <Icon {...props} /> : fallback;
 }
 
 /** The product mark: a cable in section. */

@@ -27,7 +27,7 @@ SOFTWARE.
 // https://r.assistant-ui.com/styles/base-nova/elements-run-activity.json
 // The Studio already has the Base UI collapsible wrapper and shimmer utility.
 import type { ComponentProps, ReactNode } from 'react';
-import { ChevronRightIcon } from 'lucide-react';
+import { Icon } from '@/kit/icon';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 
@@ -81,7 +81,7 @@ export function RunActivity({
         )}>
           {leading}
           {summary}
-          <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-ink-3 transition-transform duration-fast group-aria-expanded/trigger:rotate-90 motion-reduce:transition-none" />
+          <Icon name="action/chevron-right" className="size-3.5 shrink-0 text-ink-3 transition-transform duration-fast group-aria-expanded/trigger:rotate-90 motion-reduce:transition-none" />
         </CollapsibleTrigger>
         <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-height duration-std data-[ending-style]:h-0 data-[starting-style]:h-0 motion-reduce:transition-none">
           <ol className="my-0 ms-3 flex min-w-0 list-none flex-col gap-2 border-s border-line ps-3 pt-2 pb-1 text-sm wrap-anywhere">

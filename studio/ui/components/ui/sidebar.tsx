@@ -8,6 +8,7 @@ import { useRender } from "@base-ui/react/use-render"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 import { PanelLeftIcon } from "lucide-react"
+import { WorkspaceIcon } from "@/kit/icon"
 
 import { useIsMobile } from "@/hooks/use-mobile"
 import { Button } from "@/components/ui/button"
@@ -226,7 +227,7 @@ function SidebarTrigger({
       }}
       {...props}
     >
-      <PanelLeftIcon />
+      <WorkspaceIcon name="nav/sidebar" fallback={<PanelLeftIcon />} />
       <span className="sr-only">切换工程侧栏</span>
     </Button>
   )

@@ -1,10 +1,10 @@
 // Grouped, functional links for the shadcn workspace sidebar.
 import { Link, useRouterState } from '@tanstack/react-router';
-import { Archive, FilePlus2, Files, Folder, History, House, Layers3, Lightbulb, MessageCircle, Search, Upload } from 'lucide-react';
+import { FilePlus2, Files, Folder, History, House, Layers3, Lightbulb, Upload } from 'lucide-react';
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/components/ui/sidebar';
-import { Spinner } from '@/kit/icon';
+import { Icon, Spinner } from '@/kit/icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useChats, useProjects } from '@/state/queries';
 export type SideAt = { kind: 'library' } | { kind: 'series'; id: string } | { kind: 'project'; id?: string; creating?: boolean } | { kind: 'none' };
@@ -72,7 +72,7 @@ export function AgentSide() {
   return <nav aria-label="Agent 对话导航" className="px-1">
     <div className="p-2 pt-0 group-data-[collapsible=icon]:hidden">
       <InputGroup>
-        <InputGroupAddon><Search /></InputGroupAddon>
+        <InputGroupAddon><Icon name="action/search" /></InputGroupAddon>
         <InputGroupInput aria-label="搜索对话" placeholder="搜索对话" value={search} onChange={event => setSearch(event.target.value)} />
       </InputGroup>
     </div>
@@ -82,9 +82,9 @@ export function AgentSide() {
           {chats.isError ? '无法读取对话' : search ? '没有匹配的对话' : '还没有保存的对话'}
         </SidebarMenuItem>}
     </Group> : groups.map(group => group.chats.length > 0 && <Group key={group.name} title={group.name}>
-      {group.chats.map(chat => <Entry key={chat.id} name={chat.title || '新对话'} icon={<MessageCircle />} running={chat.running}
+      {group.chats.map(chat => <Entry key={chat.id} name={chat.title || '新对话'} icon={<Icon name="agent/message" />} running={chat.running}
         active={path === `/chat/${chat.id}`} render={<Link to="/chat/$sessionId" params={{ sessionId: chat.id }} />} />)}
     </Group>)}
-    <Group title="工程"><Entry name="运行记录" icon={<Archive />} render={<Link to="/runs" />} /></Group>
+    <Group title="工程"><Entry name="运行记录" icon={<Icon name="nav/recent" />} render={<Link to="/runs" />} /></Group>
   </nav>;
 }

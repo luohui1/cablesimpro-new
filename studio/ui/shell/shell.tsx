@@ -8,6 +8,7 @@ import { Separator } from '@/components/ui/separator';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
 import { Toaster } from '@/components/ui/sonner';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { AgentIconScope, WorkspaceIcon } from '@/kit/icon';
 import { cn } from '@/lib/utils';
 import { useStatus } from '@/state/queries';
 import { useTheme } from '@/state/theme';
@@ -22,7 +23,7 @@ function CreateMenu({ mode }: { mode: Mode }) {
   if (mode === 'agent') return <Link to="/agent" search={{}}
     className={cn(buttonVariants({ variant: 'secondary' }), 'w-full rounded-full group-data-[collapsible=icon]:px-0')}
     aria-label="新建对话" onClick={close}>
-    <Plus data-icon="inline-start" /><span className="group-data-[collapsible=icon]:hidden">新建对话</span>
+    <WorkspaceIcon name="action/add" data-icon="inline-start" fallback={<Plus data-icon="inline-start" />} /><span className="group-data-[collapsible=icon]:hidden">新建对话</span>
   </Link>;
   const itemClass = cn(buttonVariants({ variant: 'ghost' }), 'justify-start');
   return <Popover open={open} onOpenChange={setOpen}>
@@ -43,12 +44,12 @@ function LocalSettings() {
   const status = useStatus();
   return <Popover>
     <PopoverTrigger render={<Button variant="ghost" className="w-full justify-start group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0" aria-label="本机用户" />}>
-      <Settings2 size={16} /><span className="group-data-[collapsible=icon]:hidden">本机用户</span>
-      <ChevronDown className="ml-auto group-data-[collapsible=icon]:hidden" size={14} />
+      <WorkspaceIcon name="nav/settings" fallback={<Settings2 size={16} />} /><span className="group-data-[collapsible=icon]:hidden">本机用户</span>
+      <WorkspaceIcon name="action/chevron-down" className="ml-auto size-3.5 group-data-[collapsible=icon]:hidden" fallback={<ChevronDown className="ml-auto group-data-[collapsible=icon]:hidden" size={14} />} />
     </PopoverTrigger>
     <PopoverContent side="top" align="start">
       <PopoverHeader><PopoverTitle>工作区设置</PopoverTitle></PopoverHeader>
-      <Button variant="ghost" className="justify-start" onClick={toggle}>{theme === 'light' ? <Moon /> : <Sun />}
+      <Button variant="ghost" className="justify-start" onClick={toggle}>{theme === 'light' ? <WorkspaceIcon name="nav/theme-dark" fallback={<Moon />} /> : <WorkspaceIcon name="nav/theme-light" fallback={<Sun />} />}
         {theme === 'light' ? '切换深色' : '切换浅色'}
       </Button>
       <p className="m-0 px-2 text-sm text-ink-2">{status.data?.agent?.configured ? `Agent · ${status.data.agent.model ?? '已配置模型'}` : status.data ? 'Agent 模型未配置' : '模型状态未载入'}</p>
@@ -103,7 +104,7 @@ export function Shell() {
   const location = useRouterState({ select: state => state.location });
   useEffect(() => remember(location.pathname, location.searchStr), [location.pathname, location.searchStr]);
   const mode = modeOf(location.pathname);
-  return <SidebarProvider>
+  return <AgentIconScope enabled={mode === 'agent'}><SidebarProvider>
     <WorkspaceFrame path={location.pathname} mode={mode} onModeChange={next => { if (next !== mode) router.history.push(lastPlace(next)); }} />
-  </SidebarProvider>;
+  </SidebarProvider></AgentIconScope>;
 }
