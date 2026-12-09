@@ -77,6 +77,7 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
   const layerKey = view && picked?.version === view.version.id ? picked.key : undefined;
   const role = layerKey ? roleOfField(layerKey) : null;
   const layers = view?.structure.filter(row => !WHOLE.has(row.key)) ?? [];
+  const wideSolid = mode === 'solid' && Boolean(view) && layers.length === 0;
 
   // The neighbours are read ahead, so stepping through the sizes does not wait; the one in view is the one the library marks.
   useEffect(() => { for (const row of [rows[index - 1], rows[index + 1]]) if (row) prefetchSpec(row.id); }, [rows, index]);
@@ -157,9 +158,10 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
       <Icon name="status/info" className="text-ink-2" />
       <span className="text-sm text-ink">正在查看第 {view.version.number} 版（历史）。计算、修改和审核请回到最新版。</span>
     </Toolbar>}
-    <Split panes={[
-      { id: 'section', size: 34, min: 24, children: <Panel title="结构断面" bodyClassName="flex flex-col overflow-hidden"
+    <Split key={wideSolid ? 'wide-solid' : 'structure'} panes={[
+      { id: 'section', size: wideSolid ? 68 : 34, min: 24, children: <Panel title={mode === 'solid' ? '三维实体' : '结构断面'} bodyClassName="flex flex-col overflow-hidden"
         tools={<>
+          {wideSolid && <Badge variant="outline" title="该规格未录入可编辑的分层尺寸表。三维实体由已保存的结构和 CAD 插件生成，两者不是同一份数据。">仅阅 CAD</Badge>}
           <Tooltip>
             <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="上一个规格" disabled={index <= 0} onClick={() => step(-1)} />}><Icon name="action/chevron-left" /></TooltipTrigger>
             <TooltipContent side="bottom">{rows[index - 1] ? `上一个规格 ${rows[index - 1].key}` : '已是第一个规格'}</TooltipContent>
@@ -183,14 +185,14 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
             </CanvasFrame>
               : <EmptyState icon="object/section" title="这个结构画不出断面" description={drawing.error || '结构里缺少画断面需要的尺寸。'} />}
       </Panel> },
-      { id: 'layers', size: 30, min: 24, children: <Panel title="分层结构"
+      ...(!wideSolid ? [{ id: 'layers', size: 30, min: 24, children: <Panel title="分层结构"
         tools={view?.closure ? <span className="text-sm text-ink-2 tabular-nums" title="表列外径与各层合计之差，括号外是容差">外径闭合 {fixed(view.closure.residual_mm, 2)} / {fixed(view.closure.tolerance_mm, 2)} mm</span> : undefined}>
         {!view ? <Skeleton className="m-4 h-64" />
           : layers.length === 0 ? <EmptyState icon="object/section" title="没有分层尺寸" description={view.derivation.note} />
             : <DataTable rowKey={row => row.key} rows={layers} columns={LAYER_COLUMNS} selected={layerKey}
               onSelect={row => setPicked(layerKey === row.key ? null : { version: view.version.id, key: row.key })} />}
-      </Panel> },
-      { id: 'properties', size: 36, min: 30, children: <Tabs defaultValue="params" className="flex min-h-0 flex-1 flex-col gap-0 bg-surface">
+      </Panel> }] : []),
+      { id: 'properties', size: wideSolid ? 32 : 36, min: 30, children: <Tabs defaultValue="params" className="flex min-h-0 flex-1 flex-col gap-0 bg-surface">
         <div className="flex h-11 shrink-0 items-end border-b border-line px-4">
           <TabsList variant="line" className="h-11 border-b-0">
             <TabsTrigger value="params">参数</TabsTrigger>

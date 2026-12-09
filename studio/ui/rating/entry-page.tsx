@@ -1,12 +1,12 @@
-// The rating entry remembers the last opened project per browser; ?list shows the project list without redirecting.
+// The rating entry remembers the last opened project per browser; ?list shows the project picker without redirecting.
 // With a model or ?new, the existing project-start flow handles choosing a model and checking its conditions.
 import { getRouteApi, Link, Navigate } from '@tanstack/react-router';
+import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item';
 import { Icon } from '@/kit/icon';
-import { PageHeader } from '@/kit/workbench/page';
+import { EntryHero, EntrySearch } from '@/kit/workbench/entry';
 import { EmptyState } from '@/kit/workbench/premise';
 import { useProjects } from '@/state/queries';
 import type { ProjectMeta } from '@shared/types';
@@ -27,59 +27,49 @@ function ProjectTime({ updated }: { updated: string }) {
   return Number.isNaN(date.getTime()) ? <span>未记录修改时间</span> : <time dateTime={updated}>{editedAt.format(date)}</time>;
 }
 
-function NewCalculation({ compact = false }: { compact?: boolean }) {
-  return <Button size={compact ? 'sm' : 'default'} render={<Link to="/workbench" search={{ new: true }} />} nativeButton={false}>
-    <Icon name="action/add" data-icon="inline-start" />{compact ? '新建工程' : '从型号库开始校核'}
-  </Button>;
+function NewCalculation() {
+  return <Link to="/workbench" search={{ new: true }} className={buttonVariants()}>
+    <Icon name="action/add" data-icon="inline-start" />新建工程
+  </Link>;
 }
 
 function ProjectList({ items, remembered }: { items: ProjectMeta[]; remembered?: ProjectMeta }) {
-  const next = remembered ?? items[0];
+  const [query, setQuery] = useState('');
+  const term = query.trim().toLocaleLowerCase();
+  const matches = items.filter(item => !term || item.name.toLocaleLowerCase().includes(term));
+  const recent = matches.find(item => item.id === remembered?.id);
+  const shown = recent ? [recent, ...matches.filter(item => item.id !== recent.id)] : matches;
   return <RatingFrame>
-    <PageHeader title="载流量工程" marks={<Badge variant="outline">{items.length} 个</Badge>}
-      className="gap-2 px-3 sm:gap-4 sm:px-6" primary={next && <NewCalculation compact />} />
-    {next ? <div className="min-h-0 min-w-0 flex-1 overflow-auto px-3 py-4 sm:px-6 sm:py-6">
-      <section aria-labelledby="resume-project" className="mb-5 flex min-w-0 flex-col items-start gap-3 rounded-card border border-line bg-subtle p-3 sm:mb-6 sm:flex-row sm:items-center sm:justify-between sm:p-4">
-        <div className="min-w-0">
-          <h2 id="resume-project" className="m-0 text-xs font-medium text-ink-2">{remembered ? '本机上次打开' : '最近修改'}</h2>
-          <p className="my-1 break-words text-h2 text-ink">{next.name}</p>
-          <p className="m-0 text-xs text-ink-2 tabular-nums">修改于 <ProjectTime updated={next.updated} /></p>
+    <div className="min-h-0 min-w-0 flex-1 overflow-auto px-4 pb-6 sm:px-6">
+      <EntryHero title="载流量工程"
+        search={<EntrySearch label="搜索载流量工程" placeholder="搜索已保存的工程" value={query} onChange={setQuery} />}
+        actions={<><NewCalculation /><Link to="/library" className={buttonVariants({ variant: 'outline' })}><Icon name="nav/library" data-icon="inline-start" />打开型号库</Link></>} />
+      <section className="mx-auto w-full max-w-2xl" aria-labelledby="saved-projects">
+        <div className="mb-1 flex min-w-0 items-center justify-between gap-3 border-b border-line px-2 pb-2">
+          <h2 id="saved-projects" className="m-0 text-sm font-semibold text-ink">{term ? '搜索结果' : '最近工程'}</h2>
+          <span role="status" className="text-xs text-ink-2 tabular-nums">{shown.length} 个工程</span>
         </div>
-        <Button variant="outline" className="max-sm:w-full" render={<Link to="/p/$projectId" params={{ projectId: next.id }} search={{}} />} nativeButton={false}>
-          继续校核
-        </Button>
+        {shown.length ? <ItemGroup aria-labelledby="saved-projects" className="gap-0">
+          {shown.map(item => <div key={item.id} role="listitem">
+            <Item size="sm" className="flex-nowrap rounded-lg p-2"
+              render={<Link to="/p/$projectId" params={{ projectId: item.id }} search={{}} />}
+              aria-label={`进入工程：${item.name}`}>
+              <ItemMedia variant="tile"><Icon name="object/study" /></ItemMedia>
+              <ItemContent>
+                <ItemTitle className="block w-full truncate text-ink">{item.name}</ItemTitle>
+                <ItemDescription className="min-w-0 truncate text-xs tabular-nums">修订 {item.revision} · <ProjectTime updated={item.updated} /></ItemDescription>
+              </ItemContent>
+              <ItemActions className="ml-auto shrink-0">
+                {item.id === recent?.id && <Badge variant="secondary" className="hidden sm:inline-flex">上次打开</Badge>}
+                <Icon name="action/chevron-right" />
+              </ItemActions>
+            </Item>
+          </div>)}
+        </ItemGroup> : <p className="m-0 px-2 py-8 text-center text-sm text-ink-2">
+          {term ? '没找到匹配的工程。' : '还没有载流量工程。'}
+        </p>}
       </section>
-      <h2 id="saved-projects" className="mb-2 mt-0 text-h3 text-ink">已保存的工程</h2>
-      <div className="overflow-hidden rounded-card border border-line">
-        <Table aria-labelledby="saved-projects" className="table-fixed">
-          <TableHeader><TableRow>
-            <TableHead scope="col">工程名称</TableHead>
-            <TableHead scope="col" className="hidden w-44 sm:table-cell">最近修改</TableHead>
-            <TableHead scope="col" className="w-20 text-right sm:w-24">操作</TableHead>
-          </TableRow></TableHeader>
-          <TableBody>{items.map(item => <TableRow key={item.id}>
-            <TableCell className="whitespace-normal py-2">
-              <p className="m-0 break-words font-medium text-ink">{item.name}</p>
-              <p className="m-0 mt-1 break-words text-xs text-ink-2 tabular-nums">
-                修订 {item.revision}<span className="sm:hidden"> · <ProjectTime updated={item.updated} /></span>
-              </p>
-            </TableCell>
-            <TableCell className="hidden text-ink-2 tabular-nums sm:table-cell"><ProjectTime updated={item.updated} /></TableCell>
-            <TableCell className="px-2 text-right sm:px-3">
-              <Button variant="ghost" size="sm" render={<Link to="/p/$projectId" params={{ projectId: item.id }} search={{}} />}
-                nativeButton={false} aria-label={`进入工程：${item.name}`}>进入</Button>
-            </TableCell>
-          </TableRow>)}</TableBody>
-        </Table>
-      </div>
-    </div> : <Empty>
-      <EmptyHeader>
-        <EmptyMedia variant="icon"><Icon name="object/study" /></EmptyMedia>
-        <EmptyTitle>还没有载流量工程</EmptyTitle>
-        <EmptyDescription>选一款电缆型号，填写敷设和工况，就能开始载流量校核。</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent><NewCalculation /></EmptyContent>
-    </Empty>}
+    </div>
   </RatingFrame>;
 }
 
@@ -88,7 +78,8 @@ export function EntryPage() {
   const projects = useProjects();
   if (model || starting) return <RatingFrame creating><StartScreen key={model ?? 'new'} model={model} /></RatingFrame>;
   if (projects.isPending) return <RatingFrame><EmptyState icon="status/pending" title="正在读取工程" description="从本机工作区载入已保存的工程。" /></RatingFrame>;
-  if (projects.error) return <RatingFrame><EmptyState icon="status/error" title="连不上本机服务" description={messageOf(projects.error)} /></RatingFrame>;
+  if (projects.error) return <RatingFrame><EmptyState icon="status/error" title="连不上本机服务" description={messageOf(projects.error)}
+    action={<Button variant="outline" onClick={() => void projects.refetch()}>重新读取</Button>} /></RatingFrame>;
   const items = [...projects.data].sort((a, b) => b.updated.localeCompare(a.updated));
   const remembered = items.find(item => item.id === lastOpened());
   if (listing) return <ProjectList items={items} remembered={remembered} />;

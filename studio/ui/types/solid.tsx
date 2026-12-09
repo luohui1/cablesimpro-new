@@ -27,15 +27,15 @@ export function SolidView({ view, role }: { view: SpecView; role: string | null 
   const name = `${view.series.designation}-${view.spec.key}-第${view.version.number}版`;
   return <CanvasFrame
     tools={<CanvasToolbar label="三维视图">
-      <CanvasLayer icon="tool/section-cut" label="分层剖开" pressed={cutaway} onPressedChange={setCutaway} />
+      <CanvasLayer icon="tool/section-cut" label="分层剖切（仅显示）" pressed={cutaway} onPressedChange={setCutaway} />
       <CanvasToolbarSeparator />
       <CanvasTool icon="action/export" label="下载 STEP 实体" onClick={() => download(data.model.step_text, `${name}.step`, 'application/step')} />
       <CanvasTool icon="result/evidence" label="建模来源（JSON）" onClick={() => download(JSON.stringify(data, null, 2), `${view.spec.key}-CAD来源.json`, 'application/json')} />
     </CanvasToolbar>}
     status={<>
-      <span>外径 {compact(data.model.outer_diameter_m * 1000)} mm</span>
-      <span>显示长度 {compact(data.model.length_m * 1000)} mm</span>
-      <span title="线芯按截面直线拉伸，不含成缆扭转、接触形变和制造公差。">右键拖动平移，滚轮缩放</span>
+      <span title="外径与模型显示长度">Ø {compact(data.model.outer_diameter_m * 1000)} mm · L {compact(data.model.length_m * 1000)} mm</span>
+      <span>{cutaway ? '分层剖切 · 不改 STEP' : '完整实体 · 只读'}</span>
+      <span title={data.model.geometry_approximation}>CadQuery / OpenCASCADE</span>
       {data.warnings.length > 0 && <span title={data.warnings.map(item => item.message).join('；')}><Icon name="status/warning" className="mr-1 inline" />建模提示 {data.warnings.length} 项</span>}
     </>}>
     <CadViewport navigation className="absolute inset-0" data={data} cutaway={cutaway} selected={role ?? ''} />

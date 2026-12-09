@@ -1,20 +1,20 @@
 // The product library: every series with its sizes in one table. Find a type, see where each size stands in review and in the
 // standard check, and open it. Opening is one click on the row; the size opened last stays marked when you come back.
 import { useQueries } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { compact, fixed, REVIEW_NAMES } from '@shared/format';
 import type { ReviewState, SeriesSummary, SeriesView, SpecRow } from '@shared/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
+import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item';
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Icon, Spinner } from '@/kit/icon';
 import { ReviewMark, VerdictBar } from '@/kit/marks';
 import { DataTable, type Column } from '@/kit/workbench/data-table';
-import { PageHeader } from '@/kit/workbench/page';
+import { EntryHero, EntrySearch } from '@/kit/workbench/entry';
 import { EmptyState } from '@/kit/workbench/premise';
 import { api } from '@/state/api';
 import { useProductLibrary } from '@/state/queries';
@@ -109,6 +109,11 @@ export function LibraryScreen() {
   });
 
   const total = list.reduce((sum, item) => sum + item.specs, 0);
+  const recent = !narrowed && selected
+    ? views.flatMap((view, index) => (view.data?.specs ?? []).flatMap(row => row.id === selected
+      ? [{ series: list[index], row: { ...row, series: list[index].id } }]
+      : [])).at(0)
+    : undefined;
   const origins = ORIGIN_ORDER.filter(key => list.some(item => seriesOrigin(item) === key));
   const voltageOptions = [{ value: 'all', label: '全部电压' }, ...[...new Map(list.map(item => [voltageKey(item), item])).values()]
     .sort((a, b) => a.u0_v - b.u0_v || (a.u_v ?? 0) - (b.u_v ?? 0))
@@ -129,9 +134,9 @@ export function LibraryScreen() {
   } else if (library.isPending) {
     body = <div role="status" aria-label="正在读取型号库" className="flex flex-col gap-2 p-4">{[0, 1, 2].map(index => <Skeleton key={index} className="h-9 w-full" />)}</div>;
   } else {
-    body = <DataTable className="flex-1" columns={COLUMNS} groups={groups} rowKey={row => row.id} selected={selected} onSelect={open}
+    body = <DataTable framed columns={COLUMNS} groups={groups} rowKey={row => row.id} selected={selected} onSelect={open}
       empty={list.length === 0
-        ? <EmptyState icon="nav/library" title="型号库还是空的" description="导入一张结构表，型号和规格就出现在这里。"
+        ? <EmptyState icon="nav/library" title="型号库还是空的" description="导入结构表或新建型号。"
           action={<Button variant="outline" onClick={() => void navigate({ to: '/library/import' })}><Icon name="action/import" data-icon="inline-start" />导入结构表</Button>} />
         : views.some(view => view.isPending)
           ? <div role="status" aria-label="正在读取规格" className="flex flex-col gap-2 p-4">{[0, 1, 2].map(index => <Skeleton key={index} className="h-9 w-full" />)}</div>
@@ -144,39 +149,67 @@ export function LibraryScreen() {
   }
 
   return <TypeFrame at={{ kind: 'library' }}>
-    <PageHeader title="型号库" marks={list.length > 0 ? <Badge variant="secondary">{list.length} 个系列 · {total} 个规格</Badge> : undefined}
-      actions={<Button variant="outline" onClick={() => void navigate({ to: '/library/new', search: {} })}><Icon name="action/add" data-icon="inline-start" />新建型号</Button>}
-      primary={<Button onClick={() => void navigate({ to: '/library/import' })}><Icon name="action/import" data-icon="inline-start" />导入结构表</Button>} />
-    <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-2 sm:px-4">
-      <InputGroup className="w-72 max-w-full">
-        <InputGroupAddon><Icon name="action/search" /></InputGroupAddon>
-        <InputGroupInput placeholder="搜索型号、规格或制造商" aria-label="搜索型号库" value={query} onChange={event => setQuery(event.target.value)} />
-      </InputGroup>
-      {origins.length > 1 && <ToggleGroup value={[origin]} onValueChange={value => setOrigin(value[0] ?? 'all')} aria-label="来源" className="max-w-full flex-wrap">
-        <ToggleGroupItem value="all">全部</ToggleGroupItem>
-        {origins.map(key => <ToggleGroupItem key={key} value={key}>{ORIGIN_NAMES[key]}</ToggleGroupItem>)}
-      </ToggleGroup>}
-      <ToggleGroup value={[review]} onValueChange={value => setReview((value[0] ?? 'all') as 'all' | ReviewState)} aria-label="审核状态" className="max-w-full flex-wrap">
-        <ToggleGroupItem value="all">全部状态</ToggleGroupItem>
-        {Object.entries(REVIEW_NAMES).map(([key, name]) => <ToggleGroupItem key={key} value={key}>{name}</ToggleGroupItem>)}
-      </ToggleGroup>
-      {list.length > 0 && <Popover>
-        <PopoverTrigger render={<Button variant="outline" size="sm" />}>
-          型号筛选{classificationCount > 0 && <span className="tabular-nums">· {classificationCount}</span>}
-        </PopoverTrigger>
-        <PopoverContent align="start" className="p-3">
-          <PopoverTitle>型号筛选</PopoverTitle>
-          <div className="flex flex-col gap-1">
-            <span className="text-xs text-ink-2">额定电压 U₀/U</span>
-            <Pick label="额定电压 U₀/U" value={voltage} options={voltageOptions} onValueChange={value => { setVoltage(value); setOpened(null); }} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <span className="text-xs text-ink-2">芯数</span>
-            <Pick label="芯数" value={cores} options={coreOptions} onValueChange={value => { setCores(value); setOpened(null); }} />
-          </div>
-        </PopoverContent>
-      </Popover>}
+    <div className="min-h-0 min-w-0 flex-1 overflow-auto px-4 pb-6 sm:px-6">
+      <EntryHero illustrated title="型号库"
+        search={<EntrySearch label="搜索型号库" placeholder="搜索型号、规格或制造商" value={query} onChange={setQuery} />}
+        actions={<>
+          <Button onClick={() => void navigate({ to: '/library/import' })}><Icon name="action/import" data-icon="inline-start" />导入结构表</Button>
+          <Button variant="outline" onClick={() => void navigate({ to: '/library/new', search: {} })}><Icon name="action/add" data-icon="inline-start" />新建型号</Button>
+        </>} />
+      {recent && <section className="mx-auto mb-5 max-w-2xl" aria-label="上次打开的规格">
+        <Item size="sm" className="flex-nowrap rounded-lg p-2"
+          render={<Link to="/library/$seriesId" params={{ seriesId: recent.row.series }} search={{ spec: recent.row.id }} />}
+          aria-label={`继续查看：${recent.row.name}`}>
+            <ItemMedia variant="tile"><Icon name="nav/cable-type" /></ItemMedia>
+            <ItemContent>
+              <ItemTitle className="block w-full truncate text-ink">{recent.row.name}</ItemTitle>
+              <ItemDescription className="truncate text-xs">{ORIGIN_NAMES[seriesOrigin(recent.series)]} · 第 {recent.row.version} 版</ItemDescription>
+            </ItemContent>
+            <ItemActions className="ml-auto shrink-0">
+              <Badge variant="secondary" className="hidden sm:inline-flex">上次打开</Badge>
+              <Icon name="action/chevron-right" />
+            </ItemActions>
+        </Item>
+      </section>}
+      <section className="mx-auto w-full max-w-6xl" aria-labelledby="catalogue-results">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-1 pb-2">
+          <h2 id="catalogue-results" className="m-0 text-sm font-semibold text-ink">{narrowed ? '搜索结果' : '型号与规格'}</h2>
+          {!library.isPending && !library.error && <span role="status" className="text-xs text-ink-2 tabular-nums">
+            {narrowed
+              ? <>{groups.length} 个系列 · {groups.reduce((sum, group) => sum + group.rows.length, 0)} 个规格{views.some(view => view.isPending) && ' · 读取中'}</>
+              : <>{list.length} 个系列 · {total} 个规格</>}
+          </span>}
+        </div>
+        {list.length > 0 && <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2 px-1 pt-2">
+          {origins.length > 1 && <ToggleGroup value={[origin]} onValueChange={value => setOrigin(value[0] ?? 'all')} aria-label="来源" className="max-w-full flex-wrap">
+            <ToggleGroupItem value="all">全部</ToggleGroupItem>
+            {origins.map(key => <ToggleGroupItem key={key} value={key}>{ORIGIN_NAMES[key]}</ToggleGroupItem>)}
+          </ToggleGroup>}
+          <Popover>
+            <PopoverTrigger render={<Button variant="outline" size="sm" />}>
+              型号筛选{(classificationCount + Number(review !== 'all')) > 0 && <span className="tabular-nums">· {classificationCount + Number(review !== 'all')}</span>}
+            </PopoverTrigger>
+            <PopoverContent align="start" className="p-3">
+              <PopoverTitle>型号筛选</PopoverTitle>
+              <div className="flex flex-col gap-1">
+                <span className="text-xs text-ink-2">额定电压 U₀/U</span>
+                <Pick label="额定电压 U₀/U" value={voltage} options={voltageOptions} onValueChange={value => { setVoltage(value); setOpened(null); }} />
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-xs text-ink-2">芯数</span>
+                <Pick label="芯数" value={cores} options={coreOptions} onValueChange={value => { setCores(value); setOpened(null); }} />
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-xs text-ink-2">审核状态</span>
+                <Pick label="审核状态" value={review} options={[{ value: 'all', label: '全部状态' }, ...Object.entries(REVIEW_NAMES).map(([value, label]) => ({ value, label }))]}
+                  onValueChange={value => setReview(value as 'all' | ReviewState)} />
+              </div>
+            </PopoverContent>
+          </Popover>
+          {narrowed && <Button variant="ghost" size="sm" onClick={clear}>重置</Button>}
+        </div>}
+        {body}
+      </section>
     </div>
-    {body}
   </TypeFrame>;
 }

@@ -4,8 +4,9 @@
 import { useState, type ReactNode } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { Given, PremiseStrip } from '@/kit/workbench/premise';
+import { Given } from '@/kit/workbench/premise';
 import { useLibrary } from '@/state/queries';
+import { Icon } from '@/kit/icon';
 import { BONDING_NAMES, compact, EDDY_NAMES } from '@shared/format';
 import type { ProjectView, RunRecord } from '@shared/types';
 import { same, type Edit, type WriteOp } from './edit';
@@ -271,14 +272,22 @@ export function Premise({ view, asked, changed, onEdit }: { view: ProjectView; a
   const load = alike ? `${compact(conditions.currents_a[0])} A${circuits > 1 ? ` × ${circuits} 回` : ''}` : `${conditions.currents_a.map(value => compact(value)).join(' / ')} A`;
   const editor = { view, onEdit, onClose: close };
   /** A given and the editor that opens under it. */
+  const givenClass = 'h-auto min-h-10 w-full gap-2 rounded-none px-4 py-2 whitespace-normal text-left [&>span:nth-child(2)]:order-last [&>span:nth-child(2)]:ml-auto [&>span:nth-child(2)]:text-right';
   const name = (key: GivenKey, label: string, value: string) => `${label} ${value}${changed.has(key) ? '，已改' : ''}`;
   const given = (key: GivenKey, label: string, value: string, form: ReactNode) => <Popover open={open === key} onOpenChange={next => setOpen(next ? key : null)}>
-    <PopoverTrigger render={<Given label={label} value={value} changed={changed.has(key)} aria-label={name(key, label, value)} />} />
-    <PopoverContent align="start" className="w-80 gap-4 p-4">{open === key && form}</PopoverContent>
+    <PopoverTrigger render={<Given className={givenClass} label={label} value={value} changed={changed.has(key)} aria-label={name(key, label, value)} />} />
+    <PopoverContent align="end" className="w-72 gap-4 p-4 sm:w-80">{form}</PopoverContent>
   </Popover>;
   return <>
-    <PremiseStrip asked={asked}>
-      <Given label="型号" value={cable.name} changed={changed.has('cable')} aria-label={name('cable', '型号', cable.name)} onClick={() => setOpen('cable')} />
+    <header className="grid gap-1 border-b border-line px-4 py-4">
+      <h2 className="m-0 text-h3 text-ink">当前输入</h2>
+      <p className="m-0 text-sm text-ink-2">计算目标：{asked}。点击任一参数可编辑。</p>
+      {changed.size > 0 && <p className="m-0 flex items-center gap-2 text-sm text-attention-ink">
+        <Icon name="status/warning" /> 带标记的参数已不同于当前查看的运行记录。
+      </p>}
+    </header>
+    <div className="flex flex-col divide-y divide-line">
+      <Given className={givenClass} label="型号" value={cable.name} changed={changed.has('cable')} aria-label={name('cable', '型号', cable.name)} onClick={() => setOpen('cable')} />
       {given('layout', '敷设', layout, <LayoutEditor {...editor} />)}
       {given('depth', '埋深', `${compact(installation.depth_m)} m`, <DepthEditor {...editor} />)}
       {given('soil', '土壤热阻率', `${compact(conditions.soil_thermal_resistivity)} K·m/W`, <NumberEditor title="土壤热阻率" description="埋设处土壤的热阻率，越大散热越差。" label="土壤热阻率" unit="K·m/W"
@@ -289,7 +298,7 @@ export function Premise({ view, asked, changed, onEdit }: { view: ProjectView; a
       {given('system', '系统', `${conditions.system_voltage_v === null ? '' : `${compact(conditions.system_voltage_v / 1000)} kV · `}${compact(conditions.frequency_hz)} Hz`, <SystemEditor {...editor} />)}
       {given('sheath', '护套', BONDING_NAMES[installation.bonding], <SheathEditor {...editor} />)}
       {given('method', '方法', method.method === 'iec60287.steady' ? 'IEC 60287 稳态' : method.method, <MethodEditor {...editor} />)}
-    </PremiseStrip>
+    </div>
     {open === 'cable' && <CableEditor {...editor} />}
   </>;
 }

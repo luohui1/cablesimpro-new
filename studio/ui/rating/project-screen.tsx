@@ -11,7 +11,7 @@ import { useView } from '@/canvas/view';
 import { reportFailure } from '@/components/notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Icon, Spinner } from '@/kit/icon';
 import { PageHeader } from '@/kit/workbench/page';
@@ -24,6 +24,7 @@ import { Conclusion, type ConclusionState } from './conclusion';
 import { change, messageOf, redo, undo, useHistory, type Edit } from './edit';
 import { changedGivens, Premise } from './premise';
 import { ProjectAgent } from './project-agent';
+import { ProjectInspector, type InspectorTab } from './project-inspector';
 import { ratingOf } from './rating';
 import { RunsDialog, SelectionDialog, SelectionView, SweepDialog, SweepView } from './studies';
 
@@ -54,11 +55,20 @@ export function ProjectScreen({ projectId, runId }: { projectId: string; runId: 
 
   const selected = useView(state => state.selected);
   const history = useHistory();
+  const [inspection, setInspection] = useState<InspectorTab>('result');
+  const [tools, setTools] = useState(false);
+  const showInputs = () => {
+    setInspection('inputs');
+    requestAnimationFrame(() => document.getElementById('project-inspector')?.scrollIntoView({ block: 'nearest' }));
+  };
   const [panel, setPanel] = useState<'runs' | 'sweep' | 'select' | null>(null);
   useEffect(() => useView.getState().select(null), [projectId, shown?.id]);
 
   const toNow = () => void navigate({ to: '/p/$projectId', params: { projectId }, search: {} });
-  const toRun = (run: string) => void navigate({ to: '/p/$projectId', params: { projectId }, search: { run } });
+  const toRun = (run: string) => {
+    setInspection('result');
+    void navigate({ to: '/p/$projectId', params: { projectId }, search: { run } });
+  };
   /** One change of the inputs; whatever record was open gives way to the present conditions. */
   const applyEdit: Edit = async (op, params) => {
     const failure = await change(projectId, op, params, true);
@@ -95,7 +105,7 @@ export function ProjectScreen({ projectId, runId }: { projectId: string; runId: 
   };
   const rate = useMutation({
     mutationFn: () => api.op<RunRecord>('run.rate', { project: projectId }),
-    onSuccess: async made => { await saved(made); toNow(); },
+    onSuccess: async made => { await saved(made); setInspection('result'); toNow(); },
     onError: reportFailure,
   });
   const sheet = useMutation({
@@ -154,7 +164,7 @@ export function ProjectScreen({ projectId, runId }: { projectId: string; runId: 
   // The next step: the sheet of a current answer; the way back to it from an older record; otherwise the check itself.
   const next = current && exportable
     ? <Button disabled={sheet.isPending} onClick={() => shown && sheet.mutate(shown.id)}>{sheet.isPending ? <Spinner /> : <Icon name="result/report" data-icon="inline-start" />}导出计算书</Button>
-    : opened && succeededNow
+    : opened && (succeededNow || !current)
       ? <Button onClick={toNow}><Icon name="action/arrow-left" data-icon="inline-start" />回到现在的结果</Button>
       : <Button disabled={rate.isPending || !view?.preview} onClick={() => rate.mutate()}>{rate.isPending ? <Spinner /> : <Icon name="run/run" data-icon="inline-start" />}{rate.isPending ? '计算中' : '运行校核'}</Button>;
 
@@ -169,30 +179,25 @@ export function ProjectScreen({ projectId, runId }: { projectId: string; runId: 
   else if (readable) body = <SelectionView record={record} cable={view.parts.cable.id} adopting={history.busy} onAdopt={model => edited(applyEdit('cable.set', { model_id: model }))} />;
   else if (opened && !record && !loaded.error) body = <EmptyState icon="status/pending" title="正在读取运行记录" description="请稍等。" />;
   else {
-    body = <div className="flex min-h-0 flex-1">
-      {scene
-        ? <SectionCanvas scene={scene} field={field} result={drawsResult} notice={drawsResult && !field ? '这种敷设形式不发布土壤温度场' : null} status={status}
-          edit={(opened && !current) || !view.preview ? null : { depth: view.parts.installation.depth_m, spacing: view.preview.layout.spacing, commit: fields => edited(applyEdit('installation.set', fields)) }} />
-        : <EmptyState icon="status/warning" title="现在的输入画不出断面" description={view.issue?.message ?? '检查上面的已知条件。'} />}
-      <Tabs key={projectId} defaultValue="result" className="w-80 flex-none gap-0 border-l border-line bg-surface">
-        <div className="shrink-0 border-b border-line px-4">
-          <TabsList variant="line" className="border-b-0" aria-label="工程侧栏">
-            <TabsTrigger value="result">结论</TabsTrigger>
-            <TabsTrigger value="agent">Agent</TabsTrigger>
-          </TabsList>
-        </div>
-        <TabsContent value="result" className="min-h-0 flex data-hidden:hidden">
-          <Conclusion state={conclusion} />
-        </TabsContent>
-        <TabsContent value="agent" className="min-h-0 flex data-hidden:hidden">
-          <ProjectAgent view={view} shown={shown} record={record} names={names} />
-        </TabsContent>
-      </Tabs>
+    const changed = changedGivens(view, record);
+    body = <div className="flex min-h-0 flex-1 flex-col overflow-auto lg:flex-row lg:overflow-hidden">
+      <div className="flex min-h-96 min-w-0 flex-1 lg:min-h-0">
+        {scene
+          ? <SectionCanvas scene={scene} field={field} result={drawsResult} notice={drawsResult && !field ? '这种敷设形式不发布土壤温度场' : null} status={status}
+            edit={(opened && !current) || !view.preview ? null : { depth: view.parts.installation.depth_m, spacing: view.preview.layout.spacing, commit: fields => edited(applyEdit('installation.set', fields)) }} />
+          : <EmptyState icon="status/warning" title="现在的输入画不出断面" description={view.issue?.message ?? '在检查器里修改输入。'}
+            action={<Button variant="outline" onClick={showInputs}>检查参数</Button>} />}
+      </div>
+      <ProjectInspector active={inspection} onChange={setInspection} changed={changed.size} historical={Boolean(opened && stale)}
+        inputs={<Premise view={view} asked={rating?.summary.ampacity?.basis_name ? `允许电流 · ${rating.summary.ampacity.basis_name}` : '允许电流'} changed={changed} onEdit={applyEdit} />}
+        result={<Conclusion state={conclusion} onInspect={showInputs} />}
+        agent={<ProjectAgent view={view} shown={shown} record={record} names={names} />} />
     </div>;
   }
 
   // The newest record of any kind names the switcher when there is no rating to show.
   const marked = shown ?? runs[0];
+  const openTool = (tool: 'sweep' | 'select') => { setTools(false); setPanel(tool); };
   // Keep the name and marks on their own row at narrow sizes; the controls wrap without squeezing the title.
   return <>
     <PageHeader trail={[{ label: '载流量工程', onClick: () => void navigate({ to: '/workbench', search: { list: true } }) }]} title={view?.meta.name ?? '载流量计算'}
@@ -204,16 +209,23 @@ export function ProjectScreen({ projectId, runId }: { projectId: string; runId: 
           </Button>
           {stale && <Badge variant="attention"><Icon name="status/warning" data-icon="inline-start" />条件已改 · 已过期</Badge>}
         </>
-        : view && <Badge variant="outline">还没有运行记录</Badge>}
+        : view && <Button variant="outline" size="sm" onClick={() => setPanel('runs')} disabled={!runs.length}>
+          <Icon name="action/history" data-icon="inline-start" />运行记录
+        </Button>}
       actions={view && <>
         <IconAction label="撤销上一次改动（Ctrl+Z）" icon="action/undo" disabled={!history.past[projectId]?.length || history.busy} onClick={() => stepBack(false)} />
         <IconAction label="重做（Ctrl+Y）" icon="action/redo" disabled={!history.future[projectId]?.length || history.busy} onClick={() => stepBack(true)} />
-        <Button variant="outline" disabled={!view.preview} onClick={() => setPanel('sweep')}><Icon name="calc/sweep" data-icon="inline-start" />扫一个条件</Button>
-        <Button variant="outline" disabled={!view.preview} onClick={() => setPanel('select')}><Icon name="calc/selection" data-icon="inline-start" />选截面</Button>
-        {exportable && !current && shown && <Button variant="outline" disabled={sheet.isPending} onClick={() => sheet.mutate(shown.id)}><Icon name="result/report" data-icon="inline-start" />导出计算书</Button>}
+        <Popover open={tools} onOpenChange={setTools}>
+          <PopoverTrigger render={<Button variant="outline" size="sm" />}><Icon name="nav/settings" data-icon="inline-start" />工程操作<Icon name="action/chevron-down" data-icon="inline-end" /></PopoverTrigger>
+          <PopoverContent align="end" className="flex w-44 flex-col gap-1 p-1">
+            <Button variant="ghost" className="justify-start" disabled={!view.preview} onClick={() => openTool('sweep')}><Icon name="calc/sweep" data-icon="inline-start" />扫一个条件</Button>
+            <Button variant="ghost" className="justify-start" disabled={!view.preview} onClick={() => openTool('select')}><Icon name="calc/selection" data-icon="inline-start" />选截面</Button>
+            {opened && current && <Button variant="ghost" className="justify-start" onClick={() => { setTools(false); toNow(); }}><Icon name="action/arrow-left" data-icon="inline-start" />回到当前视图</Button>}
+            {exportable && !current && shown && <Button variant="ghost" className="justify-start" disabled={sheet.isPending} onClick={() => { setTools(false); sheet.mutate(shown.id); }}><Icon name="result/report" data-icon="inline-start" />导出计算书</Button>}
+          </PopoverContent>
+        </Popover>
       </>}
       primary={view && next} />
-    {view && <Premise view={view} asked={rating ? `允许电流 · ${rating.summary.ampacity?.basis_name ?? ''}` : '允许电流'} changed={changedGivens(view, record)} onEdit={applyEdit} />}
     {body}
     {view && panel === 'runs' && <RunsDialog runs={runs} shown={shown?.id} current={view.inputs_sha256} onClose={() => setPanel(null)} onOpen={run => { setPanel(null); toRun(run); }} />}
     {view && panel === 'sweep' && <SweepDialog view={view} onClose={() => setPanel(null)} onDone={async made => { await saved(made); setPanel(null); toRun(made.id); }} />}

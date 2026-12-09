@@ -354,7 +354,7 @@ def manual_without_provider(browser, base):
     expect(page.get_by_text('918.6', exact=True).first).to_be_visible()
     handoff(page, project)
     if ARGS.require_scope:
-        expect(page.get_by_text(re.compile('尚未配置模型，可以继续'))).to_be_visible()
+        expect(page.get_by_text(re.compile('尚未配置模型'))).to_be_visible()
         expect(page.get_by_role('button', name='发送', exact=True)).to_be_disabled()
         page.get_by_role('link', name='手动使用工作台').click()
         expect(page).to_have_url(re.compile('/p/' + re.escape(project) + r'\?.*run='))

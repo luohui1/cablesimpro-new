@@ -3,6 +3,8 @@
 // and what the method says (the cable that reaches its limit first, whether the load is within the limit) is said as it is.
 import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 import { Disclosure } from '@/kit/disclosure';
 import { Icon } from '@/kit/icon';
 import { TierMark } from '@/kit/marks';
@@ -39,16 +41,17 @@ const group = (title: string, items: string[]): ReactNode => items.length > 0 &&
   <ul className="m-0 grid list-disc gap-1 pl-5 text-sm text-ink-2">{items.map(item => <li key={item}>{item}</li>)}</ul>
 </section>;
 
-export function Conclusion({ state }: { state: ConclusionState }) {
-  if (state.kind === 'issue') return <Panel title="结论"><EmptyState icon="status/warning" title="现在的输入算不出结果" description={state.message} /></Panel>;
-  if (state.kind === 'loading') return <Panel title="结论"><EmptyState icon="status/pending" title="正在读取运行记录" description="读完这条记录，结论就在这里。" /></Panel>;
+export function Conclusion({ state, onInspect }: { state: ConclusionState; onInspect: () => void }) {
+  const inspect = <Button variant="outline" size="sm" onClick={onInspect}>查看参数</Button>;
+  if (state.kind === 'issue') return <Panel><EmptyState icon="status/warning" title="现在的输入算不出结果" description={state.message} action={inspect} /></Panel>;
+  if (state.kind === 'loading') return <Panel><EmptyState icon="status/pending" title="正在读取运行记录" description="读完这条记录，结论就在这里。" /></Panel>;
   if (state.kind === 'empty') {
-    return <Panel title="结论">
+    return <Panel>
       <EmptyState icon="calc/ampacity" title={state.others ? '还没有校核' : '还没有运行记录'}
-        description="核对上面的已知条件，点右上角的“运行校核”，允许电流和先到温限的电缆会出现在这里。" />
+        description="确认当前参数后运行校核。这里会显示允许电流、温度和计算依据。" action={inspect} />
     </Panel>;
   }
-  if (state.kind === 'failed') return <Panel title="结论"><EmptyState icon="status/error" title="这次校核没有结果" description={state.message} /></Panel>;
+  if (state.kind === 'failed') return <Panel><EmptyState icon="status/error" title="这次校核没有结果" description={state.message} /></Panel>;
 
   const { record, rating, stale, names, shortNames, screenName, selected, onSelect } = state;
   const card = record.method_card;
@@ -67,27 +70,35 @@ export function Conclusion({ state }: { state: ConclusionState }) {
   // The temperature that decides whether the load is fine is the hottest cable's, as the method names it.
   const meter = rating.hottest ?? rating.limitingState;
 
-  return <Panel title="结论"
-    tools={<>
-      {stale && <Badge variant="attention">已过期</Badge>}
-      {card && <TierMark tier={card.tier.tier} label={card.tier.label} />}
-    </>}>
-    <div className="flex flex-col gap-4 border-b border-line px-4 py-4">
-      <Metric label="允许电流" value={fixed(rating.ampacity)} unit="A" detail={rating.summary.ampacity?.basis_name} />
-      <div className="flex flex-col">
-        <span className="text-sm text-ink-2">先到温限</span>
-        <span className="text-h3 text-ink">{names(rating.limiting)}</span>
-      </div>
-      {rating.operating.length > 0
-        ? <>
-          <LimitMeter label={meter.id === rating.limiting ? '导体温度' : `导体温度 · ${shortNames(meter.id)}`} value={meter.conductor_c} limit={meter.limit_c} from={rating.ambient} unit="°C"
-            caption={<>
-              {load && <>保存负荷 <span className="text-ink tabular-nums">{load}</span></>}
-              {spare !== null && <>，{spare >= 0 ? '余量' : <><Icon name="status/error" className="inline text-error" /> 超出</>} <span className={cn('tabular-nums', spare >= 0 ? 'text-ink' : 'text-error')}>{fixed(Math.abs(spare))} A</span></>}
-            </>} />
-          {rating.withinLimit === false && <p className="m-0 flex items-start gap-2 text-sm text-error"><Icon name="status/error" className="mt-1" />保存负荷下 {names(meter.id)} 已经超过温限</p>}
-        </>
-        : <p className="m-0 flex items-start gap-2 text-sm text-attention-ink"><Icon name="status/warning" className="mt-1" />保存负荷下没有稳态解：{rating.operatingError?.message ?? '方法没有说明原因'}</p>}
+  return <Panel>
+    <div className="space-y-3 border-b border-line p-4">
+      {stale && <div className="grid gap-2 rounded-field border border-line bg-subtle p-3">
+        <p className="m-0 flex items-start gap-2 text-sm text-attention-ink"><Icon name="status/warning" className="mt-1" />当前输入已改，下列数值属于历史运行。</p>
+        <Button variant="ghost" size="sm" className="w-fit" onClick={onInspect}>查看变更参数<Icon name="action/arrow-right" data-icon="inline-end" /></Button>
+      </div>}
+      <Card className="gap-0 border-line py-0 shadow-none">
+        <CardContent className="flex flex-col gap-4 p-4">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-medium text-ink-2">保存结果 · #{record.sequence}</span>
+            {card && <TierMark tier={card.tier.tier} label={card.tier.label} />}
+          </div>
+          <Metric label="允许电流" value={fixed(rating.ampacity)} unit="A" detail={rating.summary.ampacity?.basis_name} />
+          <div className="flex flex-col">
+            <span className="text-sm text-ink-2">先到温限</span>
+            <span className="text-h3 text-ink">{names(rating.limiting)}</span>
+          </div>
+          {rating.operating.length > 0
+            ? <>
+              <LimitMeter label={meter.id === rating.limiting ? '导体温度' : `导体温度 · ${shortNames(meter.id)}`} value={meter.conductor_c} limit={meter.limit_c} from={rating.ambient} unit="°C"
+                caption={<>
+                  {load && <>保存负荷 <span className="text-ink tabular-nums">{load}</span></>}
+                  {spare !== null && <>，{spare >= 0 ? '余量' : <><Icon name="status/error" className="inline text-error" /> 超出</>} <span className={cn('tabular-nums', spare >= 0 ? 'text-ink' : 'text-error')}>{fixed(Math.abs(spare))} A</span></>}
+                </>} />
+              {rating.withinLimit === false && <p className="m-0 flex items-start gap-2 text-sm text-error"><Icon name="status/error" className="mt-1" />保存负荷下 {names(meter.id)} 已经超过温限</p>}
+            </>
+            : <p className="m-0 flex items-start gap-2 text-sm text-attention-ink"><Icon name="status/warning" className="mt-1" />保存负荷下没有稳态解：{rating.operatingError?.message ?? '方法没有说明原因'}</p>}
+        </CardContent>
+      </Card>
     </div>
 
     {several && <Disclosure title="各电缆" aside={<span className="text-sm font-normal text-ink-2">{rating.states.length} 根</span>}>
@@ -137,13 +148,13 @@ export function Conclusion({ state }: { state: ConclusionState }) {
       {body(<ul className="m-0 grid list-disc gap-1 pl-5 text-sm text-ink-2">{warnings.map(warning => <li key={warning.code + warning.message}>{warning.message}</li>)}</ul>)}
     </Disclosure>}
 
-    {card && <Disclosure title="算法与可信度">
+    {card && <Disclosure title="算法与可信度" aside={<Badge variant="outline">依据</Badge>}>
       <div className="flex flex-col gap-4 px-4 pb-4">
         <p className="m-0 text-sm text-ink">{card.tier.meaning}</p>
         {rating.summary.ampacity?.meaning && <p className="m-0 text-sm text-ink-2">{rating.summary.ampacity.meaning}</p>}
         <PropertyList rows={[
-          { label: '方法', value: card.method },
-          { label: '插件', value: `${record.plugin_id} ${record.plugin_version}` },
+          { label: '方法', value: <span className="block max-w-36 whitespace-normal">{card.method}</span> },
+          { label: '插件', value: <span className="block max-w-36 whitespace-normal break-words">{record.plugin_id} {record.plugin_version}</span> },
           { label: '验证水平', value: LEVEL_NAMES[card.validation.level] ?? card.validation.level },
           { label: '独立核对', value: verification ? `${verification.rows.filter(row => row.passed).length} / ${verification.rows.length} 项通过` : '本次没有核对项' },
         ]} />

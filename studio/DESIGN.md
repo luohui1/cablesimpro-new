@@ -2,6 +2,17 @@
 
 界面长什么样，以本文件和陈列页 `/gallery` 为准；方向和界面规矩见 [ROADMAP.md](ROADMAP.md)。页面只拼 `ui/kit` 与 `ui/components/ui` 的部件，不写自己的样式。陈列页里没有的部件，先加进 kit 和陈列页，再用。
 
+## 统一的工作空间
+
+借鉴 ChatGPT 的单一侧导航、专注的中央内容和贴底输入区，不复刻商标、模型控件或样例对话。保留 Cable Studio 标识和铜色主操作。交互由 shadcn Base Nova 与 assistant-ui 原语提供，跨页不重复两套侧栏或页头。
+
+- 进入工作台时先让人选择下一步：搜索型号、继续真实工程或新建。导航用 Sidebar，输入用 Input Group，信息和操作用 Card、Item、Alert、Tabs 或表格承载。不做孤立提示与多层装饰卡。
+- Agent 的对话保持单列、输入区贴底。状态、错误、工具步骤、工程证据和待审改动用可操作组件；每张工程结果必须可以核对来源。未配置模型保留清楚的人工入口。
+- 进入工程后把空间给画布，参数和结果放到一个检查区，移动端依次展开。三维默认以能认清芯线与材料层的斜视呈现；正交端/正/侧视用于核对。颜色和剖切是观察手段，不改变 STEP、几何输入或计算。
+- 入场、操作反馈和视角切换用短动效；系统要求减少动态效果时，取消非必要过渡。只在真实计算、生成模型、加载数据时显示进度。对外样稿要在普通 Studio 运行并来自真实工程记录、插件几何和工具输出。
+
+参考：[ChatGPT 界面更新](https://help.openai.com/en/articles/6825453-chatgpt-release-notes)、[assistant-ui 组件与主题](https://www.assistant-ui.com/docs/guides/styling)、[shadcn Card](https://ui.shadcn.com/docs/components/card)。
+
 ## 主题（`ui/styles/theme.css`，由 `design/tokens.css` 补全）
 
 | 项 | 取值 |

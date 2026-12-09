@@ -4,7 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
-import { ChatNotice } from '@/kit/chat/empty';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { AppFrame } from '@/kit/frame';
 import { Icon } from '@/kit/icon';
 import { api } from '@/state/api';
@@ -30,29 +30,30 @@ export function AgentPage({ sessionId, search = {} }: { sessionId?: string; sear
   const blocked = !agent?.configured || (Boolean(sessionId) && !chat.data) || Boolean(scope && (!project.data || project.isError)) || (!sessionId && stale);
   const runtime = useAgentRuntime(sessionId, scope, blocked);
   const notice = status.isError
-    ? <ChatNotice tone="error">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+    ? <Alert variant="destructive" className="rounded-2xl"><Icon name="status/error" />
+      <AlertTitle>无法连接工作台</AlertTitle>
+      <AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="min-w-0 flex-1">{status.error.message}</span>
         <Button variant="outline" size="sm" onClick={() => void status.refetch()}><Icon name="agent/retry" data-icon="inline-start" />重试</Button>
-      </div>
-    </ChatNotice>
+      </AlertDescription>
+    </Alert>
     : chat.isError
-      ? <ChatNotice tone="error">打不开这条对话。<Button variant="link" size="sm" onClick={() => void chat.refetch()}>重试</Button></ChatNotice>
+      ? <Alert variant="destructive" className="rounded-2xl"><Icon name="status/error" /><AlertTitle>打不开这条对话</AlertTitle><AlertDescription><Button variant="link" size="sm" onClick={() => void chat.refetch()}>重试</Button></AlertDescription></Alert>
       : agent && !agent.configured
-        ? <ChatNotice>尚未配置模型，可以继续{scope
+        ? <Alert className="rounded-2xl"><Icon name="status/warning" /><AlertTitle>尚未配置模型</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{scope
           ? <Link to="/p/$projectId" params={{ projectId: scope.projectId }} search={{ run: scope.runId }} className={buttonVariants({ variant: 'link', size: 'sm' })}>手动使用工作台</Link>
-          : <Link to="/workbench" className={buttonVariants({ variant: 'link', size: 'sm' })}>手动使用工作台</Link>}。
-          {agent.hint && <p className="m-0 text-sm">{agent.hint}</p>}</ChatNotice>
+          : <Link to="/workbench" className={buttonVariants({ variant: 'link', size: 'sm' })}>手动使用工作台</Link>}
+          {agent.hint && <span className="hidden sm:inline">{agent.hint}</span>}</AlertDescription></Alert>
         : undefined;
 
   return <AssistantRuntimeProvider runtime={runtime}>
     {!sessionId && search.task && <ProjectDraft prompt={PROJECT_TASKS[search.task].prompt} />}
-    <AppFrame top={null} side={<ConversationList />} className="[&>div>aside]:hidden md:[&>div>aside]:flex">
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-2 md:hidden">
-        <span className="text-sm font-medium text-ink">工程 Agent</span>
+    <AppFrame top={null} side={<ConversationList />} className="[&>div>aside]:hidden md:[&>div>aside]:flex [&>div>main]:m-0 [&>div>main]:rounded-none [&>div>main]:border-0 [&>div]:p-0">
+      <div className="flex shrink-0 items-center justify-between gap-3 px-3 py-2 md:hidden">
+        <span className="text-sm font-medium text-ink">Cable Studio Agent</span>
         <Sheet open={history} onOpenChange={setHistory}>
           <SheetTrigger render={<Button variant="outline" size="sm" />}><Icon name="action/history" data-icon="inline-start" />对话历史</SheetTrigger>
-          <SheetContent side="left" aria-label="对话历史">
+          <SheetContent side="left" aria-label="对话历史" className="motion-reduce:transition-none">
             <SheetHeader><SheetTitle>对话历史</SheetTitle></SheetHeader>
             <div className="min-h-0 flex-1"><ConversationList onSelected={() => setHistory(false)} /></div>
           </SheetContent>

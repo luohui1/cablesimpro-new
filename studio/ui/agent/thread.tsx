@@ -7,16 +7,15 @@ import {
 } from '@assistant-ui/react';
 import { useEffect, type ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
-import { reportFailure } from '@/components/notice';
+import { Item, ItemContent, ItemDescription, ItemMedia } from '@/components/ui/item';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
-import { AgentEmpty, ChatNotice, TaskStarter } from '@/kit/chat/empty';
+import { ChatNotice, TaskStarter } from '@/kit/chat/empty';
 import { ComposerAttach, ComposerBar, ComposerFrame, ComposerSend, ComposerStop, FileChip, composerInputClass } from '@/kit/chat/composer';
 import { AssistantMessage, ThreadColumn, Typing, UserMessage, threadViewportClass } from '@/kit/chat/messages';
-import { Icon } from '@/kit/icon';
-import { DropZone } from '@/kit/workbench/form';
-import { RatingFacts, RatingFigure, TypeFacts, TypeFigure } from './empty-tiles';
+import { Icon, ProductMark } from '@/kit/icon';
 import { MarkdownText } from './markdown';
-import { ALL_STARTERS, STARTERS } from './starters';
+import { ALL_STARTERS } from './starters';
 import { StepGroup } from './steps';
 
 // A thread with nothing in it yet shows the welcome and the starting tasks; a thread that is still fetching its history shows neither.
@@ -25,37 +24,52 @@ const isHistoryLoadingView = (state: AssistantState) => state.thread.messages.le
 
 export function Thread({ notice, scoped = false, blocked = false }: { notice?: ReactNode; scoped?: boolean; blocked?: boolean }) {
   const empty = useAuiState(isNewChatView);
-  return <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
-    {empty
-      ? <div className="flex min-h-0 flex-1 flex-col overflow-y-auto py-8">
-        <AgentEmpty title={scoped ? "围绕当前工程继续" : "今天要处理哪款电缆？"} lead={scoped ? "解释保存结果，校核当前输入，或比较历史记录。改动先审，数值以求解器记录为准。" : "导入结构表、按国标核对、算载流量、出规格书和计算书。改动由你审。"} className="max-sm:[&>.grid]:grid-cols-1 2xl:max-w-4xl"
-          notice={notice} composer={<div className="flex flex-col gap-2"><Composer blocked={blocked} scoped={scoped} />{!scoped && !blocked && <ImportDrop />}</div>}
-          groups={scoped ? [] : STARTERS.map(group => ({ label: group.label, icon: group.icon, ...TILES[group.label],
-            tasks: <Starters first={ALL_STARTERS.indexOf(group.tasks[0])} count={group.tasks.length} disabled={blocked} /> }))} />
-      </div>
-      : <>
-        {/* A new turn starts at the top of the page, and a conversation that is opened shows its latest turn from the person's words on,
-            nothing cut off above (the design's screen). */}
-        <ThreadPrimitive.Viewport turnAnchor="top" scrollToBottomOnInitialize={false} scrollToBottomOnThreadSwitch={false} className={threadViewportClass}>
+  return <ThreadPrimitive.Root className="relative flex min-h-0 flex-1 flex-col bg-surface">
+    <ThreadPrimitive.Viewport turnAnchor="top" scrollToBottomOnInitialize={false} scrollToBottomOnThreadSwitch={false}
+      className={`${threadViewportClass} overscroll-contain`}>
+      {empty
+        ? <ThreadColumn className="my-auto max-w-3xl gap-5 px-3 py-5 sm:px-6 sm:py-8">
+          <Welcome scoped={scoped} />
+          {!scoped && <div className="mx-auto grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2" aria-label="示例任务">
+            <Starters first={0} count={ALL_STARTERS.length} disabled={blocked} />
+          </div>}
+        </ThreadColumn>
+        : <>
           <OpenAtLatestTurn />
-          <ThreadColumn className="pb-6">
-            <AuiIf condition={isHistoryLoadingView}><p role="status" className="m-0 py-10 text-center text-sm text-ink-2">正在打开对话…</p></AuiIf>
+          <ThreadColumn className="max-w-4xl px-3 pb-5 sm:px-6">
+            <AuiIf condition={isHistoryLoadingView}>
+              <div role="status" aria-label="正在打开对话" className="flex flex-col gap-4 py-10">
+                <Skeleton className="ml-auto h-12 w-2/5 rounded-2xl motion-reduce:animate-none" />
+                <Skeleton className="h-32 w-full rounded-card motion-reduce:animate-none" />
+              </div>
+            </AuiIf>
             <ThreadPrimitive.Messages>{() => <ThreadMessage />}</ThreadPrimitive.Messages>
           </ThreadColumn>
-        </ThreadPrimitive.Viewport>
-        <div className="shrink-0 pb-4">
-          {/* The button for the latest sits above the composer on a narrow page and beside it, in the free space, where the page is wide. */}
-          <ThreadColumn className="relative gap-3">
-            {notice}
-            <ThreadPrimitive.ScrollToBottom render={<Button variant="outline" size="icon" aria-label="回到最新"
-              className="absolute -top-12 left-1/2 z-10 -translate-x-1/2 rounded-full shadow-menu disabled:invisible xl:top-auto xl:bottom-1 xl:left-full xl:ml-3 xl:translate-x-0" />}>
-              <Icon name="action/arrow-down" />
-            </ThreadPrimitive.ScrollToBottom>
-            <Composer placeholder="接着交办，或追问这条结果" blocked={blocked} scoped={scoped} />
-          </ThreadColumn>
-        </div>
-      </>}
+        </>}
+    </ThreadPrimitive.Viewport>
+    <div className="shrink-0 bg-surface pb-3 sm:pb-5">
+      <ThreadColumn className="relative max-w-4xl gap-2 px-3 pt-2 sm:px-6">
+        {notice}
+        {!empty && <ThreadPrimitive.ScrollToBottom render={<Button variant="outline" size="icon-sm" aria-label="回到最新"
+          className="absolute -top-10 left-1/2 z-10 -translate-x-1/2 rounded-full bg-surface shadow-menu disabled:invisible motion-reduce:transition-none" />}>
+          <Icon name="action/arrow-down" />
+        </ThreadPrimitive.ScrollToBottom>}
+        <Composer placeholder={empty ? undefined : '接着交办，或追问这条结果'} blocked={blocked} scoped={scoped} />
+      </ThreadColumn>
+    </div>
   </ThreadPrimitive.Root>;
+}
+
+function Welcome({ scoped }: { scoped: boolean }) {
+  return <section className="mx-auto flex max-w-xl flex-col items-center gap-3 text-center motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-300">
+    <Item variant="outline" className="w-fit rounded-full bg-surface p-2"><ItemMedia><ProductMark className="size-6" /></ItemMedia></Item>
+    <h1 className="m-0 text-display text-ink">{scoped ? '围绕当前工程继续' : '今天要处理哪款电缆？'}</h1>
+    <Item size="sm" className="justify-center p-0"><ItemContent>
+      <ItemDescription className="line-clamp-none text-center">{scoped
+        ? '校核当前输入，比较保存结果，或提出修改。'
+        : '从一份结构表出发，核对标准、计算载流量，或准备交付资料。'}</ItemDescription>
+    </ItemContent></Item>
+  </section>;
 }
 
 /** A conversation that is opened shows its latest turn from the person's words on: the ask, then what came of it, nothing cut off above.
@@ -73,28 +87,6 @@ function OpenAtLatestTurn() {
 
 // ---- The empty page ----
 
-/** For each job, its own drawing and what the library or the projects hold now. */
-const TILES: Record<string, { figure: ReactNode; facts: ReactNode }> = {
-  电缆型号: { figure: <TypeFigure />, facts: <TypeFacts /> },
-  载流量计算: { figure: <RatingFigure />, facts: <RatingFacts /> },
-};
-
-/** The tables the composer's attachment adapter takes (runtime.ts), as react-dropzone wants them. */
-const ATTACHABLE: Record<string, string[]> = {
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
-  'application/vnd.ms-excel': ['.xls'],
-  'text/csv': ['.csv'],
-  'text/tab-separated-values': ['.tsv'],
-};
-
-/** A structure table dropped here goes into the composer, like one attached with the paperclip. */
-function ImportDrop() {
-  const aui = useAui();
-  return <DropZone compact accept={ATTACHABLE} title="把厂家结构表拖到这里" formats="支持 .xlsx、.xls 和 .csv"
-    onFiles={files => files.forEach(file => void Promise.resolve(aui.composer().addAttachment(file)).catch(reportFailure))}
-    onRejected={names => reportFailure(new Error(`不能导入 ${names.join('、')}：一次拖一张 .xlsx、.xls、.csv 或 .tsv 表。`))} />;
-}
-
 /** The starting tasks of one group, each a task starter that sends its prompt when clicked. */
 function Starters({ first, count, disabled }: { first: number; count: number; disabled: boolean }) {
   return <>{Array.from({ length: count }, (_, offset) => <ThreadPrimitive.SuggestionByIndex key={first + offset} index={first + offset} components={{ Suggestion: disabled ? DisabledStarter : Starter }} />)}</>;
@@ -106,7 +98,7 @@ function Starter({ disabled = false }: { disabled?: boolean }) {
   const title = useAuiState(state => state.suggestion.title);
   const task = ALL_STARTERS.find(item => item.title === title);
   if (!task) return null;
-  return <SuggestionPrimitive.Trigger disabled={disabled} send render={<TaskStarter icon={task.icon} title={task.title} result={task.result} />} />;
+  return <SuggestionPrimitive.Trigger disabled={disabled} send render={<TaskStarter className="h-full rounded-2xl border border-line bg-surface motion-reduce:transition-none" icon={task.icon} title={task.title} result={task.result} />} />;
 }
 
 // ---- The composer ----
@@ -114,16 +106,18 @@ function Starter({ disabled = false }: { disabled?: boolean }) {
 function Composer({ placeholder, blocked, scoped }: { placeholder?: string; blocked: boolean; scoped: boolean }) {
   const hint = placeholder ?? (scoped ? '询问当前工程，或从上方选择一个任务' : '交办一件事，或把 Excel、CSV 结构表拖到这里');
   return <ComposerPrimitive.Root>
-    <ComposerPrimitive.AttachmentDropzone disabled={blocked || scoped} render={<ComposerFrame />}>
+    <ComposerPrimitive.AttachmentDropzone disabled={blocked || scoped} render={<ComposerFrame className="gap-1 rounded-composer border-line px-3 pb-2 transition-shadow hover:shadow-menu motion-reduce:transition-none" />}>
       <div className="flex w-full flex-row flex-wrap items-center gap-2 px-1 empty:hidden">
         <ComposerPrimitive.Attachments>{() => <ComposerChip />}</ComposerPrimitive.Attachments>
       </div>
-      <ComposerPrimitive.Input className={composerInputClass} placeholder={hint} rows={1} autoFocus={!blocked} disabled={blocked} enterKeyHint="send" aria-label="给 Agent 的消息" />
+      <ComposerPrimitive.Input className={composerInputClass} placeholder={hint} rows={1} disabled={blocked} enterKeyHint="send" aria-label="给 Agent 的消息" />
       <ComposerBar
-        start={scoped ? <span className="text-xs text-ink-2">模型可能收到工程资料 · 变更需批准</span> : <ComposerPrimitive.AddAttachment disabled={blocked} render={<ComposerAttach />} />}
+        start={scoped
+          ? <Badge variant="outline" className="h-auto whitespace-normal" title="已配置的模型可能收到工程资料。"><Icon name="agent/proposal" data-icon="inline-start" />修改需审批</Badge>
+          : <ComposerPrimitive.AddAttachment disabled={blocked} render={<ComposerAttach />} />}
         end={<>
           <AuiIf condition={state => state.thread.isRunning && state.thread.capabilities.cancel}><ComposerPrimitive.Cancel render={<ComposerStop />} /></AuiIf>
-          <ComposerPrimitive.Send render={<ComposerSend title="发送；任务进行中发送会在当前一步做完后插话" />} />
+          <ComposerPrimitive.Send render={<ComposerSend className="bg-ink text-surface hover:bg-ink-2 disabled:bg-subtle disabled:text-ink-2" title="发送；任务进行中发送会在当前一步做完后插话" />} />
         </>} />
     </ComposerPrimitive.AttachmentDropzone>
   </ComposerPrimitive.Root>;
@@ -150,7 +144,7 @@ function PersonMessage() {
   // A message sent while the agent was busy waits for the current step; say so, so it is not mistaken for ignored.
   const queued = useAuiState(state => Boolean(state.message.metadata.custom?.queued));
   const hasFiles = useAuiState(state => (state.message.attachments?.length ?? 0) > 0);
-  return <MessagePrimitive.Root data-turn-start className="pt-8">
+  return <MessagePrimitive.Root data-turn-start className="pt-6 sm:pt-8">
     <UserMessage attachments={hasFiles ? <MessagePrimitive.Attachments>{() => <SentChip />}</MessagePrimitive.Attachments> : undefined}>
       <MessagePrimitive.Parts />
       {queued && <Badge variant="outline">排队中，当前一步做完后处理</Badge>}
@@ -164,22 +158,22 @@ function SentChip() {
 }
 
 function AgentMessage() {
-  return <MessagePrimitive.Root className="pt-8">
-    <AssistantMessage>
+  return <MessagePrimitive.Root className="pt-6 sm:pt-8">
+    <AssistantMessage className="gap-3">
       {/* Adjacent tool calls are one stretch of work: one line for them, then their proposals and cards. */}
       <MessagePrimitive.GroupedParts groupBy={groupPartByType({ 'tool-call': ['group-steps'] })}>
         {({ part }) => {
           switch (part.type) {
             case 'group-steps': return <StepGroup indices={part.indices} />;
-            case 'text': return <MarkdownText />;
+            case 'text': return <div className="min-w-0 rounded-2xl border border-line bg-surface px-4 py-3"><MarkdownText /></div>;
             case 'tool-call': return <></>;
-            case 'indicator': return <Typing />;
+            case 'indicator': return <div className="flex w-fit rounded-full border border-line bg-surface px-3"><Typing /></div>;
             default: return null;
           }
         }}
       </MessagePrimitive.GroupedParts>
       <MessagePrimitive.Error><ChatNotice tone="error"><ErrorPrimitive.Message /></ChatNotice></MessagePrimitive.Error>
-      <ActionBarPrimitive.Root hideWhenRunning autohide="not-last" className="-ml-2 flex gap-1">
+      <ActionBarPrimitive.Root hideWhenRunning autohide="not-last" className="flex w-fit gap-1 rounded-full bg-canvas px-1">
         <ActionBarPrimitive.Copy render={<Button variant="ghost" size="icon-sm" aria-label="复制" title="复制" />}>
           <AuiIf condition={state => state.message.isCopied}><Icon name="action/check" /></AuiIf>
           <AuiIf condition={state => !state.message.isCopied}><Icon name="action/copy" /></AuiIf>

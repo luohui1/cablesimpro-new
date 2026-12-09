@@ -37,7 +37,9 @@ export function StepGroup({ indices }: { indices: readonly number[] }) {
   if (!steps.length) return null;
   const repeated = repeatedOpens(parts);
   return <>
-    <StepTrace steps={steps.map(toStep)} defaultOpen={steps.some(step => step.status === 'running')} />
+    <section aria-label="工具执行" className="rounded-2xl border border-line bg-canvas px-2 py-2 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
+      <StepTrace steps={steps.map(toStep)} defaultOpen={steps.some(step => step.status === 'running')} />
+    </section>
     {steps.map(step => <StepCards key={step.id} step={repeated.has(step.id) ? { ...step, card: undefined } : step} />)}
   </>;
 }

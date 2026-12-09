@@ -61,6 +61,10 @@ export async function walkRating(browser: Browser, base: string, out: string, pr
     };
     const projectId = () => /\/p\/(p-[0-9a-f]+)/.exec(page.url())![1];
     const view = (id = projectId()) => get<ProjectView>(`/api/projects/${id}`);
+    const inspector = page.getByRole('tablist', { name: '工程侧栏' });
+    const parameters = () => inspector.getByRole('tab', { name: /^参数/ }).click();
+    const result = () => inspector.getByRole('tab', { name: '结论', exact: true }).click();
+    const action = () => page.getByRole('button', { name: '工程操作', exact: true }).click();
     const shownNumber = async () => Number(await page.locator('.text-metric').first().innerText());
     const gpuReady = async () => {
       await page.waitForSelector('[data-gpu]:not([data-gpu="pending"])');
@@ -123,6 +127,7 @@ export async function walkRating(browser: Browser, base: string, out: string, pr
     await page.getByRole('button', { name: '回到这个视图的全貌' }).click();
 
     // 3. Every given opens its editor; nothing is changed by looking.
+    await parameters();
     for (const given of ['型号', '敷设', '埋深', '土壤热阻率', '环境', '负荷', '系统', '护套', '方法']) {
       await page.getByRole('button', { name: new RegExp(`^${given}`) }).first().click();
       await page.getByRole('dialog').waitFor();
@@ -140,6 +145,7 @@ export async function walkRating(browser: Browser, base: string, out: string, pr
     await page.getByRole('button', { name: '运行校核' }).waitFor();
     await page.getByRole('button', { name: /^土壤热阻率.*已改/ }).waitFor();
     assert.equal((await view()).parts.conditions.soil_thermal_resistivity, width === 1366 ? 1.6 : 1.4);
+    await result();
     assert.equal(await shownNumber(), Number(ampacity.toFixed(1)), 'the old answer stays until it is run again');
     await check('changed');
     await page.getByRole('button', { name: '运行校核' }).click();
@@ -150,6 +156,7 @@ export async function walkRating(browser: Browser, base: string, out: string, pr
     await check('result-again');
 
     // 5. Sweep one condition: a curve and a table, saved as a record that opens at its own address.
+    await action();
     await page.getByRole('button', { name: '扫一个条件' }).click();
     const points = Number(await page.getByRole('textbox', { name: '点数' }).inputValue());
     await check('sweep-form');
@@ -162,6 +169,7 @@ export async function walkRating(browser: Browser, base: string, out: string, pr
     assert.ok(sweep.id);
 
     // 6. Choose a section for a target current.
+    await action();
     await page.getByRole('button', { name: '选截面' }).click();
     await page.getByRole('textbox', { name: '目标电流' }).fill('300');
     await page.getByRole('button', { name: '运行选型' }).click();
@@ -182,7 +190,9 @@ export async function walkRating(browser: Browser, base: string, out: string, pr
     // 8. The sheet: the copper button of a current, successful record opens the printable calculation sheet.
     await page.getByRole('button', { name: /^运行记录 \d/ }).click();
     await page.getByRole('row', { name: new RegExp(`#${rating.sequence}\\s`) }).click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
     const sheetButton = page.getByRole('button', { name: '导出计算书' });
+    if (!(await sheetButton.isVisible())) await action();
     await sheetButton.waitFor();
     const [sheet] = await Promise.all([page.context().waitForEvent('page'), sheetButton.click()]);
     await sheet.waitForLoadState();
@@ -209,7 +219,7 @@ export async function walkRating(browser: Browser, base: string, out: string, pr
         if (await trigger.count()) await trigger.first().click();
       }
       await check(`${label}-answer`);
-      await page.locator('section', { has: page.getByRole('heading', { name: '结论', exact: true }) }).locator('> div').last()
+      await page.getByRole('tabpanel', { name: '结论', exact: true }).locator('section > div.overflow-auto').last()
         .evaluate(element => { element.scrollTop = element.scrollHeight; });
       await check(`${label}-answer-end`);
       const saved = await get<ProjectView>(`/api/projects/${id}`);
@@ -227,11 +237,13 @@ export async function walkRating(browser: Browser, base: string, out: string, pr
         await check('mixed-over-limit');
       }
       if (label === 'ducts') {
+        await parameters();
         await page.getByRole('button', { name: /^埋深/ }).click();
         await page.getByRole('textbox', { name: '管内径' }).waitFor();
         await check('ducts-depth-editor');
         await page.keyboard.press('Escape');
         await page.getByRole('dialog').waitFor({ state: 'detached' });
+        await result();
         await page.getByText('T₄ 管内空气').waitFor();
       }
     }
@@ -293,6 +305,7 @@ export async function walkRating(browser: Browser, base: string, out: string, pr
 
     const eddy = async () => ((await view(sweepOnly)).preview?.parameters as { eddy?: string }).eddy;
     const eddyBefore = await eddy();
+    await parameters();
     await page.getByRole('button', { name: /^护套/ }).click();
     await page.getByRole('button', { name: eddyBefore === 'trefoil' ? '不计' : '计入' }).click();
     await page.getByRole('button', { name: '应用' }).click();

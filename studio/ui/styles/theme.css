@@ -455,3 +455,22 @@
     scrollbar-color: var(--control-border) transparent;
   }
 }
+
+/* Base Nova Card: the registry's component spacing and track definitions live in the theme. */
+@layer components {
+  [data-slot='card'] {
+    --card-spacing: --spacing(4);
+  }
+
+  [data-slot='card'][data-size='sm'] {
+    --card-spacing: --spacing(3);
+  }
+
+  [data-slot='card-header']:has([data-slot='card-action']) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  [data-slot='card-header']:has([data-slot='card-description']) {
+    grid-template-rows: auto auto;
+  }
+}
