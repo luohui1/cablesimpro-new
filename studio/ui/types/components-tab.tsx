@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import type { ComponentAssembly, ComponentCatalog, ComponentGeometry, ComponentInstance } from '@shared/component-types';
 import type { SpecView } from '@shared/types';
 import { ROLE_NAMES } from '@shared/format';
@@ -62,6 +63,7 @@ function materializedCable(view: SpecView, assembly: ComponentAssembly | null) {
 export function ComponentsTab({ view }: Props) {
   const spec = view.spec.id;
   const version = view.version.number;
+  const navigate = useNavigate();
   const assemblyKey = ['components', 'assembly', spec, version] as const;
   const geometryKey = ['components', 'geometry', spec, version] as const;
   const [selectedInstance, setSelectedInstance] = useState<string | null>(null);
@@ -71,6 +73,7 @@ export function ComponentsTab({ view }: Props) {
   const [draftDimensions, setDraftDimensions] = useState<Record<string, string>>({});
   const [draftManufacturing, setDraftManufacturing] = useState<Record<string, string>>({});
   const [draftMaterialRef, setDraftMaterialRef] = useState('');
+  const [publishNote, setPublishNote] = useState('根据组件装配修订');
   const assemblyQuery = useQuery({
     queryKey: assemblyKey,
     queryFn: () => api.op<ComponentAssembly | null>('components.assembly.get', { spec, version }),
@@ -92,6 +95,17 @@ export function ComponentsTab({ view }: Props) {
     onSuccess: assembly => {
       queryClient.setQueryData(assemblyKey, assembly);
       void queryClient.invalidateQueries({ queryKey: ['components', 'catalog'] });
+    },
+  });
+  const publishMutation = useMutation({
+    mutationFn: () => {
+      if (!assembly) throw new Error('请先建立组件快照。');
+      return api.op<{ spec: string; previous_version: number; version: number; assembly: ComponentAssembly }>(
+        'components.assembly.publish', { spec, version, expected_assembly_sha256: assembly.assembly_sha256, note: publishNote });
+    },
+    onSuccess: result => {
+      void queryClient.invalidateQueries({ queryKey: ['library'] });
+      void navigate({ to: '/library/$seriesId', params: { seriesId: view.series.id }, search: { spec, version: result.version } });
     },
   });
   const geometryMutation = useMutation({
@@ -217,8 +231,17 @@ export function ComponentsTab({ view }: Props) {
           </label>)}
         </div>}
         {updateError && <Alert variant="destructive"><AlertTitle>组件修订保存失败</AlertTitle><AlertDescription>{updateError}</AlertDescription></Alert>}
+      {publishMutation.error && <Alert variant="destructive"><AlertTitle>发布型号新版本失败</AlertTitle><AlertDescription>{errorText(publishMutation.error)}</AlertDescription></Alert>}
         <div className="flex justify-end"><Button size="sm" onClick={() => updateMutation.mutate()} disabled={updateMutation.isPending || !draftChanged}>
           {updateMutation.isPending ? '正在保存新修订…' : '保存为新组件修订'}
+        </Button></div>
+      </section>}
+      {assembly.revision > 1 && <section className="grid gap-2 rounded-lg border border-line p-3">
+        <h4 className="text-sm font-semibold">发布为型号新版本</h4>
+        <p className="text-xs text-ink-2">将结构表可表达的尺寸变化提交给原型号校验流程，生成新的草稿版本；材料变化和结构表未覆盖的制造参数会明确拒绝，不会丢失组件修订。</p>
+        <Input value={publishNote} onChange={event => setPublishNote(event.target.value)} placeholder="填写本次修改原因" />
+        <div className="flex justify-end"><Button size="sm" onClick={() => publishMutation.mutate()} disabled={publishMutation.isPending || !publishNote.trim()}>
+          {publishMutation.isPending ? '正在验证并发布…' : '验证并创建型号新版本'}
         </Button></div>
       </section>}
       <details className="rounded-md border border-line px-3 py-2 text-xs">
