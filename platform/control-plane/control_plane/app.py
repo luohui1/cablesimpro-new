@@ -538,6 +538,41 @@ def create_app(settings=None, *, engine=None, start_worker=True):
         session.commit()
         return {"task_id": task.id, "status": task.status}
 
+    @app.post("/v1/tasks/{task_id}/cancel")
+    def cancel_task(task_id: str, context=Depends(context_dependency), session: Session = Depends(db_session)):
+        task = session.scalar(select(Task).where(Task.id == task_id, Task.tenant_id == context.tenant.id))
+        if task is None:
+            raise HTTPException(404, "task not found")
+        if task.user_id != context.user.id and context.membership.role not in ("org_admin", "platform_admin"):
+            raise HTTPException(403, "only the task owner or organization administrator may cancel it")
+        if task.kind != "hpc":
+            raise HTTPException(409, "only HPC tasks can be cancelled through Slurm")
+        if task.status == "queued":
+            changed = session.execute(update(Task).where(Task.id == task_id, Task.status == "queued")
+                                      .values(status="cancelled", error_code=None))
+            if changed.rowcount == 1:
+                reserved = Decimal(task.request_metadata["reserved_core_hours"])
+                ledger.release(session, tenant_id=task.tenant_id, user_id=task.user_id,
+                    resource="hpc_core_hours", unit="core_hour", reserved_value=reserved,
+                    idempotency_key=f"{task_id}:release:hpc_core_hours", task_id=task_id,
+                    reason="cancelled_before_submission")
+                session.commit()
+                return {"task_id": task_id, "status": "cancelled"}
+            session.refresh(task)
+        if task.status not in ("running", "reconciliation_required"):
+            raise HTTPException(409, "task is not in a cancellable state")
+        try:
+            from backend.kernel.hpc_executor import HpcExecutor
+            executor = HpcExecutor(profile=Path(settings.slurm_profile).expanduser(), operation=task_id)
+            receipt = executor.request_cancel(task_id, task.request_metadata["plugin_id"],
+                                              task.request_metadata["capability"], phase="run")
+        except Exception as exc:
+            raise HTTPException(503, str(getattr(exc, "message", exc))[:500]) from None
+        task.result_metadata = {**task.result_metadata, "cancellation_requested": True,
+                                "cancellation_receipt": receipt}
+        session.commit()
+        return {"task_id": task_id, "status": task.status, "cancellation": receipt}
+
     @app.post("/v1/tasks/{task_id}/resolve-ai-usage")
     def resolve_ai_usage(task_id: str, body: ResolveUsageRequest, context=Depends(context_dependency),
                          session: Session = Depends(db_session)):
