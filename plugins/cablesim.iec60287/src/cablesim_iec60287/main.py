@@ -405,7 +405,7 @@ def main() -> int:
         return handler(case,out)
     cases = [run_case(invoke, case, out) for case in request['cases']]
     result = {'protocol': PROTOCOL, 'cases': cases,
-              'environment': {'python': platform.python_version(), 'method': {'steady-rating':'1.1.0','iec60853-emergency':'1.0.0','iec60853-periodic':'1.0.0','air-rating':'1.0.0','armoured-sl-rating':'1.0.0','tb880-reference-rating':'1.0.0','tb880-wire-foil-rating':'1.0.0','reference-rating':METHOD_VERSION}.get(request['capability'],GROUP_METHOD_VERSION), 'legacy_method': METHOD_VERSION}}
+              'environment': {'python': platform.python_version(), 'method': {'steady-rating':'1.1.0','air-rating':'1.0.0','iec60853-emergency':'1.0.0','iec60853-periodic':'1.0.0','air-rating':'1.0.0','armoured-sl-rating':'1.0.0','tb880-reference-rating':'1.0.0','tb880-wire-foil-rating':'1.0.0','reference-rating':METHOD_VERSION}.get(request['capability'],GROUP_METHOD_VERSION), 'legacy_method': METHOD_VERSION}}
     from cablesim_sdk.result_answers import attach_witnesses
     attach_witnesses(request,result,Path(__file__).resolve().parents[2]/'plugin.json')
     (out / 'result.json').write_text(json.dumps(result, ensure_ascii=False, allow_nan=False), 'utf-8')
