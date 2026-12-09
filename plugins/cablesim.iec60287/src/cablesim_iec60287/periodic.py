@@ -94,13 +94,16 @@ def calculate(value):
     sample_times = sorted(sample)
     if len(sample_times) > 5000:
         raise FieldValueError('负荷分段与响应曲线组合产生过多采样节点；请先按关键拐点精简输入。', 'rated_response')
-    estimated_work = len(sample_times) * (len(first_events) + memory_cycles * len(repeated_events))
+    estimated_work = len(sample_times) * (len(first_events) + (memory_cycles + 1) * len(repeated_events))
     if estimated_work > 20_000_000:
         raise FieldValueError('周期响应计算规模超过安全上限；请减少响应节点、负荷分段或响应时间/周期比。', 'load_cycle')
 
     # At this cycle, the initial state has fully decayed. Older repeated cycles
     # contribute only their steady plateau; their step changes sum to zero.
-    cycle_index = memory_cycles + 1
+    # The first cycle is transient, not a periodic predecessor. Wait until its last
+    # internal load transition has reached the response plateau before declaring
+    # the startup state forgotten; ceil(horizon / period) alone can stop one cycle early.
+    cycle_index = memory_cycles + 2
     base_time = (cycle_index - 1) * period
     cycle_rows = []
     for local_time in sample_times:
