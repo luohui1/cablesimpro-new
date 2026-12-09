@@ -35,7 +35,7 @@ const SolidView = lazy(() => import('./solid').then(module => ({ default: module
 const route = getRouteApi('/library/$seriesId');
 
 /** Fields that belong to the finished cable rather than to a layer; the layers table leaves them out. */
-const WHOLE = new Set(['area', 'outer_diameter', 'weight', 'r20']);
+const WHOLE = new Set(['area', 'auxiliary_area', 'outer_diameter', 'weight', 'r20', 'auxiliary_r20']);
 
 const LAYER_COLUMNS: Column<StructureValue>[] = [
   { key: 'label', header: '层', cell: row => row.label },
@@ -75,7 +75,15 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
     catch (cause) { return { shape: null, error: cause instanceof Error ? cause.message : String(cause) }; }
   }, [view]);
   const layerKey = view && picked?.version === view.version.id ? picked.key : undefined;
-  const role = layerKey ? roleOfField(layerKey) : null;
+  const approximate = Boolean(view?.derivation.locked_reference);
+  const layoutLabel = approximate ? '名义断面' : '实际尺寸断面';
+  const auxiliary = layerKey?.startsWith('auxiliary_');
+  const role = layerKey ? roleOfField(auxiliary ? layerKey.slice('auxiliary_'.length) : layerKey) : null;
+  const cable = view?.entry.payload.cable_type;
+  const mainArea = cable?.cores[0]?.conductor.nominal_area;
+  const selectedCoreIds = cable?.construction === 'multi_core' && role && ['conductor', 'insulation'].includes(role)
+    ? cable.cores.filter(core => (core.conductor.nominal_area !== mainArea) === Boolean(auxiliary)).map(core => core.id)
+    : undefined;
   const layers = view?.structure.filter(row => !WHOLE.has(row.key)) ?? [];
   const wideSolid = mode === 'solid' && Boolean(view) && layers.length === 0;
 
@@ -147,15 +155,17 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
         <Badge variant="outline">第 {view.version.number} 版</Badge>
         <ReviewMark state={view.version.review} />
         <Badge variant="secondary">{ORIGIN_NAMES[originOf(view.series.origin)]}</Badge>
+        {approximate && <Badge variant="outline" title="目录尺寸结合明示的构造假定，不是厂家图纸或验证的额定值。">参考样件</Badge>}
       </> : undefined}
       actions={<>
         <Button variant="outline" disabled={!settled} onClick={() => setSheet({ open: true, report: null })}><Icon name="object/file" data-icon="inline-start" />规格书</Button>
-        <Button variant="outline" disabled={!settled || running || !latest} onClick={() => compute.mutate()}>
+        {!approximate && <Button variant="outline" disabled={!settled || running || !latest} onClick={() => compute.mutate()}>
           {running ? <Icon name="status/spinner" data-icon="inline-start" className="animate-spin motion-reduce:animate-none" /> : <Icon name="run/run" data-icon="inline-start" />}
           {running ? (job.data?.state === 'running' ? `${others ? '另一批计算中' : '计算中'} ${job.data.done}/${job.data.total}` : '计算中') : '计算与核对'}
-        </Button>
+        </Button>}
+        {approximate && !view?.rating_restriction && <Button disabled={!settled} onClick={toWorkbench}><Icon name="run/run" data-icon="inline-start" />进入参考试算</Button>}
       </>}
-      primary={<Button disabled={!settled} onClick={() => setDialog('revise')}><Icon name="action/edit" data-icon="inline-start" />修改结构</Button>} />
+      primary={!approximate && <Button disabled={!settled} onClick={() => setDialog('revise')}><Icon name="action/edit" data-icon="inline-start" />修改结构</Button>} />
     {(others || failed) && job.data && <Toolbar end={job.data.state === 'running'
       ? <Button variant="outline" size="sm" disabled={stop.isPending || job.data.cancel_requested} onClick={() => stop.mutate()}>{job.data.cancel_requested ? '本批结束后停止' : '停止'}</Button> : undefined}>
       {failed ? <Icon name="status/error" className="text-error" /> : <Icon name="status/spinner" className="animate-spin motion-reduce:animate-none" />}
@@ -188,12 +198,12 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
             : drawing.shape ? <CanvasFrame legend={<div className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-1 text-xs text-ink-2 shadow-menu">
               {facts.map(([label, value], position) => <span key={label} className="flex items-center gap-1">{position > 0 && <span aria-hidden="true">·</span>}{label}<span className="font-medium text-ink tabular-nums">{value}</span></span>)}
             </div>}>
-              <div className="absolute inset-6"><SectionFigure shape={drawing.shape} label={`${view.spec.key} 实际尺寸断面`} role={role} /></div>
+              <div className="absolute inset-6"><SectionFigure shape={drawing.shape} label={`${view.spec.key} ${layoutLabel}`} role={role} coreIds={selectedCoreIds} /></div>
             </CanvasFrame>
               : <EmptyState icon="object/section" title="这个结构画不出断面" description={drawing.error || '结构里缺少画断面需要的尺寸。'} />}
       </Panel> },
       ...(!wideSolid ? [{ id: 'layers', size: 30, min: 24, children: <Panel title="分层结构"
-        tools={view?.closure ? <span className="text-sm text-ink-2 tabular-nums" title="表列外径与各层合计之差，括号外是容差">外径闭合 {fixed(view.closure.residual_mm, 2)} / {fixed(view.closure.tolerance_mm, 2)} mm</span> : undefined}>
+        tools={approximate ? <Badge variant="outline">名义包络</Badge> : view?.closure ? <span className="text-sm text-ink-2 tabular-nums" title="表列外径与各层合计之差，括号外是容差">外径闭合 {fixed(view.closure.residual_mm, 2)} / {fixed(view.closure.tolerance_mm, 2)} mm</span> : undefined}>
         {!view ? <Skeleton className="m-4 h-64" />
           : layers.length === 0 ? <EmptyState icon="object/section" title="没有分层尺寸" description={view.derivation.note} />
             : <DataTable rowKey={row => row.key} rows={layers} columns={LAYER_COLUMNS} selected={layerKey}
@@ -209,9 +219,9 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
           </TabsList>
         </div>
         {view ? <>
-          <TabsContent value="params" className="min-h-0 overflow-auto"><ParamsTab view={view} onCompute={latest ? () => compute.mutate() : null} busy={running || !settled} /></TabsContent>
-          <TabsContent value="check" className="min-h-0 overflow-auto"><ChecksTab view={view} onCompute={latest ? () => compute.mutate() : null} busy={running || !settled} /></TabsContent>
-          <TabsContent value="rating" className="min-h-0 overflow-auto"><RatingTab view={view} onCompute={latest ? () => compute.mutate() : null} busy={running || !settled} onWorkbench={settled ? toWorkbench : undefined} /></TabsContent>
+          <TabsContent value="params" className="min-h-0 overflow-auto"><ParamsTab view={view} onCompute={latest && !approximate ? () => compute.mutate() : null} busy={running || !settled} /></TabsContent>
+          <TabsContent value="check" className="min-h-0 overflow-auto"><ChecksTab view={view} onCompute={latest && !approximate ? () => compute.mutate() : null} busy={running || !settled} /></TabsContent>
+          <TabsContent value="rating" className="min-h-0 overflow-auto"><RatingTab view={view} onCompute={latest && !approximate ? () => compute.mutate() : null} busy={running || !settled} onWorkbench={settled ? toWorkbench : undefined} /></TabsContent>
           <TabsContent value="files" className="min-h-0 overflow-auto">
             <FilesTab view={view} latest={latest} frozen={!settled} onVersion={number => openSpec(activeId, number)} onReview={setReview} onPreview={report => setSheet({ open: true, report })} />
           </TabsContent>

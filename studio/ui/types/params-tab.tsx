@@ -4,6 +4,7 @@ import { compact, fixed, STATE_NAMES } from '@shared/format';
 import { resultValue, dateTime } from '@shared/products';
 import type { ProductResult, SpecView, ValueRow } from '@shared/types';
 import type { ReactNode } from 'react';
+import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Disclosure } from '@/kit/disclosure';
 import { Icon } from '@/kit/icon';
@@ -81,13 +82,17 @@ export function ParamsTab({ view, onCompute, busy }: { view: SpecView; onCompute
     const tag = found && (found.revision || found.origin !== 'table') ? (found.revision ? ORIGIN_MARK.revised : ORIGIN_MARK[found.origin]) : null;
     return tag ? <>{text}<span className="ml-2 text-ink-2">{tag}</span></> : text;
   };
+  const auxiliaryArea = item('auxiliary_area');
+  const auxiliaryR20 = item('auxiliary_r20');
   const structure: Property[] = [
     { label: '外径', value: fixed(view.entry.summary.outer_diameter_m * 1000, 1), unit: 'mm' },
-    { label: named('导体截面', 'area'), value: compact(view.spec.area_mm2), unit: 'mm²' },
+    { label: named(auxiliaryArea ? '主芯截面' : '导体截面', 'area'), value: compact(view.spec.area_mm2), unit: 'mm²' },
   ];
+  if (auxiliaryArea) structure.push({ label: named('辅助芯截面', 'auxiliary_area'), value: compact(auxiliaryArea.value), unit: 'mm²' });
   const conductor = item('conductor_diameter');
-  if (conductor) structure.push({ label: named('导体外径', 'conductor_diameter'), value: compact(conductor.value), unit: 'mm' });
-  if (view.entry.summary.r20_ohm_m != null) structure.push({ label: named('20 °C 直流电阻', 'r20'), value: compact(view.entry.summary.r20_ohm_m * 1000, 4), unit: 'Ω/km' });
+  if (conductor) structure.push({ label: named(auxiliaryArea ? '主芯导体外径' : '导体外径', 'conductor_diameter'), value: compact(conductor.value), unit: 'mm' });
+  if (view.entry.summary.r20_ohm_m != null) structure.push({ label: named(auxiliaryArea ? '主芯 R20（目录上限）' : '20 °C 直流电阻', 'r20'), value: compact(view.entry.summary.r20_ohm_m * 1000, 4), unit: 'Ω/km' });
+  if (auxiliaryR20) structure.push({ label: named('辅助芯 R20（目录上限）', 'auxiliary_r20'), value: compact(auxiliaryR20.value, 4), unit: 'Ω/km' });
   const weight = item('weight');
   if (weight) structure.push({ label: named('重量', 'weight'), value: compact(weight.value, 6), unit: 'kg/km' });
 
@@ -99,11 +104,17 @@ export function ParamsTab({ view, onCompute, busy }: { view: SpecView; onCompute
 
   return <>
     <PropertyGroup title="结构与重量"><PropertyList rows={structure} /></PropertyGroup>
-    <ResultGate result={electrical} name="电气参数" onCompute={onCompute} busy={busy}>
+    {view.derivation.locked_reference ? <div className="px-4 py-3">
+      <Alert className="border-line">
+        <Icon name="status/info" />
+        <AlertTitle>{auxiliaryArea ? '目录尺寸与名义几何' : '仅作独立参考'}</AlertTitle>
+        <AlertDescription>{auxiliaryArea ? '不假定接线和厂家绞合。本版不计算载流量或电气定额。' : '本版仅在工作台试算，不写入产品额定表。'}</AlertDescription>
+      </Alert>
+    </div> : <ResultGate result={electrical} name="电气参数" onCompute={onCompute} busy={busy}>
       <PropertyGroup title="每芯电气参数" aside={typeof temperature === 'number' ? <Badge variant="secondary">{conditionValue('temperature_k', temperature)}</Badge> : undefined}>
         <PropertyList rows={electricalRows?.done ?? []} />
       </PropertyGroup>
-    </ResultGate>
+    </ResultGate>}
     {shortRows && shortRows.done.length > 0 && <PropertyGroup title="短路容量"><PropertyList rows={shortRows.done} /></PropertyGroup>}
     {!shortRows && electrical?.current && !electrical.error && <PropertyGroup title="短路容量">
       <p className="m-0 text-sm text-ink">{!shortCircuit ? '这一版还没有算短路容量。' : !shortCircuit.current ? '短路容量对不上现在的版本，需要重算。' : `短路容量没有算出来：${shortCircuit.error?.message ?? ''}`}</p>
@@ -116,7 +127,7 @@ export function ParamsTab({ view, onCompute, busy }: { view: SpecView; onCompute
         </li>)}
       </ul>
     </PropertyGroup>}
-    {view.warnings.length > 0 && <PropertyGroup title="资料提示">
+    {view.warnings.length > 0 && !view.derivation.locked_reference && <PropertyGroup title="资料提示">
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {view.warnings.map(issue => <li key={issue.code + issue.message} className="flex gap-2 text-sm text-ink">
           <span className="flex h-5 shrink-0 items-center"><Icon name="status/warning" className="text-attention" /></span>{issue.message}
@@ -125,7 +136,8 @@ export function ParamsTab({ view, onCompute, busy }: { view: SpecView; onCompute
     </PropertyGroup>}
     <Conditions results={[electrical, shortCircuit]} />
     <PropertyGroup title="来源" aside={<Badge variant="outline">{STATE_NAMES[view.series.origin] ?? view.series.origin}</Badge>}>
-      <p className="m-0 text-sm text-ink">{view.derivation.note}</p>
+      {!view.derivation.locked_reference && <p className="m-0 text-sm text-ink">{view.derivation.note}</p>}
+      {view.derivation.locked_reference && <p className="m-0 text-sm text-ink-2">厂家原表与建模假定见下方来源说明。</p>}
     </PropertyGroup>
     <Disclosure title="完整来源说明"><p className="m-0 px-4 pb-4 text-sm text-ink-2">{withoutHashes(view.entry.source)}</p></Disclosure>
   </>;

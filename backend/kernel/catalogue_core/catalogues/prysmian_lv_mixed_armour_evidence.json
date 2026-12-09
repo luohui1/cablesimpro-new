@@ -1,0 +1,99 @@
+{
+  "schema": "cablesim.studio.catalogue-evidence/1",
+  "id": "prysmian.lv-mixed-armour",
+  "manufacturer": "普睿司曼天津电缆有限公司",
+  "u0_v": 600,
+  "u_v": 1000,
+  "um_v": 1200,
+  "status": "evidence_only",
+  "source": {
+    "title": "Prysmian Group / Prysmian Draka 低压电力电缆：YJV22/YJLV22 3+1 / 4+1 CORES",
+    "url": "https://cn.prysmian.com/sites/default/files/atoms/files/Power%20Cable.pdf#page=9",
+    "location": "PDF 第9页，印刷页14左侧上表（3+1）与印刷页15右侧下表（4+1）",
+    "sha256": "1380ef9dd07c169a616af03d47223e56b02768081bda8758336dee577acb0d6a"
+  },
+  "notes": [
+    "表将较小线芯称为 earth core；不据此推定工程接线、中性线或负荷。4+1 指四根同截面主线芯和一根较小线芯，不是三根相线加两根同截面小芯。",
+    "右表铠后外径以中文表头为准；英文该栏将 diameter 误作 thickness。各列按原厂纸面数值录入。",
+    "资料未分别列明绝缘厚度、外护套厚度、成缆中心坐标及节距、钢带宽度/间隙率、电流分配与完整敷设条件。直径差不作为厂家明示的厚度。",
+    "目录载流量的空气温度30 °C、土壤温度20 °C仅是表头条件，不足以作为工程校核工况。只做目录证据，不自动生成可计算型号、CAD 或运行结果。"
+  ],
+  "tables": [
+    {
+      "id": "three-plus-one",
+      "title": "YJV22/YJLV22 3+1 CORES",
+      "cores": 4,
+      "main_cores": 3,
+      "earth_cores": 1,
+      "designations": [
+        "YJV22",
+        "YJLV22"
+      ],
+      "columns": [
+        ["main_area", "mm2", "每根主线芯标称截面"],
+        ["earth_area", "mm2", "较小线芯标称截面（表称 earth core）"],
+        ["main_conductor_diameter", "mm", "主线芯导体直径"],
+        ["earth_conductor_diameter", "mm", "较小线芯导体直径"],
+        ["main_r20_max:YJV22", "ohm/km", "铜主线芯20 °C最大直流电阻"],
+        ["main_r20_max:YJLV22", "ohm/km", "铝主线芯20 °C最大直流电阻"],
+        ["earth_r20_max:YJV22", "ohm/km", "铜较小线芯20 °C最大直流电阻"],
+        ["earth_r20_max:YJLV22", "ohm/km", "铝较小线芯20 °C最大直流电阻"],
+        ["main_insulation_outer_diameter", "mm", "主线芯绝缘外径（近似）"],
+        ["earth_insulation_outer_diameter", "mm", "较小线芯绝缘外径（近似）"],
+        ["inner_covering_outer_diameter", "mm", "挤出型内衬层外径"],
+        ["armour_tape_thickness", "mm", "铠装钢带厚度"],
+        ["diameter_over_armour", "mm", "铠后外径"],
+        ["outer_diameter", "mm", "电缆外径（近似）"],
+        ["weight:YJV22", "kg/km", "铜电缆参考重量"],
+        ["weight:YJLV22", "kg/km", "铝电缆参考重量"],
+        ["minimum_bending_radius", "mm", "最小弯曲半径"],
+        ["current_in_air_30c:YJV22", "A", "铜电缆目录载流量（空气30 °C）"],
+        ["current_in_air_30c:YJLV22", "A", "铝电缆目录载流量（空气30 °C）"],
+        ["current_in_ground_20c:YJV22", "A", "铜电缆目录载流量（土壤20 °C）"],
+        ["current_in_ground_20c:YJLV22", "A", "铝电缆目录载流量（土壤20 °C）"]
+      ],
+      "rows": [
+        [95, 50, 11.5, 8.3, 0.19, 0.32, 0.39, 0.64, 13.9, 10.5, 35.9, 0.5, 38.4, 44.2, 4682, 2687, 663, 217, 190, 230, 185],
+        [240, 120, 18.3, 12.9, 0.08, 0.13, 0.15, 0.25, 21.9, 15.5, 55.3, 0.5, 57.8, 65.2, 10661, 5565, 978, 392, 339, 390, 300]
+      ]
+    },
+    {
+      "id": "four-plus-one",
+      "title": "YJV22/YJLV22 4+1 CORES",
+      "cores": 5,
+      "main_cores": 4,
+      "earth_cores": 1,
+      "designations": [
+        "YJV22",
+        "YJLV22"
+      ],
+      "columns": [
+        ["main_area", "mm2", "每根主线芯标称截面"],
+        ["earth_area", "mm2", "较小线芯标称截面（表称 earth core）"],
+        ["main_conductor_diameter", "mm", "主线芯导体直径"],
+        ["earth_conductor_diameter", "mm", "较小线芯导体直径"],
+        ["main_r20_max:YJV22", "ohm/km", "铜主线芯20 °C最大直流电阻"],
+        ["main_r20_max:YJLV22", "ohm/km", "铝主线芯20 °C最大直流电阻"],
+        ["earth_r20_max:YJV22", "ohm/km", "铜较小线芯20 °C最大直流电阻"],
+        ["earth_r20_max:YJLV22", "ohm/km", "铝较小线芯20 °C最大直流电阻"],
+        ["main_insulation_outer_diameter", "mm", "主线芯绝缘外径（近似）"],
+        ["earth_insulation_outer_diameter", "mm", "较小线芯绝缘外径（近似）"],
+        ["inner_covering_outer_diameter", "mm", "挤出型内衬层外径"],
+        ["armour_tape_thickness", "mm", "铠装钢带厚度"],
+        ["diameter_over_armour", "mm", "铠后外径"],
+        ["outer_diameter", "mm", "电缆外径（近似）"],
+        ["weight:YJV22", "kg/km", "铜电缆参考重量"],
+        ["weight:YJLV22", "kg/km", "铝电缆参考重量"],
+        ["minimum_bending_radius", "mm", "最小弯曲半径"],
+        ["current_in_air_30c:YJV22", "A", "铜电缆目录载流量（空气30 °C）"],
+        ["current_in_air_30c:YJLV22", "A", "铝电缆目录载流量（空气30 °C）"],
+        ["current_in_ground_20c:YJV22", "A", "铜电缆目录载流量（土壤20 °C）"],
+        ["current_in_ground_20c:YJLV22", "A", "铝电缆目录载流量（土壤20 °C）"]
+      ],
+      "rows": [
+        [95, 50, 11.5, 8.3, 0.19, 0.32, 0.39, 0.64, 13.9, 10.5, 40.2, 0.5, 42.7, 48.7, 5682, 3115, 730, 221, 194, 235, 189],
+        [240, 120, 18.3, 12.9, 0.08, 0.13, 0.15, 0.25, 21.9, 15.5, 62.1, 0.5, 64.6, 72.4, 13179, 6621, 1085, 398, 346, 398, 347]
+      ]
+    }
+  ]
+}

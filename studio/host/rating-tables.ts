@@ -108,6 +108,7 @@ export function ratingTableOperations(studio: Studio): Operation[] {
         const selected = library.specView(params.spec, params.version);
         const number = selected.version.number;
         const cable = library.ratingEntry(params.spec, number);
+        if (cable.reference_model) throw new StudioError({ code: 'RATING_TABLE_REFERENCE_ONLY', message: '参考样件可以独立试算，但不写入产品规格书的额定载流量表。' });
         const title = params.title?.trim() || '载流量表';
         const name = `${selected.spec.name} · 第 ${number} 版 · ${title}`;
         const defaults = await core.call<Pick<Parts, 'installation' | 'conditions'>>('cable.defaults', { cable });

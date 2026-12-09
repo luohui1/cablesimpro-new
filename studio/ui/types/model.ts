@@ -8,11 +8,11 @@ import { RESULT_KINDS } from '@shared/types';
 export const PART_FIELDS: Record<string, string[]> = {
   conductor: ['area', 'conductor_diameter', 'conductor_wire_count', 'conductor_wire_diameter', 'r20'],
   conductor_screen: ['conductor_screen_thickness'],
-  insulation: ['insulation_thickness'],
+  insulation: ['insulation_thickness', 'insulation_outer_diameter'],
   insulation_screen: ['insulation_screen_thickness'],
   metallic_screen: ['screen_tape_thickness', 'screen_tape_width', 'screen_tape_overlap'],
   binder: ['binder_thickness'],
-  filler: ['binder_thickness'],
+  filler: ['binder_thickness', 'filler_radial_margin'],
   bedding: ['bedding_thickness'],
   armour: ['armour_tape_thickness', 'armour_tape_width', 'armour_wire_diameter', 'armour_wire_count'],
   oversheath: ['oversheath_thickness'],

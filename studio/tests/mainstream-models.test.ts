@@ -40,7 +40,7 @@ test('ordinary host seeds mainstream People catalogue drafts once, then rates on
     const people = series.filter(isPeopleMv);
     assert.deepEqual(people.map(row => row.designation).sort(), designated);
     assert.ok(people.every(row => row.specs === 11 && row.states.draft === row.specs));
-    const lv = series.filter(row => row.id.startsWith('s-lv-prysmian-'));
+    const lv = series.filter(row => row.id.startsWith('s-lv-prysmian-') && row.cores === 1);
     assert.deepEqual(lv.map(row => row.designation).sort(), ['YJLV', 'YJV']);
     assert.ok(lv.every(row => row.u0_v === 600 && row.u_v === 1000 && row.states.draft === 4));
     const lvDetail = await op<SeriesView>('library.series.get', { series: lv[0].id });

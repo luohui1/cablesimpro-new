@@ -154,10 +154,16 @@ export function productOperations(studio: Studio): Operation[] {
           // Structure-only revisions can still receive other checks. Never manufacture a rating or pass these inputs
           // to the solver merely because a batch also asked for their standard / electrical results.
           const eligible = chunk.filter(item => {
+            const mixed = item.cable.payload.cable_type.construction === 'multi_core'
+              && item.cable.payload.cable_type.cores.some(core =>
+                core.conductor.nominal_area !== item.cable.payload.cable_type.cores[0].conductor.nominal_area);
             const reason = kind === 'rating' ? library.ratingRestriction(item.cable) : null;
-            if (!reason) return true;
+            if (!reason && !mixed && !item.cable.reference_model) return true;
             library.saveResult(item.key, kind, library.inputs(kind, item.cable, item.standards),
-              { error: { code: 'MODEL_CAD_ONLY', message: reason }, rows: [], conditions: [] }, by);
+              { error: reason ? { code: 'MODEL_CAD_ONLY', message: reason }
+                : mixed ? { code: 'MODEL_MIXED_CORE_METHOD_UNAVAILABLE', message: '异截面多芯构造仅供目录结构与几何查看，当前未接入相应工程方法。' }
+                  : { code: 'MODEL_REFERENCE_ONLY', message: '参考样件不写入规格的工程核对或额定表；仅可在工作台独立试算。' },
+                rows: [], conditions: [] }, by);
             return false;
           });
           const results = eligible.length ? await core.call<Record<string, Partial<Record<ResultKind, ProductResult>>>>(
@@ -186,6 +192,9 @@ export function productOperations(studio: Studio): Operation[] {
     const spec = library.specView(params.spec);
     if (params.version !== undefined && spec.version.number !== params.version) throw new StudioError({ code: 'VERSION_CHANGED', message: '规格已产生新版本，请重新核对后修改。' }, 409);
     if (!params.note.trim()) throw new StudioError({ code: 'REVISION_INVALID', message: '请填写修改原因。' });
+    if (spec.derivation.locked_reference) {
+      throw new StudioError({ code: 'REVISION_UNAVAILABLE', message: '参考样件的目录尺寸和构造假定不通过通用尺寸表修改；请另建本厂规格。' }, 409);
+    }
     if (spec.derivation.kind === 'bundled') {
       throw new StudioError({ code: 'REVISION_UNAVAILABLE', message: '随软件提供的结构没有结构表，不能改尺寸；请导入本厂结构表。' }, 409);
     }

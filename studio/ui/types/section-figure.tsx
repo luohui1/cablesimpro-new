@@ -5,9 +5,9 @@ import { CableGlyph } from '@/canvas/cable-glyph';
 
 const SIZE = 240;
 
-export function SectionFigure({ shape, label, role }: { shape: CableShape; label: string; role: string | null }) {
+export function SectionFigure({ shape, label, role, coreIds }: { shape: CableShape; label: string; role: string | null; coreIds?: string[] }) {
   const scale = (SIZE * 0.46) / shape.radius;
-  const picked = role ? shape.rings.filter(ring => ring.role === role) : [];
+  const picked = role ? shape.rings.filter(ring => ring.role === role && (!coreIds || Boolean(ring.core && coreIds.includes(ring.core)))) : [];
   return <svg viewBox={`0 0 ${SIZE} ${SIZE}`} className="h-full w-full" role="img" aria-label={label}>
     <CableGlyph shape={shape} x={SIZE / 2} y={SIZE / 2} scale={scale} />
     {picked.map(ring => {

@@ -64,6 +64,8 @@ def preflight(scene, method_id):
     source = {'demo': '演示型号', 'public': '公开资料', 'factory': '厂方资料'}.get(source_state, '未归类来源')
     checks.append(_row('型号来源', 'pass' if reviewed else 'note',
                        f'{source}。' + ('型号已在库内审阅；这不是本工况的工程批准。' if reviewed else '需人工核实尺寸、材料与适用条件。')))
+    if cable.get('reference_model'):
+        checks.append(_row('参考样件', 'note', '含独立声明的构造或材料假定。仅用于方法试算，不能作为厂家额定值或签发依据。'))
     if tier['tier'] != 'deliverable':
         checks.append(_row('方法证据', 'note', tier['meaning']))
     constraints.extend(tier['basis'])

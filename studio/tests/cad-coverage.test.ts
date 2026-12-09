@@ -24,12 +24,12 @@ test('CAD index includes every saved specification without promising geometry fo
     const newModels = rows.filter(row => row.spec.startsWith('people-mv-8k7-15-'));
     assert.equal(newModels.length, 44);
     assert.ok(newModels.every(row => row.status !== 'reference_verified' && row.verified_solids === undefined));
-    const low = rows.filter(row => row.spec.startsWith('lv-prysmian-'));
+    const low = rows.filter(row => row.spec.startsWith('lv-prysmian-') && row.cores === 1);
     assert.equal(low.length, 8);
     assert.deepEqual(low.filter(row => row.status === 'reference_verified').map(row => [row.spec, row.verified_solids]).sort(),
       [['lv-prysmian-yjlv.240', 3], ['lv-prysmian-yjv.240', 3]]);
     assert.ok(low.filter(row => !row.spec.endsWith('.240')).every(row => row.status === 'unverified' && row.verified_solids === undefined));
-    assert.equal(rows.filter(row => row.status === 'reference_verified').length, 14);
+    assert.equal(rows.filter(row => row.status === 'reference_verified' && (legacy.includes(row) || low.includes(row))).length, 14);
     const rejected = legacy.filter(row => row.status === 'unsupported');
     assert.equal(rejected.length, 1);
     assert.equal(rejected[0].spec, 'public.qifan.yjlw03-110kv-800');

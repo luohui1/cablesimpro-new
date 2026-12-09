@@ -3,7 +3,7 @@
 import { ROLE_NAMES } from './format.ts';
 import type { CableType, DomainDocument, Material, Section } from './types.ts';
 
-export type Tone = 'conductor' | 'semi' | 'insulation' | 'metal' | 'sheath' | 'fill';
+export type Tone = 'conductor' | 'aluminium' | 'semi' | 'insulation' | 'metal' | 'sheath' | 'fill';
 export interface Ring {
   id: string;
   number: number;
@@ -31,7 +31,7 @@ export function cableShape(cable: CableType, materials: readonly Material[]): Ca
     const material = byId.get(ring.material);
     if (!material) throw new Error(`材料引用缺失：${ring.material}`);
     const prefix = ring.core && cable.cores.length > 1 ? `芯 ${cable.cores.findIndex(core => core.id === ring.core) + 1} · ` : '';
-    rings.push({ ...ring, number: rings.length + 1, name: prefix + (ROLE_NAMES[ring.role] ?? ring.role), tone: TONES[material.category] ?? 'fill' });
+    rings.push({ ...ring, number: rings.length + 1, name: prefix + (ROLE_NAMES[ring.role] ?? ring.role), tone: ring.role === 'conductor' && material.standard_kind === 'aluminium' ? 'aluminium' : TONES[material.category] ?? 'fill' });
   };
   for (const core of cable.cores) {
     if (core.conductor.form === 'sectoral') throw new Error('扇形导体截面暂不支持绘制。');

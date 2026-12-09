@@ -9,7 +9,7 @@ import type {
 } from '../shared/types.ts';
 import { userInfo } from 'node:os';
 import { type Core, StudioError } from './core.ts';
-import { MAINSTREAM_SEED_SETTING, type Library, type MainstreamSeriesSeed } from './library.ts';
+import { MAINSTREAM_PACKS, type Library, type MainstreamSeriesSeed } from './library.ts';
 import { productOperations } from './products.ts';
 import { renderReport } from './report.ts';
 import { inputsDigest, type Store } from './store.ts';
@@ -124,14 +124,15 @@ export class Studio {
   ready(): Promise<void> {
     this.#seeding ??= (async () => {
       if (!this.library.setting('seeded')) this.library.seed(await this.core.call<LibraryEntry[]>('library.bundled'), '系统');
-      if (!this.library.setting(MAINSTREAM_SEED_SETTING)) {
+      await Promise.all((Object.keys(MAINSTREAM_PACKS) as (keyof typeof MAINSTREAM_PACKS)[]).map(async pack => {
+        if (this.library.setting(MAINSTREAM_PACKS[pack])) return;
         try {
-          this.library.seedMainstream(await this.core.call<MainstreamSeriesSeed[]>('library.mainstream'), '系统');
+          this.library.seedMainstream(await this.core.call<MainstreamSeriesSeed[]>(pack), '系统', pack);
         } catch (error) {
-          // Optional, independent pack. Older catalogues remain usable, and a restart can retry without marking it seeded.
-          console.warn('常用型号草稿未载入；现有型号库仍可使用。', error instanceof Error ? error.message : String(error));
+          // Packs are independent; one failure must neither undo previous drafts nor stop other packs.
+          console.warn('常用型号草稿未载入；现有型号库仍可使用。', pack, error instanceof Error ? error.message : String(error));
         }
-      }
+      }));
     })();
     return this.#seeding;
   }
@@ -553,6 +554,9 @@ export class Studio {
           const candidates = params.candidates
             ? params.candidates.map(id => library.ratingEntry(id))
             : library.ratingEntries().filter(entry => entry.family === parts.cable.family).slice(0, 30);
+          if (parts.cable.reference_model || candidates.some(entry => entry.reference_model)) {
+            throw new StudioError({ code: 'SELECTION_REFERENCE_ONLY', message: '参考样件只用于校核和扫描，不能作为工程选型候选；请选择带实际结构参数的规格。' });
+          }
           const record = await core.call('study.select', { scene: this.scene(store.meta(params.project).name, parts),
             candidates, target_current_a: params.target_current_a });
           return this.#saveRun(params.project, parts, record, context);

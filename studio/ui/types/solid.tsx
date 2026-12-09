@@ -50,7 +50,7 @@ export function SolidView({ view, role, artifact }: { view: SpecView; role: stri
         : initial ? '尚未生成三维实体' : artifact ? '未能打开指定的 CAD 工件' : '仍未取得三维实体'}
       description={build.error?.message ?? (artifact && missing
         ? '这份固定工件不在本机存档，不会用另一次生成替代。'
-        : initial ? '按本版保存的数据生成 CAD 与 STEP；缺参数时不会补画。' : query.error?.message ?? '')}
+        : initial ? (view.derivation.locked_reference ? '生成此参考样件的名义包络与 STEP。芯位和绕包不代表厂家图纸。' : '按本版保存的数据生成 CAD 与 STEP；缺参数时不会补画。') : query.error?.message ?? '')}
       action={!query.isPending && <div className="flex flex-wrap justify-center gap-2">
         {!artifact && missing && <Button disabled={build.isPending} onClick={() => build.mutate({ spec, version, content: view.version.content_sha256 })}>{build.isPending ? '正在建模…' : '生成三维实体'}</Button>}
         {!artifact && !build.isPending && <Link to="/agent" search={{ spec, version, cad: true }} className={buttonVariants({ variant: 'outline' })}>让 Agent 生成三维</Link>}
@@ -70,7 +70,7 @@ export function SolidView({ view, role, artifact }: { view: SpecView; role: stri
     status={<>
       <span title="外径与模型显示长度">Ø {compact(data.model.outer_diameter_m * 1000)} mm · L {compact(data.model.length_m * 1000)} mm</span>
       <span>{cutaway ? '分层剖切 · 不改 STEP' : '完整实体 · 只读'}</span>
-      <span title={data.model.geometry_approximation}>CadQuery / OpenCASCADE</span>
+      <span title={data.model.geometry_approximation}>{view.derivation.locked_reference ? '名义包络 · CadQuery' : 'CadQuery / OpenCASCADE'}</span>
       {data.warnings.length > 0 && <span title={data.warnings.map(item => item.message).join('；')}><Icon name="status/warning" className="mr-1 inline" />建模提示 {data.warnings.length} 项</span>}
     </>}>
     <CadViewport navigation className="absolute inset-0" data={data} cutaway={cutaway} selected={role ?? ''} />

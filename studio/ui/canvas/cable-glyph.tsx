@@ -4,6 +4,7 @@ import type { CableShape, Ring, Tone } from '@shared/geometry';
 
 const FILL: Record<Tone, string> = {
   conductor: 'var(--conductor)',
+  aluminium: 'color-mix(in oklab, var(--material-metal) 65%, var(--surface))',
   semi: 'var(--material-semi)',
   insulation: 'var(--material-insulation)',
   metal: 'var(--material-metal)',

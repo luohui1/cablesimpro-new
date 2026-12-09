@@ -83,12 +83,16 @@ export function Conclusion({ state, onInspect }: { state: ConclusionState; onIns
         </AlertDescription>
       </Alert>}
       <div className="flex min-w-0 items-start justify-between gap-2">
-        <Metric label="允许电流" value={fixed(rating.ampacity)} unit="A" detail={rating.summary.ampacity?.basis_name} />
+        <Metric label={record.inputs.cable.reference_model ? "参考允许电流" : "允许电流"} value={fixed(rating.ampacity)} unit="A" detail={rating.summary.ampacity?.basis_name} />
         <div className="flex shrink-0 flex-col items-end gap-1">
           {card && <TierMark tier={card.tier.tier} />}
           <span className="text-xs text-ink-2 tabular-nums">保存结果 · #{record.sequence}</span>
         </div>
       </div>
+      {record.inputs.cable.reference_model && <Alert className="border-line">
+        <Icon name="status/info" /><AlertTitle>独立参考算例，非厂家额定值</AlertTitle>
+        <AlertDescription>目录未公开的输入采用明示构造或材料假定，仅供试算。</AlertDescription>
+      </Alert>}
       {rating.basis === 'common' && <p className="-mt-2 m-0 text-xs text-ink-2">各回路同时等电流时的每回上限，不是合计。</p>}
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <span className="text-sm text-ink-2">先到温限</span>

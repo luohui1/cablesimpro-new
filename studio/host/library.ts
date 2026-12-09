@@ -59,7 +59,12 @@ interface VersionRecord extends VersionHeader {
 }
 
 export interface MainstreamSeriesSeed { key: string; series: SeriesDeclaration; rows: (BuiltRow & { cad_only_reason?: string })[]; cad_only_reason?: string }
-export const MAINSTREAM_SEED_SETTING = 'seeded.mainstream.v1';
+export const MAINSTREAM_PACKS = {
+  'library.mainstream': 'seeded.mainstream.v1',
+  'library.mainstream.lv_mixed': 'seeded.mainstream.lv-mixed',
+  'library.mainstream.mv_pilot': 'seeded.mainstream.mv-pilot',
+} as const;
+type MainstreamPack = keyof typeof MAINSTREAM_PACKS;
 const CAD_ONLY_PREFIX = 'rating.cad-only.';
 const CAD_ONLY_NOTE = '该规格是公开目录的低压结构草稿，目前仅供查看 CAD；未提供可用于载流量计算的模型。';
 interface RatingRestriction { digest: string; reason: string }
@@ -173,7 +178,7 @@ export class Library {
         const declaration: SeriesDeclaration = {
           name: mixed.has(first.family) && origin === 'demo' ? `${first.family}（结构演示）` : first.family,
           manufacturer: origin === 'demo' ? '结构演示' : first.name.split(' ')[0], designation: first.name.match(/YJ[A-Z0-9]+/)?.[0] ?? '',
-          cores: first.summary.cores as 1 | 3, u0_v: first.summary.u0_v, u_v: first.summary.u_v ?? 0, standards: [], common: {}, common_basis: {},
+          cores: first.summary.cores as SeriesDeclaration['cores'], u0_v: first.summary.u0_v, u_v: first.summary.u_v ?? 0, standards: [], common: {}, common_basis: {},
           modelling: {}, origin,
         };
         this.#insertSeries(id, declaration, origin === 'demo' ? '随软件提供的演示结构，尺寸为明示假设' : '随软件提供的公开结构表', actor);
@@ -191,16 +196,18 @@ export class Library {
 
   /** A separate additive migration for public catalogue drafts, including on databases already seeded years ago.
    * It neither changes a pre-existing series/version nor calls any calculation. All seed rows and the marker are atomic. */
-  seedMainstream(groups: MainstreamSeriesSeed[], actor: string): void {
+  seedMainstream(groups: MainstreamSeriesSeed[], actor: string, pack: MainstreamPack = 'library.mainstream'): void {
+    const marker = MAINSTREAM_PACKS[pack];
     this.db.transaction(() => {
-      if (this.setting(MAINSTREAM_SEED_SETTING)) return;
+      if (this.setting(marker)) return;
       const bad = () => new StudioError({ code: 'MAINSTREAM_SEED_INVALID', message: '随附常用型号草稿的数据不完整，未写入型号库。' });
       if (!Array.isArray(groups) || !groups.length) throw bad();
       const keys = new Set<string>();
+      const expectedOrigin = pack === 'library.mainstream.mv_pilot' ? 'demo' : 'public';
       for (const group of groups) {
         const { key, series, rows, cad_only_reason } = group;
-        if (!/^[a-z0-9][a-z0-9-]{2,79}$/.test(key) || keys.has(key) || !series?.name || series.origin !== 'public'
-            || !Array.isArray(rows) || !rows.length) throw bad();
+        if (!/^[a-z0-9][a-z0-9-]{2,79}$/.test(key) || keys.has(key) || !series?.name || series.origin !== expectedOrigin
+            || ![1, 3, 4, 5].includes(series.cores) || !Array.isArray(rows) || !rows.length) throw bad();
         keys.add(key);
         const id = `s-${key}`;
         // A user may have already imported this named series, or edited a version previously bundled under this ID.
@@ -208,32 +215,36 @@ export class Library {
         const members = new Set<string>();
         const lowVoltage = series.u0_v === 600 && series.u_v === 1000;
         let cadOnly = 0;
-        this.#insertSeries(id, series, '随软件提供的公开产品目录草稿，未审核、未发布。', actor);
+        const description = expectedOrigin === 'demo' ? '依据目录尺寸与独立声明构造和材料的参考算例，非厂家额定值。'
+          : '随软件提供的公开产品目录草稿，未审核、未发布。';
+        this.#insertSeries(id, series, description, actor);
         rows.forEach((row, position) => {
           if (!row.ok || typeof row.key !== 'string' || !Number.isFinite(row.area_mm2) || row.area_mm2 <= 0) throw bad();
           const variant = slug(row.key);
           const spec = `${key}.${variant}`;
           const entry = row.entry;
-          if (!variant || members.has(spec) || !entry || (entry.id && entry.id !== spec) || entry.state !== 'public'
+          if (!variant || members.has(spec) || !entry || (entry.id && entry.id !== spec) || entry.state !== expectedOrigin
               || !/^[a-f0-9]{64}$/.test(entry.content_sha256)
               || entry.summary?.cores !== series.cores || entry.summary.u0_v !== series.u0_v || entry.summary.u_v !== series.u_v
               || entry.summary.area_mm2 !== row.area_mm2) throw bad();
+          if (expectedOrigin === 'demo' && !row.derivation.locked_reference) throw bad();
           members.add(spec);
           this.db.prepare('insert into spec (id, series_id, key, name, area_mm2, position) values (?, ?, ?, ?, ?, ?)')
             .run(spec, id, row.key, row.name, row.area_mm2, position);
           const reason = row.cad_only_reason?.trim() || cad_only_reason?.trim() || row.warnings.find(warning => warning.code === 'CATALOGUE_SCREEN_R20_REQUIRED')?.message
             || (lowVoltage ? CAD_ONLY_NOTE : undefined);
-          this.#insertVersion(spec, 1, 'draft', entry, { structure: row.structure, closure: row.closure, derivation: row.derivation,
-            warnings: row.warnings, note: reason ?? '随软件提供的公开产品目录草稿，未审核、未发布。' }, actor);
+          this.#insertVersion(spec, 1, 'draft', { ...entry, ...(row.derivation.locked_reference && { reference_model: true }) },
+            { structure: row.structure, closure: row.closure, derivation: row.derivation,
+            warnings: row.warnings, note: reason ?? description }, actor);
           // An independently revised structure has a new digest, so this limit does not accidentally follow it.
           if (reason) {
             this.setSetting(CAD_ONLY_PREFIX + spec, JSON.stringify({ digest: entry.content_sha256, reason } satisfies RatingRestriction));
             cadOnly++;
           }
         });
-        this.#event(actor, 'series', id, 'seeded', { specs: rows.length, review: 'draft', catalogue: 'mainstream/1', cad_only_specs: cadOnly });
+        this.#event(actor, 'series', id, 'seeded', { specs: rows.length, review: 'draft', catalogue: pack === 'library.mainstream' ? 'mainstream/1' : pack, cad_only_specs: cadOnly });
       }
-      this.setSetting(MAINSTREAM_SEED_SETTING, now());
+      this.setSetting(marker, now());
     }).immediate();
   }
 
@@ -418,6 +429,9 @@ export class Library {
   transition(spec: string, number: number, action: string, note: string, actor: string): VersionHeader {
     const step = STEPS[action];
     const row = this.#version(spec, number);
+    if (parse<Derivation>(row.derivation).locked_reference) {
+      throw new StudioError({ code: 'REVIEW_REFERENCE_ONLY', message: '目录参考样件不能作为正式型号发布；请另建本厂规格并录入实际设计。' }, 409);
+    }
     if (!step) throw new StudioError({ code: 'REVIEW_INVALID', message: '没有这个审核动作。' });
     if (!step.from.includes(row.review)) {
       throw new StudioError({ code: 'REVIEW_INVALID', message: `这一版现在是“${REVIEW_NAMES[row.review]}”，不能${step.label}。` }, 409);

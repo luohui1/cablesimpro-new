@@ -9,7 +9,7 @@ import json
 import sys
 import threading
 
-from backend.kernel.catalogue_core import mainstream, mainstream_lv
+from backend.kernel.catalogue_core import mainstream, mainstream_lv, mainstream_lv_mixed, mainstream_mv_pilot
 
 from . import CoreError
 from . import catalogue, correction, designation, geometry, layouts, library, methods, product, proposal, rating_preflight, scene, specification, structure, study, tables
@@ -57,6 +57,8 @@ HANDLERS = {
     'ping': lambda: {'ok': True},
     'library.bundled': _library,
     'library.mainstream': lambda: mainstream.drafts() + mainstream_lv.drafts(),
+    'library.mainstream.lv_mixed': mainstream_lv_mixed.drafts,
+    'library.mainstream.mv_pilot': mainstream_mv_pilot.drafts,
     'cable.defaults': _defaults,
     'designation.parse': _designation,
     'structure.vocabulary': _vocabulary,

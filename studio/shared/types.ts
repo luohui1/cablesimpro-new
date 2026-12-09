@@ -5,6 +5,7 @@ export interface Material {
   id: string;
   label: string;
   category: string;
+  standard_kind?: string | null;
   thermal_resistivity?: number;
   electrical_resistivity_20?: number;
   temperature_coefficient_20?: number;
@@ -84,6 +85,8 @@ export interface LibraryEntry {
   /** Where the version stands in review; set when the entry comes out of the product library. */
   review?: 'draft' | 'submitted' | 'reviewed' | 'published';
   source: string;
+  /** Directory values plus declared model assumptions; not an OEM rating. */
+  reference_model?: boolean;
   content_sha256: string;
   payload: { cable_type: CableType; materials: Material[] };
   method_defaults: Record<string, unknown>;
@@ -415,7 +418,7 @@ export interface SeriesDeclaration {
   name: string;
   manufacturer: string;
   designation: string;
-  cores: 1 | 3;
+  cores: 1 | 3 | 4 | 5;
   u0_v: number;
   u_v: number;
   um_v?: number | null;
@@ -430,7 +433,7 @@ export interface SeriesDeclaration {
 export interface StructureValue { key: string; label: string; unit: string; value: number; origin: 'table' | 'series' | 'standard'; basis?: string;
   revision?: { previous: number; by: string; at: string; note: string } }
 export interface Closure { declared_mm: number; listed_mm: number; residual_mm: number; tolerance_mm: number; placed_in: string | null }
-export interface Derivation { kind: 'plugin' | 'stated' | 'bundled'; note: string; plugin_id?: string; plugin_version?: string }
+export interface Derivation { kind: 'plugin' | 'stated' | 'bundled'; note: string; plugin_id?: string; plugin_version?: string; locked_reference?: boolean }
 export type BuiltRow =
   | { ok: true; row: number; key: string; name: string; area_mm2: number; entry: LibraryEntry; structure: StructureValue[]; closure: Closure;
       derivation: Derivation; warnings: Issue[] }

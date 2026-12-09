@@ -45,7 +45,7 @@ export function FilesTab({ view, latest, frozen, onVersion, onReview, onPreview 
   const version = view.version;
   const stamps: Property[] = ([['提交审核', version.submitted_by, version.submitted], ['审核通过', version.reviewed_by, version.reviewed], ['发布', version.published_by, version.published]] as const)
     .filter(([, by, at]) => by && at).map(([label, by, at]) => ({ label, value: `${by} · ${shortTime(at!)}` }));
-  const steps = NEXT_STEPS[version.review];
+  const steps = view.derivation.locked_reference ? [] : NEXT_STEPS[version.review];
 
   return <>
     <PropertyGroup title="审核" aside={<ReviewMark state={version.review} />}>
@@ -53,6 +53,7 @@ export function FilesTab({ view, latest, frozen, onVersion, onReview, onPreview 
       {latest && steps.length > 0 && <div className="flex flex-wrap gap-2">
         {steps.map(action => <Button key={action} variant="outline" size="sm" disabled={frozen} onClick={() => onReview(action)}>{REVIEW_ACTIONS[action]}</Button>)}
       </div>}
+      {view.derivation.locked_reference && <p className="m-0 text-sm text-ink-2">参考样件保留原版，不能作为正式型号提交审核。</p>}
       {!latest && <p className="m-0 text-sm text-ink">这是历史版本，审核和修改在最新版上做。</p>}
       {latest && version.review === 'published' && <p className="m-0 text-sm text-ink">已发布。再改结构会出新的草稿版本，这一版保持不变。</p>}
     </PropertyGroup>

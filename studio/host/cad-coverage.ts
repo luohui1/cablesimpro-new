@@ -28,6 +28,10 @@ function issueFor(entry: LibraryEntry): Pick<CadCoverageEntry, 'status' | 'reaso
 const VERIFIED_MANIFEST = '176532a11da9615eb35379c353d4d2555c1ed2e3a448437bedc440c0ad7e0475';
 const VERIFIED: Record<string, [string, number]> = {
   // Public nominal low-voltage envelopes, without invented conductor strands.
+  'lv-prysmian-yjv-3p1.3x240-1x120': ['8ee4b425be246ad94e74a3c3db935c7c35d89a919fdf26479609e119be855ba8', 10],
+  'lv-prysmian-yjlv-3p1.3x240-1x120': ['1fe007f3e049b0a042501370c6ef298fdc97f7647590e4cbd764ffee805e64fc', 10],
+  'lv-prysmian-yjv-4p1.4x240-1x120': ['bb3d06a068ab9741995c1abd06c4d8936c1a59c9060d9dfbadf0b952a621af2e', 12],
+  'lv-prysmian-yjlv-4p1.4x240-1x120': ['4de7a6b5d2c84d58cf06d70c0aafcc095ce091c36917b04f04465fd6fffb4ab2', 12],
   'lv-prysmian-yjv.240': ['d94c7c0813b4150d42f495082be4caa99e4b2f8b2e2a55f2e2106e4f33109954', 3],
   'lv-prysmian-yjlv.240': ['33b69b6ddfd36c5cd100935cfd2dd7388b9c7e3dcd3e37f93212fb874e25caba', 3],
   'system.yjq02-110kv-800': ['f3dc4c005f7ddb6a7b2f1317149d39ade7f4c7fb28a681dc331d70d39839679c', 6],
