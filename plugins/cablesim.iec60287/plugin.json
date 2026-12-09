@@ -8241,8 +8241,8 @@
     },
     {
       "path": "src/cablesim_iec60287/main.py",
-      "sha256": "13d9f56776ff6459a2d2797479ae8dae68a8430073b0a54ab0d219b7214a1910",
-      "size_bytes": 29326
+      "sha256": "a520aa8c4f4de73f693a9db3078a87fcae17c40eb51661db3e6d743713b2c2f2",
+      "size_bytes": 29347
     },
     {
       "path": "src/cablesim_iec60287/method.py",
@@ -8251,8 +8251,8 @@
     },
     {
       "path": "src/cablesim_iec60287/periodic.py",
-      "sha256": "8ea6937791d3df0df7967a2807e9460f068d3fd1bfb8f7f5c21980eb4f5164aa",
-      "size_bytes": 6782
+      "sha256": "5878f686a7066d501cb151ebcf8cb565fa75fe2867c22b8c57ff6e010651fbd8",
+      "size_bytes": 6868
     },
     {
       "path": "src/cablesim_iec60287/rating_basis.py",
