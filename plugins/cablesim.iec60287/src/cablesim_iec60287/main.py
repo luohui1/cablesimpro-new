@@ -150,6 +150,20 @@ def tb880_reference(case,out):
             'warnings':[{'code':'REFERENCE_SCOPE','message':s} for s in value['limitations']]}
 
 
+
+def periodic_response(case,out):
+    from cablesim_iec60287.periodic import calculate
+    result=calculate(case['input']);name=case['case_id']+'.periodic.json'
+    (out/name).write_text(json.dumps(result,ensure_ascii=False,allow_nan=False),'utf-8')
+    return {'results':[{'key':'x-cablesim.periodic-temperature-rise','type':'quantity','entity':case['input']['circuit_id'],
+        'value':result['peak_temperature_rise_k'],'unit':'K','case':'periodic-peak','status':'available'},
+        {'key':'x-cablesim.periodic-converged-cycles','type':'quantity','entity':case['input']['circuit_id'],
+        'value':result['converged_cycles'],'unit':'1','case':'periodic-steady-state','status':'available'}],
+        'artifacts':[{'type':'x-cablesim.iec60853-periodic','path':'output/'+name}],
+        'warnings':[{'code':'IEC60853_PERIODIC_SCOPE','message':'; '.join(result['limitations'])}]}
+
+
+
 def model_completion(case,out):
     value=prepare_case(case);name=case['case_id']+'.model.json'
     (out/name).write_text(json.dumps(value,sort_keys=True,ensure_ascii=False,allow_nan=False),'utf-8')
@@ -167,7 +181,7 @@ def emergency_response(case,out):
         'warnings':[{'code':'IEC60853_SCOPE','message':'; '.join(result['limitations'])}]}
 
 
-CAPABILITIES = {'iec60853-emergency':emergency_response,'model-completion':model_completion,'steady-rating': steady_rating,'reference-rating':steady_rating,'armoured-sl-rating':armoured,'tb880-reference-rating':tb880_reference,'tb880-wire-foil-rating':tb880_reference}
+CAPABILITIES = {'iec60853-periodic':periodic_response,'iec60853-emergency':emergency_response,'model-completion':model_completion,'steady-rating': steady_rating,'reference-rating':steady_rating,'armoured-sl-rating':armoured,'tb880-reference-rating':tb880_reference,'tb880-wire-foil-rating':tb880_reference}
 
 
 def group_headline(group, payload):
@@ -350,12 +364,12 @@ def main() -> int:
     out = job / 'output'
     def invoke(case,out):
         case['_execution_source']={'run_id':request['run_id'],'capability':request['capability']}
-        schema={'iec60853-emergency':'cablesim.iec60853-emergency/1','tb880-reference-rating':'cablesim.iec60287.tb880-reference/1','tb880-wire-foil-rating':'cablesim.iec60287.tb880-wire-foil/1'}.get(request['capability'])
+        schema={'iec60853-periodic':'cablesim.iec60853-periodic/1','iec60853-emergency':'cablesim.iec60853-emergency/1','tb880-reference-rating':'cablesim.iec60287.tb880-reference/1','tb880-wire-foil-rating':'cablesim.iec60287.tb880-wire-foil/1'}.get(request['capability'])
         if schema and case['input'].get('schema_version')!=schema:raise ValueError('input schema does not match the selected reference capability')
         return handler(case,out)
     cases = [run_case(invoke, case, out) for case in request['cases']]
     result = {'protocol': PROTOCOL, 'cases': cases,
-              'environment': {'python': platform.python_version(), 'method': {'steady-rating':'1.1.0','iec60853-emergency':'1.0.0','armoured-sl-rating':'1.0.0','tb880-reference-rating':'1.0.0','tb880-wire-foil-rating':'1.0.0','reference-rating':METHOD_VERSION}.get(request['capability'],GROUP_METHOD_VERSION), 'legacy_method': METHOD_VERSION}}
+              'environment': {'python': platform.python_version(), 'method': {'steady-rating':'1.1.0','iec60853-emergency':'1.0.0','iec60853-periodic':'1.0.0','armoured-sl-rating':'1.0.0','tb880-reference-rating':'1.0.0','tb880-wire-foil-rating':'1.0.0','reference-rating':METHOD_VERSION}.get(request['capability'],GROUP_METHOD_VERSION), 'legacy_method': METHOD_VERSION}}
     from cablesim_sdk.result_answers import attach_witnesses
     attach_witnesses(request,result,Path(__file__).resolve().parents[2]/'plugin.json')
     (out / 'result.json').write_text(json.dumps(result, ensure_ascii=False, allow_nan=False), 'utf-8')
