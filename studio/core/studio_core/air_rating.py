@@ -20,19 +20,16 @@ def run(cable, ambient_temperature_c, current_a, frequency_hz, bonding, ks, kp, 
         raise CoreError('AIR_BONDING_REQUIRED', '请明确选择护套接地方式。', '/bonding')
     if not isinstance(source, str) or not source.strip():
         raise CoreError('AIR_SOURCE_REQUIRED', '请填写电气参数与敷设工况来源。', '/source')
-    params = deepcopy(cable.get('method_defaults') or {})
-    params.update(deepcopy(cable.get('method_parameters') or {}))
-    params.update({
+    params = {
         'ks': ks, 'kp': kp, 'eddy': eddy, 'air_support': air_support,
         'direct_solar': direct_solar, 'solar_surface_material': solar_surface_material,
         'solar_absorption_coefficient': solar_absorption_coefficient,
         'solar_absorption_source': solar_absorption_source,
         'solar_irradiance_w_m2': solar_irradiance_w_m2,
-        'source': source.strip(), 'operation': 'rating', 'rating_mode': 'individual',
-        'target_current_a': current_a,
-    })
-    solver = deepcopy(params.get('solver') or {})
-    solver.setdefault('initial_sheath_temperature_k', ambient_temperature_c + 278.15)
+        'source': source.strip(), 'target_current_a': current_a,
+    }
+    params = {key: value for key, value in params.items() if value is not None}
+    solver = {'initial_sheath_temperature_k': ambient_temperature_c + 278.15}
     params['solver'] = solver
     installation = {
         'layout': 'trefoil', 'depth_m': 0.5, 'spacing_m': None, 'duct': None,
