@@ -676,7 +676,7 @@ export function componentOperations(studio: Studio): Operation[] {
           const rows = [] as { part: string; field: string; label: string; before: string; after: string }[];
           if (update.component_id && update.component_version) rows.push({ part: 'component', field: 'definition', label: '组件定义版本', before: instance.component_id + '@' + instance.component_version, after: update.component_id + '@' + update.component_version });
           if (update.material_ref) rows.push({ part: 'component', field: 'material_ref', label: '材料引用', before: instance.material_ref, after: update.material_ref });
-          for (const [key, value] of Object.entries(update.dimensions_m ?? {})) rows.push({ part: 'component', field: key, label: key + '（SI）', before: String(instance.dimensions_m[key] ?? '未声明'), after: String(value) + ' m' });
+          for (const [key, value] of Object.entries(update.dimensions_m ?? {})) rows.push({ part: 'component', field: key, label: key + '（SI）', before: String(instance.dimensions_m[key] ?? '未声明'), after: String(value) + (key === 'nominal_area' ? ' m²' : ' m') });
           for (const [key, value] of Object.entries(update.manufacturing ?? {})) rows.push({ part: 'component', field: key, label: key + '（制造参数）', before: String(instance.manufacturing[key] ?? '未声明'), after: String(value) });
           return rows;
         });
@@ -689,6 +689,7 @@ export function componentOperations(studio: Studio): Operation[] {
         const assembly = readAssembly(studio, params.spec, params.version);
         if (!assembly) fail('COMPONENT_ASSEMBLY_NOT_FOUND', '此型号版本尚无组件快照。', 404);
         if (assembly.assembly_sha256 !== params.expected_assembly_sha256) fail('COMPONENT_ASSEMBLY_MOVED', '审阅前组件装配已更新，请重新读取。', 409);
+        if (!params.note.trim()) fail('COMPONENT_PUBLISH_NOTE_REQUIRED', '请填写本次型号修订原因。');
         const entry = studio.library.entry(params.spec, params.version);
         const values = structureValuesFromAssembly(entry, assembly);
         const changes = Object.entries(values).map(([field, value]) => ({ part: 'spec', field, label: field + '（结构表）', before: '当前型号值', after: String(value) }));
