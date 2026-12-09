@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { PageHeader } from '@/kit/workbench/page';
 import { EmptyState } from '@/kit/workbench/premise';
 import { Icon } from '@/kit/icon';
@@ -278,6 +279,7 @@ export function PeriodicRatingPage() {
   const [segments, setSegments] = useState<LoadSegment[]>([{ duration_s: '', current_a: '' }]);
   const [responseSource, setResponseSource] = useState('');
   const [source, setSource] = useState('');
+  const [femArtifactText, setFemArtifactText] = useState('');
   const [record, setRecord] = useState<PeriodicRatingRecord | null>(null);
   const history = useQuery({ queryKey: ['periodic-rating-runs'], queryFn: () => api.op<PeriodicRatingRecord[]>('periodic-rating.list', {}) });
   const mutation = useMutation({
@@ -314,6 +316,50 @@ export function PeriodicRatingPage() {
     onSuccess: async made => { setRecord(made); await history.refetch(); },
     onError: reportFailure,
   });
+  const importFemArtifact = () => {
+    try {
+      const value = JSON.parse(femArtifactText) as Record<string, unknown>;
+      if (value.schema_version !== 'cablesim.iec60853-emergency/1' || value.scope !== 'thermally_isolated_circuit') {
+        throw new Error('工件版本或热对象范围不匹配；请粘贴 cablesim.simulation 的 x-cablesim.emergency-input JSON。');
+      }
+      const points = value.rated_response;
+      if (!Array.isArray(points) || !points.length
+          || !points.every(point => point && typeof point === 'object'
+            && typeof (point as Record<string, unknown>).time_s === 'number'
+            && typeof (point as Record<string, unknown>).rise_k === 'number')) {
+        throw new Error('FEM 工件缺少有效的 rated_response 节点。');
+      }
+      const requiredNumbers = ['reference_current_a', 'initial_current_a', 'initial_to_reference_resistance_ratio', 'steady_joule_rise_k'];
+      if (requiredNumbers.some(key => typeof value[key] !== 'number')
+          || typeof value.circuit_id !== 'string' || typeof value.response_source !== 'string' || typeof value.source !== 'string') {
+        throw new Error('FEM 工件缺少参考电流、初始状态、稳态温升或来源字段。');
+      }
+      const steady = value.steady_joule_rise_k as number;
+      const rated = points as { time_s: number; rise_k: number }[];
+      if (rated.some((point, index) => point.time_s <= 0 || point.rise_k <= 0
+          || (index > 0 && (point.time_s <= rated[index - 1].time_s || point.rise_k < rated[index - 1].rise_k))
+          || point.rise_k > steady)) {
+        throw new Error('FEM 阶跃响应节点无效：时间必须递增、温升不得下降且不得超过稳态温升。');
+      }
+      if (Math.abs(rated[rated.length - 1].rise_k - steady) > 1e-6 * Math.max(steady, 1)) {
+        throw new Error('FEM 响应末点尚未达到声明稳态温升；周期响应不对未观测尾部外推，请先提供完整稳态末点。');
+      }
+      setRecord(null);
+      setCircuitId(value.circuit_id as string);
+      setReferenceCurrent(String(value.reference_current_a));
+      setInitialCurrent(String(value.initial_current_a));
+      setResistanceRatio(String(value.initial_to_reference_resistance_ratio));
+      setSteadyRise(String(steady));
+      setResponse([
+        { time_s: '0', rise_k: '0' },
+        ...rated.map(point => ({ time_s: String(point.time_s), rise_k: String(point.rise_k) })),
+      ]);
+      setResponseSource(value.response_source as string);
+      setSource(value.source as string);
+    } catch (error) {
+      reportFailure(error instanceof Error ? error : new Error(String(error)));
+    }
+  };
   const addPoint = () => setResponse(rows => [...rows, { time_s: '', rise_k: '' }]);
   const addSegment = () => setSegments(rows => [...rows, { duration_s: '', current_a: '' }]);
   if (history.isPending) return <RatingFrame creating><EmptyState icon="status/pending" title="正在读取周期计算记录" description="读取本机保存的 IEC 60853 周期温升工件。" /></RatingFrame>;
@@ -323,6 +369,15 @@ export function PeriodicRatingPage() {
     <div className="min-h-0 flex-1 overflow-auto px-4 pb-8 sm:px-6">
       <div className="mx-auto grid w-full max-w-6xl gap-6 py-4 xl:grid-cols-[minmax(0,1fr)_minmax(380px,0.85fr)]">
         <form className="grid min-w-0 content-start gap-5" onSubmit={event => { event.preventDefault(); mutation.mutate(); }}>
+          <section className="grid gap-3 border-b border-line pb-5">
+            <div>
+              <h2 className="m-0 text-base font-semibold">导入 FEM 热响应工件</h2>
+              <p className="mt-1 text-sm text-ink-2">将 cablesim.simulation 的 x-cablesim.emergency-input 工件粘贴到这里，载入真实仿真阶跃响应；只有响应末点达到声明稳态温升时才接受。</p>
+            </div>
+            <Textarea rows={4} value={femArtifactText} onChange={event => setFemArtifactText(event.target.value)}
+              placeholder="粘贴 x-cablesim.emergency-input JSON 工件" />
+            <div><Button type="button" variant="outline" size="sm" disabled={!femArtifactText.trim()} onClick={importFemArtifact}>导入 FEM 响应工件</Button></div>
+          </section>
           <section className="grid gap-3 border-b border-line pb-5">
             <div><h2 className="m-0 text-base font-semibold">参考热响应</h2><p className="mt-1 text-sm text-ink-2">输入同一回路、同一参考电流下有来源的单位阶跃温升响应。不会根据电缆结构自动猜测热网络。</p></div>
             <div className="grid gap-3 sm:grid-cols-2">
