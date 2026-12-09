@@ -75,7 +75,8 @@ function materializedCable(view: SpecView, assembly: ComponentAssembly | null) {
     const sourceKey = instance.source_key ?? (instance.target === 'core' && instance.semantic_role === 'conductor' ? 'conductor'
       : instance.target === 'core' ? 'layer:' + (core?.layers.findIndex(layer => layer.role === instance.semantic_role) ?? -1)
         : 'common:' + cable.common_layers.findIndex(layer => layer.role === instance.semantic_role));
-    if (instance.target === 'core' && sourceKey === 'conductor') target = core?.conductor as unknown as Record<string, unknown>;
+    const isConductor = instance.target === 'core' && sourceKey === 'conductor';
+    if (isConductor) target = core?.conductor as unknown as Record<string, unknown>;
     else if (instance.target === 'core' && sourceKey.startsWith('layer:')) {
       const index = Number(sourceKey.slice('layer:'.length));
       target = Number.isSafeInteger(index) && index >= 0 ? core?.layers[index] as unknown as Record<string, unknown> : undefined;
@@ -83,7 +84,7 @@ function materializedCable(view: SpecView, assembly: ComponentAssembly | null) {
       const index = Number(sourceKey.slice('common:'.length));
       target = Number.isSafeInteger(index) && index >= 0 ? cable.common_layers[index] as unknown as Record<string, unknown> : undefined;
     }
-    if (!target || target.role !== instance.semantic_role) throw new Error('组件实例无法映射到原始型号结构：' + instance.instance_id);
+    if (!target || (isConductor ? instance.semantic_role !== 'conductor' : target.role !== instance.semantic_role)) throw new Error('组件实例无法映射到原始型号结构：' + instance.instance_id);
     Object.assign(target, instance.dimensions_m, instance.manufacturing, { material: instance.material_ref });
   }
   return cable;
@@ -228,13 +229,18 @@ export function ComponentsTab({ view }: Props) {
       && (typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean'))
       .map(([key, value]) => [key, String(value)])));
   }, [selectedInstance, assembly?.assembly_sha256]);
-  const materialized = useMemo(() => materializedCable(view, assembly), [view, assembly]);
+  const materialized = useMemo(() => {
+    try { return { cable: materializedCable(view, assembly), error: '' }; }
+    catch (error) { return { cable: null, error: errorText(error) }; }
+  }, [view, assembly]);
   const section = useMemo(() => {
-    try { return { shape: cableShape(materialized, view.entry.payload.materials), error: '' }; }
+    if (!materialized.cable) return { shape: null, error: materialized.error };
+    try { return { shape: cableShape(materialized.cable, view.entry.payload.materials), error: '' }; }
     catch (error) { return { shape: null, error: errorText(error) }; }
   }, [materialized, view.entry.payload.materials]);
   const dxf = useMemo(() => {
-    try { return { text: buildCableDxf(materialized, view.entry.payload.materials, view.spec.name), error: null as string | null }; }
+    if (!materialized.cable) return { text: null, error: materialized.error };
+    try { return { text: buildCableDxf(materialized.cable, view.entry.payload.materials, view.spec.name), error: null as string | null }; }
     catch (error) { return { text: null as string | null, error: errorText(error) }; }
   }, [materialized, view.entry.payload.materials, view.spec.name]);
   const fileBase = (view.spec.key + '_v' + version).replace(/[^A-Za-z0-9._-]/g, '_');
@@ -413,7 +419,7 @@ export function ComponentsTab({ view }: Props) {
             <div className="absolute inset-6"><SectionFigure shape={section.shape} label={view.spec.key + ' 组件修订 r' + assembly.revision}
               role={selected?.semantic_role ?? null} coreIds={selected?.target === 'core' ? [selected.core_id as string] : undefined} /></div>
           </CanvasFrame>
-        </div> : <p className="text-xs text-ink-2">此构造暂不支持二维圆环断面绘制：{section.error}</p>}
+        </div> : <p className="text-xs text-ink-2">无法绘制此组件修订的二维断面：{section.error}</p>}
       </section>
       {geometry && <>
         <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">组件关联三维实体</h4>
