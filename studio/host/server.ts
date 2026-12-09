@@ -9,6 +9,7 @@ import { AgentService, type ModelConfig } from './agent.ts';
 import { parseProjectScope } from './agent-scope.ts';
 import { cadCoverage } from './cad-coverage.ts';
 import { designCadExamples } from './cad-examples.ts';
+import { ARCHIVE_FILENAME, deliveryArchive } from './delivery-archive.ts';
 import { Core, StudioError } from './core.ts';
 import { Library } from './library.ts';
 import { Studio } from './operations.ts';
@@ -103,6 +104,13 @@ export function createApp(options: { home?: string; runtime?: ModelConfig | null
         return store.runs(project.id).map(run => ({ ...run, project: { id: project.id, name: project.name }, current: run.inputs_sha256 === current }));
       }).sort((a, b) => b.created.localeCompare(a.created));
       return send(response, 200, rows);
+    }
+    if (method === 'POST' && head === 'deliveries' && id === 'archive' && !section) {
+      const archive = deliveryArchive(store, await body(request));
+      response.writeHead(200, { 'content-type': 'application/zip', 'content-length': archive.byteLength,
+        'content-disposition': `attachment; filename="${ARCHIVE_FILENAME}"`, 'cache-control': 'no-store' });
+      response.end(archive);
+      return;
     }
     if (method === 'GET' && head === 'delivery-index' && !id) {
       const calculations = store.list().flatMap(project => store.runs(project.id).flatMap((run): DeliveryIndexEntry[] =>

@@ -31,10 +31,35 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const post = <T>(path: string, body: unknown = {}) =>
   request<T>(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
+export type DeliveryArchiveItem =
+  | { kind: 'calculation'; project: string; run: string }
+  | { kind: 'specification'; document: string };
+
+async function deliveryArchive(items: DeliveryArchiveItem[]): Promise<Blob> {
+  let response: Response;
+  try {
+    response = await fetch(BASE + '/api/deliveries/archive', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items }),
+    });
+  } catch {
+    throw new ApiError({ code: 'HOST_UNREACHABLE', message: '连不上本机服务，请确认 Cable Studio 仍在运行。' }, 0);
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const message = typeof body?.error?.message === 'string' ? body.error.message : `未能下载 ZIP（${response.status}）。`;
+    throw new ApiError({ code: 'DELIVERY_ARCHIVE_FAILED', message }, response.status);
+  }
+  if (response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/zip') {
+    throw new ApiError({ code: 'INVALID_REPLY', message: '本机服务没有返回 ZIP 文件。' }, response.status);
+  }
+  return response.blob();
+}
+
 export const api = {
   status: () => request<{ agent: AgentStatus; home: string }>('/api/status'),
   projects: () => request<ProjectMeta[]>('/api/projects'),
   deliveries: () => request<DeliveryIndexEntry[]>('/api/delivery-index'),
+  deliveryArchive,
   runIndex: () => request<RunIndexEntry[]>('/api/run-index'),
   project: (id: string) => request<ProjectView>(`/api/projects/${id}`),
   productCad: (spec: string, version: number, artifact?: string) => request<ProductCad>(

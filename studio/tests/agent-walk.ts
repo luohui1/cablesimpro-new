@@ -194,7 +194,7 @@ export async function walkAgent(browser: Browser, base: string, app: App, faux: 
       await page.getByRole('button', { name: '查看三维存档' }).click({ timeout: 120_000 });
       await page.getByRole('button', { name: '完整装配' }).waitFor({ timeout: 120_000 });
       await page.waitForTimeout(2500);
-      const viewer = await page.locator('.cad-viewport').first().boundingBox();
+      const viewer = await page.getByRole('img', { name: 'CadQuery 生成的电缆 CAD 实体' }).first().boundingBox();
       if (!viewer || viewer.width < 400 || viewer.height < 200) problems.push(`${width} agent: the 3D viewer on the card is ${viewer ? `${viewer.width}×${viewer.height}` : 'missing'}`);
       await check('model-3d-cutaway');
       await page.getByRole('button', { name: '完整装配' }).click();
