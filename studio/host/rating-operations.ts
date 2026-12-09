@@ -141,7 +141,7 @@ export function ratingOperations(studio: Studio): Operation[] {
       }): Promise<AirRatingRecord> => {
         const cable = studio.library.ratingEntry(params.model_id);
         const computed = await studio.core.call<any>('air-rating.run', {
-          cable, ambient_temperature_c: params.ambient_temperature_c, current_a: params.current_a,
+          cable, ambient_temperature_c, current_a: params.current_a,
           frequency_hz: params.frequency_hz, bonding: params.bonding, ks: params.ks, kp: params.kp,
           eddy: params.eddy, air_support: params.air_support, wall_clearance_m: params.wall_clearance_m, direct_solar: params.direct_solar,
           solar_surface_material: params.solar_surface_material,
@@ -202,8 +202,9 @@ export function ratingOperations(studio: Studio): Operation[] {
             || params.conductor_limit_c > 250 || !params.temperature_limit_source.trim()) {
           throw new StudioError({ code: 'PERIODIC_TEMPERATURE_LIMIT_INVALID', message: '环境温度、导体温限或温限来源无效；必须满足环境温度低于导体温限并提供可追溯来源。' }, 422);
         }
+        const { ambient_temperature_c, conductor_limit_c, temperature_limit_source, ...calculation } = params;
         const input = {
-          schema_version: 'cablesim.iec60853-periodic/1', ...params,
+          schema_version: 'cablesim.iec60853-periodic/1', ...calculation,
           rated_response: params.rated_response.map(row => ({ ...row })),
           load_cycle: params.load_cycle.map(row => ({ ...row })),
           response_source: params.response_source.trim(), source: params.source.trim(),
@@ -220,9 +221,9 @@ export function ratingOperations(studio: Studio): Operation[] {
           schema: 'cablesim.studio.periodic-rating-run/1',
           run: computed.run, case: computed.case, input: computed.input, result: computed.result,
           assessment: {
-            ambient_temperature_c: params.ambient_temperature_c,
-            conductor_limit_c: params.conductor_limit_c,
-            source: params.temperature_limit_source.trim(),
+            ambient_temperature_c,
+            conductor_limit_c,
+            source: temperature_limit_source.trim(),
           },
         });
       } },
