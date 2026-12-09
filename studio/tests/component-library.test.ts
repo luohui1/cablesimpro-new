@@ -128,4 +128,19 @@ test('component assembly revisions are immutable and pinned to a product version
     }, { by: 'human' }),
     error => (error as { code?: string }).code === 'COMPONENT_ASSEMBLY_MOVED',
   );
+
+  const latestAssemblyRow = app.studio.library.db.prepare(
+    'SELECT assembly_id FROM component_assembly WHERE spec_id = ? AND spec_version = ? ORDER BY revision DESC LIMIT 1',
+  ).get(entry.id, version) as { assembly_id: string };
+  app.studio.library.db.prepare('UPDATE component_assembly SET body = ? WHERE assembly_id = ?')
+    .run(JSON.stringify({ ...revised, created_by: 'tampered' }), latestAssemblyRow.assembly_id);
+  const getAssemblyOperation = app.studio.operations.get('components.assembly.get');
+  assert.ok(getAssemblyOperation);
+  await assert.rejects(() => getAssemblyOperation.execute({ spec: entry.id, version }, { by: 'human' }),
+    error => (error as { code?: string }).code === 'COMPONENT_ASSEMBLY_CORRUPT');
+
+  app.studio.library.db.prepare('UPDATE component_definition SET body = ? WHERE component_id = ? AND version = ?')
+    .run(JSON.stringify({ ...(registered as object), name: 'tampered' }), 'component/test-engineer-defined', '1.0.0');
+  await assert.rejects(() => catalogOperation.execute({}, { by: 'human' }),
+    error => (error as { code?: string }).code === 'COMPONENT_DEFINITION_CORRUPT');
 });
