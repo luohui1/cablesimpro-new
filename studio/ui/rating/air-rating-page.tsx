@@ -97,7 +97,7 @@ function ResultView({ record }: { record: AirRatingRecord }) {
           ? <span>保存负荷 {operating.current_a.toFixed(1)} A：导体温度约 {operating.conductor_temperature_c?.toFixed(1)} °C，温度裕度 {operating.temperature_margin_k?.toFixed(1)} K。</span>
           : operating.status === 'above_limit'
             ? <span className="text-danger">保存负荷 {operating.current_a.toFixed(1)} A 超过该工况允许电流；未给出超限温度估算。</span>
-            : <span>零负荷：导体温度等于环境温度。</span>}
+            : <span>零负荷；仍可能存在介质损耗，本次未给出导体温度估算。</span>}
       </div>}
     </div>
     <div className="grid grid-cols-2 gap-x-5 sm:grid-cols-3">
