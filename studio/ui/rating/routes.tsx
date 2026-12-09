@@ -20,11 +20,16 @@ export function ratingRoutes<Parent extends AnyRoute>(parent: Parent) {
     path: '/air-rating',
     component: lazyRouteComponent(() => import('./air-rating-page'), 'AirRatingPage'),
   });
+  const periodic = createRoute({
+    getParentRoute: () => parent,
+    path: '/periodic-rating',
+    component: lazyRouteComponent(() => import('./periodic-rating-page'), 'PeriodicRatingPage'),
+  });
   const project = createRoute({
     getParentRoute: () => parent,
     path: '/p/$projectId',
     validateSearch: validateProjectSearch,
     component: lazyRouteComponent(() => import('./project-page'), 'ProjectPage'),
   });
-  return [entry, air, project] as const;
+  return [entry, air, periodic, project] as const;
 }
