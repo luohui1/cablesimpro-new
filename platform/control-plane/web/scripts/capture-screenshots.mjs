@@ -89,6 +89,16 @@ const responseFor = (path) => {
   return { detail: "Preview API route not found: " + path };
 };
 
+let serverReady = false;
+for (let attempt = 0; attempt < 45; attempt++) {
+  try {
+    const response = await fetch(base);
+    if (response.ok) { serverReady = true; break; }
+  } catch {}
+  await new Promise(resolve => setTimeout(resolve, 1000));
+}
+if (!serverReady) throw new Error("Vite preview server did not become ready: " + base);
+
 const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 1 });
