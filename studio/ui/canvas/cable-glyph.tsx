@@ -1,6 +1,6 @@
 // One cable in section, drawn to scale from its real layers. Materials keep their token colours;
 // only the conductor takes the temperature colour when a result is shown.
-import type { CableShape, Ring, Tone } from '@shared/geometry';
+import { sectorRingPath, type CableShape, type Ring, type Tone } from '@shared/geometry';
 
 const FILL: Record<Tone, string> = {
   conductor: 'var(--conductor)',
@@ -24,8 +24,12 @@ export function CableGlyph({ shape, x, y, scale, conductor }: { shape: CableShap
   if (radius < 7) {
     return <g>
       <circle cx={x} cy={y} r={radius} fill={FILL.sheath} stroke={EDGE} strokeWidth={0.75} />
-      {[...cores.values()].map(rings => <circle key={rings[0].id} cx={x + rings[0].cx * scale} cy={y - rings[0].cz * scale}
-        r={Math.max(1.2, rings[0].outer * scale)} fill={colour(rings[0])} />)}
+      {[...cores.values()].map(rings => {
+        const ring = rings[0];
+        return ring.profile
+          ? <path key={ring.id} d={sectorRingPath(ring, x, y, scale)} fillRule="evenodd" fill={colour(ring)} />
+          : <circle key={ring.id} cx={x + ring.cx * scale} cy={y - ring.cz * scale} r={Math.max(1.2, ring.outer * scale)} fill={colour(ring)} />;
+      })}
     </g>;
   }
 
@@ -33,10 +37,13 @@ export function CableGlyph({ shape, x, y, scale, conductor }: { shape: CableShap
   const stack = (rings: Ring[]) => {
     const ordered = [...rings].sort((a, b) => b.outer - a.outer);
     return <>
-      {ordered.map(ring => <circle key={ring.id} cx={x + ring.cx * scale} cy={y - ring.cz * scale} r={ring.outer * scale} fill={colour(ring)} />)}
+      {ordered.map(ring => ring.profile
+        ? <path key={ring.id} d={sectorRingPath(ring, x, y, scale)} fillRule="evenodd" fill={colour(ring)} />
+        : <circle key={ring.id} cx={x + ring.cx * scale} cy={y - ring.cz * scale} r={ring.outer * scale} fill={colour(ring)} />)}
       {/* A layer thinner than a pixel would vanish; it is drawn as a line at its real radius. */}
-      {ordered.filter(ring => ring.inner > 0 && (ring.outer - ring.inner) * scale < 1.1).map(ring =>
-        <circle key={`${ring.id}/line`} cx={x + ring.cx * scale} cy={y - ring.cz * scale} r={((ring.inner + ring.outer) / 2) * scale}
+      {ordered.filter(ring => ring.inner > 0 && (ring.outer - ring.inner) * scale < 1.1).map(ring => ring.profile
+        ? <path key={`${ring.id}/line`} d={sectorRingPath(ring, x, y, scale)} fill="none" stroke={colour(ring)} strokeWidth={1.1} />
+        : <circle key={`${ring.id}/line`} cx={x + ring.cx * scale} cy={y - ring.cz * scale} r={((ring.inner + ring.outer) / 2) * scale}
           fill="none" stroke={colour(ring)} strokeWidth={1.1} />)}
     </>;
   };
