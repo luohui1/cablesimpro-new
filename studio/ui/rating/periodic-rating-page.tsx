@@ -146,7 +146,7 @@ export function PeriodicRatingPage() {
               <NumberField id="periodic-resistance" label="初始 / 参考电阻比" unit="—" value={resistanceRatio} onChange={setResistanceRatio} />
               <NumberField id="periodic-rise" label="参考电流稳态焦耳温升" unit="K" value={steadyRise} onChange={setSteadyRise} />
             </div>
-            <div className="flex items-center justify-between gap-2"><h3 className="m-0 text-sm font-semibold">阶跃响应节点</h3><Button type="button" variant="outline" size="sm" disabled={response.length >= 2000} onClick={addPoint}><Icon name="action/plus" data-icon="inline-start" />添加节点</Button></div>
+            <div className="flex items-center justify-between gap-2"><h3 className="m-0 text-sm font-semibold">阶跃响应节点</h3><Button type="button" variant="outline" size="sm" disabled={response.length >= 2000} onClick={addPoint}><Icon name="action/add" data-icon="inline-start" />添加节点</Button></div>
             {response.map((row, index) => <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
               <NumberField id={'response-time-' + index} label={index === 0 ? '时间' : '时间'} unit="s" value={row.time_s}
                 onChange={value => setResponse(rows => rows.map((item, i) => i === index ? { ...item, time_s: value } : item))} />
@@ -157,7 +157,7 @@ export function PeriodicRatingPage() {
             <div className="grid gap-1.5"><Label htmlFor="periodic-response-source">阶跃响应来源</Label><Input id="periodic-response-source" value={responseSource} onChange={event => setResponseSource(event.target.value)} placeholder="厂家暂态试验、已验证热网络、标准附录算例等" /></div>
           </section>
           <section className="grid gap-3 border-b border-line pb-5">
-            <div className="flex items-center justify-between gap-2"><div><h2 className="m-0 text-base font-semibold">周期负荷</h2><p className="mt-1 text-sm text-ink-2">按一个完整周期顺序填写各段有效值电流和持续时间。</p></div><Button type="button" variant="outline" size="sm" disabled={segments.length >= 100} onClick={addSegment}><Icon name="action/plus" data-icon="inline-start" />添加分段</Button></div>
+            <div className="flex items-center justify-between gap-2"><div><h2 className="m-0 text-base font-semibold">周期负荷</h2><p className="mt-1 text-sm text-ink-2">按一个完整周期顺序填写各段有效值电流和持续时间。</p></div><Button type="button" variant="outline" size="sm" disabled={segments.length >= 100} onClick={addSegment}><Icon name="action/add" data-icon="inline-start" />添加分段</Button></div>
             {segments.map((row, index) => <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
               <NumberField id={'segment-duration-' + index} label={'第 ' + (index + 1) + ' 段持续时间'} unit="s" value={row.duration_s}
                 onChange={value => setSegments(rows => rows.map((item, i) => i === index ? { ...item, duration_s: value } : item))} />
