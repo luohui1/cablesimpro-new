@@ -1,6 +1,6 @@
 // Operations of the rating workbench that only a person's screen needs: the starting point of a new project. They have no
 // agent tool name, so the agent's tool set is the one it had.
-import { bool, num, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
+import { bool, num, obj, opt, str } from '@earendil-works/pi-schema';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -59,14 +59,14 @@ export function ratingOperations(studio: Studio): Operation[] {
         ambient_temperature_c: num({ minimum: -20, maximum: 80, description: '空气环境温度，°C' }),
         current_a: num({ minimum: 0, description: '保存负荷电流，A' }),
         frequency_hz: num({ exclusiveMinimum: 0, maximum: 1000, description: '系统频率，Hz' }),
-        bonding: oneOf(['both_ends', 'single_point'], { description: '护套接地方式' }),
+        bonding: str({ enum: ['both_ends', 'single_point'], description: '护套接地方式' }),
         ks: num({ exclusiveMinimum: 0, maximum: 1, description: '集肤效应系数，须有来源' }),
         kp: num({ exclusiveMinimum: 0, maximum: 1, description: '邻近效应系数，须有来源' }),
-        eddy: oneOf(['ignored', 'trefoil'], { description: '护套涡流模型' }),
-        air_support: oneOf(['ladder_cleats'], { description: 'IEC 表3非连续梯架/夹具支承方式' }),
+        eddy: str({ enum: ['ignored', 'trefoil'], description: '护套涡流模型' }),
+        air_support: str({ enum: ['ladder_cleats'], description: 'IEC 表3非连续梯架/夹具支承方式' }),
         wall_clearance_m: num({ exclusiveMinimum: 0, description: '梯架/夹具至相邻墙面的净距，m；不得小于0.5D*e' }),
         direct_solar: bool({ description: '是否直接暴露于日照' }),
-        solar_surface_material: opt(oneOf(['bitumen_jute', 'cr', 'pvc', 'pe', 'other'])),
+        solar_surface_material: opt(str({ enum: ['bitumen_jute', 'cr', 'pvc', 'pe', 'other'] })),
         solar_absorption_coefficient: opt(num({ minimum: 0, maximum: 1 })),
         solar_absorption_source: opt(str({ minLength: 1, maxLength: 500 })),
         solar_irradiance_w_m2: opt(num({ exclusiveMinimum: 0, maximum: 2000 })),
