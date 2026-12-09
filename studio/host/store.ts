@@ -14,7 +14,7 @@ const SCHEMAS: Record<PartName, string> = {
 };
 const PARTS = Object.keys(SCHEMAS) as PartName[];
 const ID = /^[a-z0-9][a-z0-9-]{2,40}$/;
-const HEADER_KEYS = ['id', 'sequence', 'created', 'kind', 'title', 'by', 'task_id', 'inputs_sha256', 'status', 'tier', 'headline'] as const;
+const HEADER_KEYS = ['id', 'sequence', 'created', 'kind', 'title', 'by', 'task_id', 'inputs_sha256', 'preflight_revision', 'status', 'tier', 'headline'] as const;
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';

@@ -127,6 +127,8 @@ Windows 核心进程在开始读取标准输入前加载工作簿依赖，避免
 
 ## 操作层与 Agent
 
+工程预检卡可由人点“运行校核”直接执行。保存前绑定工程修订、输入摘要和方法封签，缺项或过期不保存运行，也不会再次调用语言模型。重复点击或重启后重试同一张卡，返回同一归档。比较历史校核会列出两个保存快照的参数差异；方法版本或电流口径不一致时不给差值。
+
 工作台的每个动作在 `host/operations.ts` 和 `host/products.ts` 里只有一份：人点按钮经 `POST /api/ops/<操作>` 调用，Agent 把同一个操作当工具调用。
 
 Agent 的内核是 pi 的会话层（`@earendil-works/pi-coding-agent` 的 `createAgentSession`，`host/agent.ts`），它自带的读写文件、命令行和联网工具全部关闭：

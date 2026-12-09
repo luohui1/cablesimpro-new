@@ -18,6 +18,7 @@ import { typeOperations } from './type-operations.ts';
 import { ratingOperations } from './rating-operations.ts';
 import { designCadOperation } from './cad-examples.ts';
 import { visualizationOperations } from './agent-visualization.ts';
+import { compareSavedRatingInputs } from './rating-input-diff.ts';
 
 /** Who runs an operation. For the agent, task_id is the conversation and signal ends a long wait when the person stops it. */
 export interface Context { by: 'human' | 'agent'; task_id?: string; signal?: AbortSignal; assertScope?: () => void }
@@ -60,6 +61,8 @@ export interface Operation {
 }
 
 const project = str({ description: '工程标识，例如 p-1a2b3c4d' });
+const sha256 = str({ pattern: '^[a-f0-9]{64}$' });
+type CheckedRating = { project: string; expected_revision: number; inputs_sha256: string; manifest_sha256: string };
 const DEFAULT_MODEL = 'system.yjq02-110kv-800';
 const WORKBENCH_INDEX = {
   library: { label: '型号库', href: '/library' },
@@ -103,6 +106,7 @@ export class Studio {
   /** Draft results by project and inputs digest: computed, not written to disk. The few latest are kept, so undo finds its draft again. */
   #drafts = new Map<string, Map<string, { parts: Parts; record: any; shown: RunRecord }>>();
   #seeding?: Promise<void>;
+  #checkedRatings = new Map<string, Promise<RunRecord>>();
 
   constructor(core: Core, store: Store, library: Library, user = process.env.CABLE_STUDIO_USER || userInfo().username) {
     this.core = core;
@@ -259,6 +263,66 @@ export class Studio {
     const saved = this.store.saveRun(id, this.#entry(id, parts, record, context));
     this.emit({ type: 'project', project_id: id });
     return saved;
+  }
+
+  async #preflight(projectId: string, context: Context): Promise<RatingPreflight & { expectedRevision: number }> {
+    const meta = this.store.meta(projectId);
+    const parts = this.store.parts(projectId);
+    const { manifest_sha256, ...checked } = await this.core.call<Omit<RatingPreflight, 'evidence'> & { manifest_sha256?: string }>(
+      'study.preflight', { scene: this.scene(meta.name, parts), method_id: parts.method.method });
+    context.assertScope?.();
+    if (this.store.meta(projectId).revision !== meta.revision) throw new StudioError({
+      code: 'PREFLIGHT_STALE', message: '预检期间工程修订改变，请重新检查。', path: '/project',
+    }, 409);
+    return { ...checked, expectedRevision: meta.revision, evidence: {
+      inputs_sha256: inputsDigest(parts), cable_content_sha256: parts.cable.content_sha256,
+      source_state: parts.cable.state, phase: 'check',
+      ...(parts.cable.review && { source_review: parts.cable.review }),
+      ...(manifest_sha256 && { manifest_sha256 }),
+    } };
+  }
+
+  #rateChecked(request: CheckedRating, context: Context): Promise<RunRecord> {
+    const { project: id, expected_revision: revision, inputs_sha256: inputs, manifest_sha256: manifest } = request;
+    this.store.meta(id);
+    const key = JSON.stringify([id, revision, inputs, manifest]);
+    const pending = this.#checkedRatings.get(key);
+    if (pending) return pending;
+    // Recovery after a lost response or restart reads only the already committed, exact checked run.
+    for (const header of this.store.runs(id)) {
+      if (header.kind !== 'rating' || header.preflight_revision !== revision || header.inputs_sha256 !== inputs) continue;
+      const record = this.store.run(id, header.id);
+      if (record.manifest_sha256 === manifest) return Promise.resolve(record);
+    }
+    const stale = () => new StudioError({ code: 'CHECKED_RATING_STALE',
+      message: '工程已变更。请重新预检；没有保存这次计算。', path: '/project' }, 409);
+    const changed = () => new StudioError({ code: 'CHECKED_RATING_METHOD_CHANGED',
+      message: '计算方法封签与卡片不一致。请重新预检。', path: '/method' }, 409);
+    const assertCurrent = () => {
+      if (this.store.meta(id).revision !== revision || inputsDigest(this.store.parts(id)) !== inputs) throw stale();
+    };
+    const work = (async () => {
+      assertCurrent();
+      const meta = this.store.meta(id);
+      const parts = this.store.parts(id);
+      const preflight = await this.#preflight(id, context).catch(error => {
+        if (error instanceof StudioError && error.code === 'PREFLIGHT_STALE') throw stale();
+        throw error;
+      });
+      assertCurrent();
+      if (preflight.status === 'blocked') {
+        const block = preflight.checks.find(check => check.status === 'blocked');
+        throw new StudioError({ code: 'CHECKED_RATING_BLOCKED',
+          message: block?.detail ?? '当前工程未通过适用性预检，未启动求解。', path: block?.path });
+      }
+      if (preflight.evidence.manifest_sha256 !== manifest) throw changed();
+      const record = await this.core.call<{ manifest_sha256: string }>('study.rate', { scene: this.scene(meta.name, parts) });
+      assertCurrent();
+      if (record.manifest_sha256 !== manifest) throw changed();
+      return this.#saveRun(id, parts, { ...record, preflight_revision: revision }, context);
+    })().finally(() => this.#checkedRatings.delete(key));
+    this.#checkedRatings.set(key, work);
+    return work;
   }
 
   #define(): Operation[] {
@@ -483,24 +547,13 @@ export class Studio {
         plan: planMethod, execute: write(planMethod), brief: briefWrite },
       { id: 'run.preflight', tool: 'preflight_rating', title: '工程输入与方法预检', kind: 'read', parameters: obj({ project }),
         description: '对当前保存输入运行原 IEC 稳态方法的封签与准备阶段。报告可检查项、缺失字段和适用限制，不求解载流量、不修改工程、不保存运行。',
-        execute: async (params: { project: string }, context): Promise<RatingPreflight & { expectedRevision: number }> => {
-          const meta = store.meta(params.project);
-          const parts = store.parts(params.project);
-          const { manifest_sha256, ...checked } = await core.call<Omit<RatingPreflight, 'evidence'> & { manifest_sha256?: string }>(
-            'study.preflight', { scene: this.scene(meta.name, parts), method_id: parts.method.method });
-          context.assertScope?.();
-          if (store.meta(params.project).revision !== meta.revision) throw new StudioError({
-            code: 'PREFLIGHT_STALE', message: '预检期间工程修订改变，请重新检查。', path: '/project',
-          }, 409);
-          return { ...checked, expectedRevision: meta.revision, evidence: {
-            inputs_sha256: inputsDigest(parts), cable_content_sha256: parts.cable.content_sha256,
-            source_state: parts.cable.state, phase: 'check',
-            ...(parts.cable.review && { source_review: parts.cable.review }),
-            ...(manifest_sha256 && { manifest_sha256 }),
-          } };
-        },
+        execute: async (params: { project: string }, context) => this.#preflight(params.project, context),
         card: (params: { project: string }, preflight: RatingPreflight & { expectedRevision: number }): CardRef =>
           ({ kind: 'rating_preflight', project: params.project, href: `/p/${params.project}`, ...preflight }) },
+      { id: 'run.rate_checked', title: '按预检版本计算', kind: 'run', human_only: true,
+        description: '由人确认后，复核指定工程修订、输入和封签，再运行 IEC 稳态校核，保存不可改的记录。过期或阻塞不运行。',
+        parameters: obj({ project, expected_revision: int({ minimum: 0 }), inputs_sha256: sha256, manifest_sha256: sha256 }),
+        execute: async (params: CheckedRating, context) => this.#rateChecked(params, context) },
       { id: 'run.rate', tool: 'run_rating', title: '运行校核', kind: 'run', parameters: obj({ project }),
         description: '按当前型号、敷设、工况运行 IEC 60287 稳态载流量，生成一条不可改的运行记录。返回允许电流、限制电缆、保存负荷下的温度、损耗、热阻和可信分档。',
         execute: async (params: { project: string }, context) => {
@@ -594,7 +647,7 @@ export class Studio {
         brief: (record: RunRecord) => ({ ...briefRun(record), current_inputs: record.inputs_sha256 === inputsDigest(store.parts(record.project.id)) }),
         card: runCard },
       { id: 'run.compare', tool: 'compare_rating_runs', title: '对比两条已保存的校核', kind: 'read',
-        description: '对比同一工程的两条已保存的成功载流量校核。仅在方法版本和统计口径相同时给允许电流差；不会修改工程或重跑。',
+        description: '对比同一工程的两条已保存的成功载流量校核，列出保存输入的实际差异。只有方法版本和统计口径相同才给允许电流差；不会修改工程或重跑，不推断因果。',
         parameters: obj({ project, baseline: str({ description: '基准运行标识' }), candidate: str({ description: '对照运行标识' }) }),
         execute: async (params: { project: string; baseline: string; candidate: string }): Promise<RatingComparison> => {
           const baseline = store.run(params.project, params.baseline);
@@ -613,6 +666,7 @@ export class Studio {
           const comparable = baseline.capability === candidate.capability && a.plugin === b.plugin && a.plugin_version === b.plugin_version
             && a.method_version === b.method_version && a.manifest_sha256 === b.manifest_sha256 && a.basis === b.basis;
           return { baseline: a, candidate: b, delta_a: comparable ? b.value_a - a.value_a : null,
+            ...compareSavedRatingInputs(baseline, candidate),
             note: comparable ? '差值为对照减基准；多项输入变化时不能归因于某一项。' : '方法版本或载流量口径不同，只并列展示，不给差值。' };
         },
         card: (params: { project: string }, comparison: RatingComparison): CardRef =>
