@@ -12,7 +12,6 @@ import { EmptyState } from '@/kit/workbench/premise';
 import { Icon } from '@/kit/icon';
 import { api } from '@/state/api';
 import { useLibrary } from '@/state/queries';
-import type { LibraryEntry } from '@shared/types';
 import { RatingFrame } from './frame';
 
 type AirRatingRecord = {
@@ -91,7 +90,7 @@ function ResultView({ record }: { record: AirRatingRecord }) {
     <div className="rounded-xl border border-line bg-surface p-4">
       <div className="text-sm text-ink-2">IEC 60287 空气敷设允许电流</div>
       <div className="mt-1 text-4xl font-semibold tabular-nums">{rated.ampacity_a.toFixed(1)} <span className="text-lg font-normal text-ink-2">A</span></div>
-      <div className="mt-2 text-sm text-ink-2">导体温限 {rated.conductor_limit_c.toFixed(1)} °C · 环境 {rated.ambient_temperature_c.toFixed(1)} °C · 表面温度 {rated.surface_temperature_c.toFixed(1)} °C</div>
+      <div className="mt-2 text-sm text-ink-2">导体温限 {rated.conductor_limit_c.toFixed(1)} °C · 环境 {rated.ambient_temperature_c.toFixed(1)} °C · 额定边界表面温度 {rated.surface_temperature_c.toFixed(1)} °C</div>
       {operating && <div className="mt-3 border-t border-line pt-3 text-sm">
         {operating.status === 'within_limit'
           ? <span>保存负荷 {operating.current_a.toFixed(1)} A：导体温度约 {operating.conductor_temperature_c?.toFixed(1)} °C，温度裕度 {operating.temperature_margin_k?.toFixed(1)} K。</span>
@@ -132,8 +131,8 @@ export function AirRatingPage() {
   const model = models.find(entry => entry.id === modelId) ?? models[0];
   const [ambient, setAmbient] = useState(''), [current, setCurrent] = useState(''), [frequency, setFrequency] = useState('');
   const [bonding, setBonding] = useState(''), [ks, setKs] = useState(''), [kp, setKp] = useState('');
-  const [eddy, setEddy] = useState(''), [support, setSupport] = useState(''), [solar, setSolar] = useState('');
-  const [surface, setSurface] = useState(''), [irradiance, setIrradiance] = useState('1030');
+  const [eddy, setEddy] = useState(''), [support, setSupport] = useState(''), [wallClearance, setWallClearance] = useState(''), [solar, setSolar] = useState('');
+  const [surface, setSurface] = useState(''), [irradiance, setIrradiance] = useState('1000');
   const [otherCoefficient, setOtherCoefficient] = useState(''), [otherSource, setOtherSource] = useState('');
   const [source, setSource] = useState('');
   const [record, setRecord] = useState<AirRatingRecord | null>(null);
@@ -146,12 +145,12 @@ export function AirRatingPage() {
   }, [model?.id]);
   const mutation = useMutation({
     mutationFn: () => {
-      const values = [ambient, current, frequency, ks, kp, irradiance].map(numberValue);
-      const [ambientValue, currentValue, frequencyValue, ksValue, kpValue, irradianceValue] = values;
+      const values = [ambient, current, frequency, ks, kp, irradiance, wallClearance].map(numberValue);
+      const [ambientValue, currentValue, frequencyValue, ksValue, kpValue, irradianceValue, wallClearanceValue] = values;
       if (values.some(value => value === null || !Number.isFinite(value)) || ambientValue! < -20 || ambientValue! > 80
           || currentValue! < 0 || frequencyValue! <= 0 || ksValue! <= 0 || ksValue! > 1 || kpValue! <= 0 || kpValue! > 1
-          || irradianceValue! <= 0 || irradianceValue! > 2000 || !bonding || !eddy || !support || !solar || !source.trim()) {
-        throw new Error('请完整填写环境温度、负荷、频率、ks/kp、接地方式、涡流模型、支承、日照和参数来源。');
+          || irradianceValue! <= 0 || irradianceValue! > 2000 || wallClearanceValue! <= 0 || !bonding || !eddy || !support || !solar || !source.trim()) {
+        throw new Error('请完整填写环境温度、负荷、频率、ks/kp、接地方式、涡流模型、支承净距、日照和参数来源。');
       }
       if (solar === 'direct' && !surface) throw new Error('直射日照时必须选择表面材料。');
       if (solar === 'direct' && surface === 'other' && (numberValue(otherCoefficient) === null || !otherSource.trim())) {
@@ -159,7 +158,7 @@ export function AirRatingPage() {
       }
       return api.op<AirRatingRecord>('air-rating.run', {
         model_id: model!.id, ambient_temperature_c: ambientValue, current_a: currentValue, frequency_hz: frequencyValue,
-        bonding, ks: ksValue, kp: kpValue, eddy, air_support: support, direct_solar: solar === 'direct',
+        bonding, ks: ksValue, kp: kpValue, eddy, air_support: support, wall_clearance_m: wallClearanceValue, direct_solar: solar === 'direct',
         ...(solar === 'direct' ? {
           solar_surface_material: surface,
           ...(surface === 'other' ? { solar_absorption_coefficient: numberValue(otherCoefficient), solar_absorption_source: otherSource } : {}),
@@ -199,8 +198,8 @@ export function AirRatingPage() {
           <section className="grid gap-3 border-b border-line pb-5">
             <div><h2 className="m-0 text-base font-semibold">敷设与环境热边界</h2><p className="mt-1 text-sm text-ink-2">首发范围为三根单芯电缆相切品字形，不把地下热阻或通用对流系数套用到空气。</p></div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Choice id="air-support" label="支承方式" value={support} onChange={setSupport} placeholder="选择 IEC 表3条件" options={[{ value: 'ladder_cleats', label: '非连续梯架 / 夹具（表3 条件3）' }, { value: 'vertical_wall', label: '垂直墙面固定（表3 条件10）' }]} />
-              <FieldInput id="air-ambient" label="环境空气温度" unit="°C" value={ambient} onChange={setAmbient} />
+              <Choice id="air-support" label="支承方式" value={support} onChange={setSupport} placeholder="选择 IEC 表3条件" options={[{ value: 'ladder_cleats', label: '非连续梯架 / 夹具（表3 条件3）' }]} />
+              <FieldInput id="air-ambient" label="环境空气温度" unit="°C" value={ambient} onChange={setAmbient} />\n              <FieldInput id="air-wall-clearance" label="至相邻墙面净距" unit="m" value={wallClearance} onChange={setWallClearance} />
             </div>
             <Choice id="air-solar" label="日照条件" value={solar} onChange={setSolar} placeholder="选择日照边界" options={[{ value: 'protected', label: '遮阳 / 无直接日照' }, { value: 'direct', label: '直接暴露于日照' }]} />
             {solar === 'direct' && <>
@@ -215,7 +214,7 @@ export function AirRatingPage() {
                 <FieldInput id="air-sigma" label="日照吸收系数 σ" unit="—" value={otherCoefficient} onChange={setOtherCoefficient} />
                 <div className="grid gap-1.5"><Label htmlFor="air-sigma-source">吸收系数来源</Label><Input id="air-sigma-source" value={otherSource} onChange={event => setOtherSource(event.target.value)} placeholder="厂家材料试验 / 测量资料" /></div>
               </div>}
-              <p className="m-0 text-xs text-ink-2">1030 W/m² 是 IEC 对多数纬度给出的参考值；建议优先使用当地有来源的辐照数据。</p>
+              <p className="m-0 text-xs text-ink-2">1000 W/m² 是 IEC 对多数纬度给出的参考值；建议优先使用当地有来源的辐照数据。</p>
             </>}
           </section>
           <section className="grid gap-3">
@@ -231,7 +230,7 @@ export function AirRatingPage() {
           {record ? <ResultView record={record} /> : <div className="rounded-xl border border-line p-5">
             <h2 className="m-0 text-base font-semibold">空气热边界模型</h2>
             <p className="mt-2 text-sm text-ink-2">IEC 60287-2-1:2023 §4.2.1.1 / §4.2.1.2。按表3选择支承条件，以热耗散系数 h 和表面温升迭代求 T₄；直接日照使用表4吸收系数和显式辐照度。</p>
-            <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink-2"><li>三根等负荷单芯电缆接触品字形。</li><li>非连续梯架/夹具或垂直墙面固定。</li><li>单层、自然散热；无相邻热源。</li><li>不把等效热阻结果伪装成 FEM 温度场。</li></ul>
+            <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink-2"><li>三根等负荷单芯电缆接触品字形。</li><li>非连续梯架/夹具；至墙面净距不小于 0.5D*e。</li><li>单层、自然散热；无相邻热源。</li><li>不把等效热阻结果伪装成 FEM 温度场。</li></ul>
             <Badge variant="attention" className="mt-4">独立基准复算尚未完成</Badge>
           </div>}
           <div className="grid gap-2">
