@@ -516,14 +516,26 @@ export class Library {
     if (materialized.id !== spec) throw new StudioError({ code: 'COMPONENT_PUBLISH_SPEC_MISMATCH', message: '组件装配与目标规格不一致。' }, 409);
     const payload = structuredClone(materialized.payload);
     const content_sha256 = digest(payload);
-    const shape = cableShape(payload.cable_type, payload.materials, { schematic: true });
+    let outerDiameter = materialized.summary.outer_diameter_m;
+    try {
+      outerDiameter = cableShape(payload.cable_type, payload.materials, { schematic: true }).radius * 2;
+    } catch {
+      let radius = 0;
+      for (const core of payload.cable_type.cores) {
+        let coreRadius = core.conductor.diameter / 2;
+        for (const layer of core.layers) coreRadius += layer.thickness + (layer.form === 'corrugated' ? layer.corrugation_depth ?? 0 : 0);
+        radius = Math.max(radius, Math.hypot(core.x ?? 0, core.z ?? 0) + coreRadius);
+      }
+      for (const layer of payload.cable_type.common_layers) radius += layer.thickness + (layer.form === 'corrugated' ? layer.corrugation_depth ?? 0 : 0);
+      outerDiameter = radius * 2;
+    }
     const entry: LibraryEntry = { ...materialized, payload, content_sha256,
-      summary: { ...materialized.summary, outer_diameter_m: shape.radius * 2 } };
+      summary: { ...materialized.summary, outer_diameter_m: outerDiameter } };
     const previous = parse<StructureValue[]>(latest.structure);
     const structure = [...previous.filter(value => !value.key.startsWith('component:')), ...componentValues];
     const row = {
       ok: true as const, row: 1, key: spec, name: entry.name, area_mm2: entry.summary.area_mm2,
-      entry, structure, closure: parse<Closure>(latest.closure),
+      entry, structure, closure: parse<Closure | null>(latest.closure),
       derivation: parse<Derivation>(latest.derivation), warnings: parse<Issue[]>(latest.warnings),
     };
     return this.revise(spec, row, note.trim(), actor);
