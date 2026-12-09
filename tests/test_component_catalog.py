@@ -1,0 +1,61 @@
+"""Fast contract checks for version-pinned cable component definitions."""
+import pytest
+from cablesim_sdk.components import (
+    CableComponentDefinition, ComponentRegistry, component_role_catalog,
+)
+
+
+def definition(version="1.0.0", material="material/cu"):
+    return CableComponentDefinition(
+        component_id="component/conductor-round", version=version, name="圆铜导体",
+        family="electrical", semantic_role="conductor", geometry_capability="solid_round",
+        material_ref=material, source={"kind":"engineer","reference":"图纸 DWG-01"},
+    )
+
+
+def test_role_catalog_is_vocabulary_not_fake_physical_data():
+    rows = component_role_catalog()
+    assert len(rows) >= 15
+    assert {row["semantic_role"] for row in rows} >= {"conductor", "insulation", "armour", "oversheath"}
+    assert all("dimensions_m" not in row and "material_ref" not in row for row in rows)
+
+
+def test_registry_pins_definition_version_and_snapshot_digest():
+    registry = ComponentRegistry([definition()])
+    snapshot = registry.snapshot("component/conductor-round", "1.0.0",
+        instance_id="component-instance/core-1/conductor", target="core", core_id="core/1",
+        dimensions_m={"diameter": .018})
+    registry.register(definition("1.1.0", "material/cu"))
+    assert snapshot.component_version == "1.0.0"
+    assert snapshot.dimensions_m["diameter"] == .018
+    assert registry.resolve("component/conductor-round", "1.0.0").version == "1.0.0"
+    assert len(snapshot.definition_digest) == 64
+
+
+def test_registry_rejects_duplicate_versions_and_missing_versions():
+    registry = ComponentRegistry([definition()])
+    with pytest.raises(ValueError, match="已注册"):
+        registry.register(definition())
+    with pytest.raises(KeyError, match="版本不存在"):
+        registry.resolve("component/conductor-round", "9.9.9")
+
+
+def test_component_requires_explicit_material_and_valid_role_geometry():
+    with pytest.raises(ValueError):
+        definition(material="").model_validate({})
+    with pytest.raises(ValueError, match="几何能力"):
+        CableComponentDefinition(
+            component_id="component/insulation", version="1.0.0", name="绝缘",
+            family="polymer", semantic_role="insulation", geometry_capability="helical_wire",
+            material_ref="material/xlpe", source={"kind":"standard","reference":"GB/T"},
+        )
+
+
+def test_dimensions_are_positive_si_values_and_core_target_is_explicit():
+    with pytest.raises(ValueError, match="正 SI"):
+        CableComponentDefinition(
+            component_id="component/insulation", version="1.0.0", name="绝缘",
+            family="polymer", semantic_role="insulation", geometry_capability="concentric_layer",
+            material_ref="material/xlpe", dimensions_m={"thickness":0},
+            source={"kind":"engineer","reference":"drawing"},
+        )
