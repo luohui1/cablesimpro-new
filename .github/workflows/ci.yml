@@ -321,12 +321,22 @@ jobs:
       - name: Cable Studio types, build and real-flow tests
         if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' && matrix.task == 'walks' }}
         working-directory: studio
+        env:
+          CABLE_STUDIO_PYTHON: ${{ github.workspace }}/.venv/bin/python
         run: |
           npm ci --ignore-scripts
           npm run build
           npm test
           if [ -x /usr/bin/google-chrome ]; then export PLAYWRIGHT_EXECUTABLE_PATH=/usr/bin/google-chrome; fi
           npm run walk
+      - name: Upload Studio browser walkthrough evidence
+        if: ${{ always() && matrix.os == 'ubuntu-latest' && matrix.task == 'walks' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-browser-walk
+          retention-days: 14
+          include-hidden-files: true
+          path: .tmp/studio-walk/
   native-plugins:
     name: Native plugins / Slurm dg83
     runs-on: [self-hosted, linux, cablesim-hpc]
