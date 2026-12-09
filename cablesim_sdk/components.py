@@ -41,7 +41,7 @@ class CableComponentDefinition(StrictModel):
     """Reusable, versioned component template; no implicit physical defaults."""
     schema_version: Literal["cablesim.component-definition/1"] = "cablesim.component-definition/1"
     component_id: str = Field(pattern=r"^component/[a-z0-9][a-z0-9._/-]{1,100}$")
-    version: str = Field(pattern=r"^[0-9]+\\.[0-9]+\\.[0-9]+$")
+    version: str = Field(pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$")
     name: str = Field(min_length=1, max_length=120)
     family: ComponentFamily
     semantic_role: ComponentRole
@@ -75,7 +75,7 @@ class CableComponentInstance(StrictModel):
     schema_version: Literal["cablesim.component-instance/1"] = "cablesim.component-instance/1"
     instance_id: str = Field(pattern=r"^component-instance/[A-Za-z0-9._/-]+$")
     component_id: str = Field(pattern=r"^component/[a-z0-9][a-z0-9._/-]{1,100}$")
-    component_version: str = Field(pattern=r"^[0-9]+\\.[0-9]+\\.[0-9]+$")
+    component_version: str = Field(pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$")
     semantic_role: ComponentRole
     target: Literal["core", "common"]
     core_id: str | None = None
