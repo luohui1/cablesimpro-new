@@ -665,11 +665,35 @@ export function componentOperations(studio: Studio): Operation[] {
       execute: async (params: { spec: string; version?: number }, context: Context) => importAssembly(studio, params, context) },
     { id: 'components.assembly.update', title: '修改组件尺寸、材料与制造参数', description: '基于当前组件快照创建新的不可变装配修订。只允许修改白名单 SI 尺寸、材料引用和制造参数，不改写原型号版本或既有装配。',
       kind: 'write', human_only: true, parameters: assemblyUpdateInput,
-      review: async (params: { spec: string; version: number }) => ({ title: '修改 ' + params.spec + ' 第 ' + params.version + ' 版的组件装配', changes: [], version: params.version }),
+      review: async (params: Parameters<typeof updateAssembly>[1]) => {
+        const current = readAssembly(studio, params.spec, params.version);
+        if (!current) fail('COMPONENT_ASSEMBLY_NOT_FOUND', '此型号版本尚无组件快照。', 404);
+        if (current.assembly_sha256 !== params.expected_assembly_sha256) fail('COMPONENT_ASSEMBLY_MOVED', '审阅前组件装配已更新，请重新读取。', 409);
+        const byId = new Map(current.instances.map(instance => [instance.instance_id, instance]));
+        const changes = params.updates.flatMap(update => {
+          const instance = byId.get(update.instance_id);
+          if (!instance) fail('COMPONENT_INSTANCE_UNKNOWN', '审阅目标组件实例不存在：' + update.instance_id, 404);
+          const rows = [] as { part: string; field: string; label: string; before: string; after: string }[];
+          if (update.component_id && update.component_version) rows.push({ part: 'component', field: 'definition', label: '组件定义版本', before: instance.component_id + '@' + instance.component_version, after: update.component_id + '@' + update.component_version });
+          if (update.material_ref) rows.push({ part: 'component', field: 'material_ref', label: '材料引用', before: instance.material_ref, after: update.material_ref });
+          for (const [key, value] of Object.entries(update.dimensions_m ?? {})) rows.push({ part: 'component', field: key, label: key + '（SI）', before: String(instance.dimensions_m[key] ?? '未声明'), after: String(value) + ' m' });
+          for (const [key, value] of Object.entries(update.manufacturing ?? {})) rows.push({ part: 'component', field: key, label: key + '（制造参数）', before: String(instance.manufacturing[key] ?? '未声明'), after: String(value) });
+          return rows;
+        });
+        return { title: '修改 ' + params.spec + ' 第 ' + params.version + ' 版的组件装配', changes, version: params.version };
+      },
       execute: async (params: Parameters<typeof updateAssembly>[1], context: Context) => updateAssembly(studio, params, context) },
     { id: 'components.assembly.publish', title: '发布组件修订为型号新版本', description: '仅把可映射到原结构表字段的尺寸/制造参数提交给既有型号修订流程；重新校验后生成新草稿型号版本，并为新版本建立组件快照。材料变更或结构表不能表达的参数会明确拒绝。',
       kind: 'write', human_only: true, parameters: publishInput,
-      review: async (params: { spec: string; version: number }) => ({ title: '将组件装配修订发布为 ' + params.spec + ' 的新型号版本', changes: [], version: params.version }),
+      review: async (params: { spec: string; version: number; expected_assembly_sha256: string; note: string }) => {
+        const assembly = readAssembly(studio, params.spec, params.version);
+        if (!assembly) fail('COMPONENT_ASSEMBLY_NOT_FOUND', '此型号版本尚无组件快照。', 404);
+        if (assembly.assembly_sha256 !== params.expected_assembly_sha256) fail('COMPONENT_ASSEMBLY_MOVED', '审阅前组件装配已更新，请重新读取。', 409);
+        const entry = studio.library.entry(params.spec, params.version);
+        const values = structureValuesFromAssembly(entry, assembly);
+        const changes = Object.entries(values).map(([field, value]) => ({ part: 'spec', field, label: field + '（结构表）', before: '当前型号值', after: String(value) }));
+        return { title: '将组件装配修订发布为 ' + params.spec + ' 的新型号版本', changes, version: params.version };
+      },
       execute: async (params: { spec: string; version: number; expected_assembly_sha256: string; note: string }, context: Context) => publishAssembly(studio, params, context) },
     { id: 'components.geometry', title: '生成组件关联 CAD', description: '对已保存组件快照调用现有 CadQuery/OpenCASCADE 几何插件，将每个 BRep 实体层绑定到稳定 component UID，并保存不可变 STEP/CAD 工件。未实现的结构明确拒绝。',
       kind: 'run', human_only: true, parameters: geometryInput,
