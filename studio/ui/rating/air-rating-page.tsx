@@ -17,7 +17,9 @@ import { RatingFrame } from './frame';
 type AirRatingRecord = {
   schema: string; id: string; created: string;
   model: { id: string; name: string; version: string; source?: string };
-  run: { plugin_version?: string; method_version?: string; manifest_sha256?: string };\n  case: { evidence?: { method_basis?: string } };\n  parameters: { source?: string };
+  run: { plugin_version?: string; method_version?: string; manifest_sha256?: string };
+  case: { evidence?: { method_basis?: string } };
+  parameters: { source?: string };
   result: {
     method: string; method_version: string; engineering_approval: boolean;
     limitations: string[];
