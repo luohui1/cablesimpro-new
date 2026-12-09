@@ -1,4 +1,4 @@
-from math import pi
+from math import pi, sqrt
 
 from cablesim_iec60287.air import AirRating, calculate
 
@@ -68,3 +68,24 @@ def test_direct_solar_reduces_free_air_ampacity():
     shaded = calculate(example(solar=False))["rating"]["ampacity_a"]
     exposed = calculate(example(solar=True))["rating"]["ampacity_a"]
     assert exposed < shaded
+
+
+def test_free_air_table_three_and_rating_balance_match_independent_substitution():
+    rated = calculate(example())["rating"]
+    # IEC 60287-2-1:2023 Table 3, installation 3 (three cables in trefoil):
+    # h = Z / De**Cg + E, with Z=0.96, E=1.25 and Cg=0.20 for a black surface.
+    expected_h = 0.96 / rated["diameter_m"] ** 0.20 + 1.25
+    assert abs(rated["heat_transfer_coefficient"] - expected_h) < 1e-12
+
+    # Independently substitute the IEC 60287-1-1:2023 steady current-rating
+    # equation using the returned thermal/electrical intermediates.
+    delta_theta = rated["conductor_limit_c"] - rated["ambient_temperature_c"]
+    numerator = delta_theta - rated["dielectric_loss_w_m"] * (
+        0.5 * rated["t1_k_m_w"] + rated["t3_k_m_w"] + rated["t4_air_k_m_w"]
+    ) - rated["solar_temperature_rise_k"]
+    denominator = rated["ac_resistance_ohm_m"] * rated["t1_k_m_w"] + (
+        rated["ac_resistance_ohm_m"] * (1 + rated["lambda1"])
+        * (rated["t3_k_m_w"] + rated["t4_air_k_m_w"])
+    )
+    expected_current = sqrt(numerator / denominator)
+    assert abs(rated["ampacity_a"] - expected_current) <= max(1e-7, expected_current * 1e-9)
