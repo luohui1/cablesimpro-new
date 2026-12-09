@@ -213,6 +213,7 @@ function AirComparison({ records, onRemove, onClear }: {
   const sameBoundary = records.every(record =>
     record.conditions.frequency_hz === base.conditions.frequency_hz
     && record.conditions.ambient_temperature_c === base.conditions.ambient_temperature_c
+    && record.result.rating.conductor_limit_c === base.result.rating.conductor_limit_c
     && record.parameters.ks === base.parameters.ks
     && record.parameters.kp === base.parameters.kp
     && record.parameters.eddy === base.parameters.eddy
@@ -237,9 +238,9 @@ function AirComparison({ records, onRemove, onClear }: {
         : "所选方案的环境、电气或敷设条件存在差异；仅比较各自工况结果，不应直接作为型号排名。"}
     </div>
     <div className="overflow-x-auto rounded-lg border border-line">
-      <table className="w-full min-w-[720px] text-sm">
+      <table className="w-full min-w-[800px] text-sm">
         <thead className="bg-subtle/60 text-left text-xs text-ink-2">
-          <tr><th className="px-3 py-2">型号 / 工况</th><th className="px-3 py-2">允许电流</th><th className="px-3 py-2">环境</th><th className="px-3 py-2">负荷</th><th className="px-3 py-2">T₄</th><th className="px-3 py-2">总损耗</th><th className="px-3 py-2">温度裕度</th><th className="px-3 py-2"></th></tr>
+          <tr><th className="px-3 py-2">型号 / 工况</th><th className="px-3 py-2">允许电流</th><th className="px-3 py-2">导体温限</th><th className="px-3 py-2">环境</th><th className="px-3 py-2">负荷</th><th className="px-3 py-2">T₄</th><th className="px-3 py-2">总损耗</th><th className="px-3 py-2">温度裕度</th><th className="px-3 py-2"></th></tr>
         </thead>
         <tbody>
           {records.map(record => {
@@ -259,6 +260,7 @@ function AirComparison({ records, onRemove, onClear }: {
                   <div className="h-full rounded-full bg-current" style={{ width: `${Math.max(0, Math.min(100, rating.ampacity_a / maximum * 100))}%` }} />
                 </div>
               </td>
+              <td className="px-3 py-2 tabular-nums">{rating.conductor_limit_c.toFixed(1)} °C</td>
               <td className="px-3 py-2 tabular-nums">{rating.ambient_temperature_c.toFixed(1)} °C</td>
               <td className="px-3 py-2 tabular-nums">{typeof load === 'number' ? `${load.toFixed(1)} A` : '—'}</td>
               <td className="px-3 py-2 tabular-nums">{rating.t4_air_k_m_w.toFixed(4)} K·m/W</td>
