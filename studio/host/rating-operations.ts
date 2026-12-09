@@ -4,7 +4,6 @@ import { bool, num, obj, opt, str } from '@earendil-works/pi-schema';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { StudioError } from './core.ts';
 import type { RatingStart } from '../shared/rating-types.ts';
 import type { Conditions, Installation } from '../shared/types.ts';
 import type { Operation, Studio } from './operations.ts';
@@ -93,11 +92,11 @@ export function ratingOperations(studio: Studio): Operation[] {
         });
         if (computed.case?.status !== 'succeeded') {
           const error = computed.case?.error ?? { code: 'AIR_RATING_FAILED', message: '空气敷设计算未成功；未保存结果。' };
-          throw new StudioError({ code: error.code ?? 'AIR_RATING_FAILED', message: error.message ?? '空气敷设计算失败。', path: error.path }, 422);
+          throw new Error(error.message ?? '空气敷设计算失败。');
         }
         const result = computed.case.artifacts?.['x-cablesim.iec60287-air-rating'];
         if (!result || !Number.isFinite(result.rating?.ampacity_a)) {
-          throw new StudioError({ code: 'AIR_RATING_ARTIFACT_MISSING', message: '插件未返回有效的空气载流量工件；未保存结果。' }, 500);
+          throw new Error('插件未返回有效的空气载流量工件；未保存结果。');
         }
         return saveAirRating(studio.home, {
           schema: 'cablesim.studio.air-rating-run/1', model: computed.model, run: computed.run,
