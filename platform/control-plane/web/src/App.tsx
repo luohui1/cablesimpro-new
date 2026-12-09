@@ -340,9 +340,6 @@ function TasksPage({ tasks, onRefresh }: { tasks: Task[]; onRefresh: () => void 
             <div className="flex flex-wrap gap-1"><Button size="sm" variant="outline" onClick={() => resolveAi.mutate({ id: task.id, decision: "charge_reserved" })} disabled={resolveAi.isPending}>按预留结算</Button><Button size="sm" variant="ghost" onClick={() => resolveAi.mutate({ id: task.id, decision: "release_reserved" })} disabled={resolveAi.isPending}>释放额度</Button></div> : "—"}</Td></Tr>)}</TBody></Table> : <Empty title="没有任务记录" description="通过 AI 代理或超算作业入口提交的任务会显示在这里。" />}
       </CardContent>
     </Card>
-    <Card><CardHeader><CardTitle>模型 Registry 用量</CardTitle><CardDescription>按 Provider 实际返回 usage 汇总；未知用量单独标记</CardDescription></CardHeader><CardContent>
-      {(analytics?.models || []).length ? <Table><THead><Tr><Th>模型</Th><Th>请求数</Th><Th>输入 Token</Th><Th>输出 Token</Th><Th>用量未知</Th></Tr></THead><TBody>{analytics!.models.map(m => <Tr key={m.model}><Td className="font-medium">{m.model}</Td><Td>{formatNumber(m.requests)}</Td><Td>{formatNumber(m.input_tokens)}</Td><Td>{formatNumber(m.output_tokens)}</Td><Td>{formatNumber(m.usage_unknown)}</Td></Tr>)}</TBody></Table> : <Empty title="暂无模型调用" description="成功调用并返回 usage 的模型会在这里按模型 ID 聚合。" />}
-    </CardContent></Card>
   </div>;
 }
 
@@ -352,7 +349,7 @@ function IntegrationsPage({ overview, tenantId, isAdmin }: { overview?: Overview
   const rows = [
     { key: "oidc", name: "身份认证 / OIDC", icon: KeyRound, status: overview?.integrations.oidc || "not_configured", detail: "使用 Authorization Code + PKCE；服务端校验 JWT 签名、issuer、audience、有效期和已验证邮箱。", vars: "CABLESIM_OIDC_ISSUER / AUDIENCE / JWKS_URL" },
     { key: "ai", name: "AI Provider", icon: BrainCircuit, status: overview?.integrations.ai || "not_configured", detail: "OpenAI-compatible API；模型 allowlist、服务端密钥、额度预留、Provider usage 结算。", vars: "CABLESIM_AI_BASE_URL / MODEL / API_KEY / ALLOWED_MODELS" },
-    { key: "slurm", name: "Slurm 超算集群", icon: Server, status: overview?.integrations.slurm || "not_configured", detail: "复用仓库现有冻结插件运行计划、SSH/SCP 传输、sbatch/sacct/scancel 和核时回执。", vars: "CABLESIM_SLURM_PROFILE" },
+    { key: "slurm", name: "Slurm 超算集群", icon: Server, status: overview?.integrations.slurm || "not_configured", detail: "复用仓库现有冻结插件运行计划、SSH/SCP 传输、sbatch/sacct 核时回执。", vars: "CABLESIM_SLURM_PROFILE" },
   ];
   return <div className="space-y-4">
     {rows.map(row => <Card key={row.key}><CardContent className="flex flex-col gap-4 pt-5 md:flex-row md:items-start md:justify-between">

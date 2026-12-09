@@ -7,7 +7,7 @@ const redirectUri = import.meta.env.VITE_OIDC_REDIRECT_URI as string | undefined
 const audience = import.meta.env.VITE_OIDC_AUDIENCE as string | undefined;
 const configured = Boolean(authority && clientId && redirectUri);
 const manager = configured ? new UserManager({
-  authority, client_id: clientId!, redirect_uri: redirectUri!,
+  authority: authority!, client_id: clientId!, redirect_uri: redirectUri!,
   post_logout_redirect_uri: window.location.origin,
   response_type: "code", scope: import.meta.env.VITE_OIDC_SCOPE || "openid profile email offline_access",
   extraQueryParams: audience ? { audience } : {},
@@ -40,10 +40,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
     void boot();
-    const onUser = (value: User) => alive && setUser(value);
+    const onUser = (value: User) => { if (alive) setUser(value); };
+    const onUnload = () => { if (alive) setUser(null); };
     manager?.events.addUserLoaded(onUser);
-    manager?.events.addUserUnloaded(() => alive && setUser(null));
-    return () => { alive = false; manager?.events.removeUserLoaded(onUser); };
+    manager?.events.addUserUnloaded(onUnload);
+    return () => {
+      alive = false;
+      manager?.events.removeUserLoaded(onUser);
+      manager?.events.removeUserUnloaded(onUnload);
+    };
   }, []);
   const value = useMemo<AuthValue>(() => ({
     user, loading, configured,
