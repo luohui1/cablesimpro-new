@@ -281,7 +281,9 @@ def calculate(rating: AirRating, load_current_a: float | None = None):
     operating = None
     if load_current_a is not None:
         if load_current_a <= 0:
-            operating = {"status": "no_load", "current_a": load_current_a, "conductor_temperature_c": rating.ambient_temperature_c}
+            operating = {"status": "no_load", "current_a": load_current_a,
+                         "conductor_temperature_c": None, "temperature_margin_k": None,
+                         "note": "零负荷仍可能存在介质损耗；本分支不把导体温度误报为环境温度。"}
         elif load_current_a > rated["ampacity_a"]:
             operating = {"status": "above_limit", "current_a": load_current_a,
                          "conductor_temperature_c": None, "temperature_margin_k": None}
@@ -289,7 +291,13 @@ def calculate(rating: AirRating, load_current_a: float | None = None):
             low, high = rating.ambient_temperature_c, rating.max_conductor_temperature_c
             for _ in range(60):
                 mid = (low + high) / 2
-                candidate = _solve_at_limit(rating, mid)
+                try:
+                    candidate = _solve_at_limit(rating, mid)
+                except RatingRefused as error:
+                    if error.code == "NO_POSITIVE_AIR_RATING":
+                        high = mid
+                        continue
+                    raise
                 if candidate["ampacity_a"] >= load_current_a:
                     low = mid
                 else:
