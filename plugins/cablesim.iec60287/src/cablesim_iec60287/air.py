@@ -21,7 +21,6 @@ SOLAR_ABSORPTION = {
     "cr": 0.8,
     "pvc": 0.6,
     "pe": 0.4,
-    "lead": 0.6,
 }
 
 
@@ -30,7 +29,7 @@ class AirInstallation(Strict):
     support: Literal["ladder_cleats", "vertical_wall"]
     surface_condition: Literal["served_or_nonmetallic"] = "served_or_nonmetallic"
     direct_solar: bool = False
-    solar_surface_material: Literal["bitumen_jute", "cr", "pvc", "pe", "lead", "other"] | None = None
+    solar_surface_material: Literal["bitumen_jute", "cr", "pvc", "pe", "other"] | None = None
     solar_absorption_coefficient: float | None = Field(default=None, ge=0, le=1)
     solar_absorption_source: str | None = None
     solar_irradiance_w_m2: float = Field(default=1030.0, gt=0, le=2000)
@@ -75,6 +74,7 @@ class AirRating(Strict):
     installation: AirInstallation
     bonding: Bonding
     solver: Solver
+    source: str = Field(min_length=1)
 
     @model_validator(mode="after")
     def admissible(self):
@@ -182,6 +182,7 @@ def prepare_air(document: dict, parameters: dict) -> AirRating:
         "installation": installation,
         "bonding": {"scheme": circuit["bonding"]["kind"], "eddy": parameters["eddy"]},
         "solver": solver,
+        "source": parameters["source"],
     })
 
 
@@ -311,6 +312,7 @@ def calculate(rating: AirRating, load_current_a: float | None = None):
             "日照项按 IEC 60287-2-1:2023 §4.2.1.2 和表4的吸收系数处理；仅支持输入已声明的表面材料和辐照度。",
             "结果是稳态 100% 负荷率载流量，不替代 IEC 60853 周期/应急额定或 IEC 60949 短路热稳定校核。",
         ],
+        "source": rating.source,
         "engineering_approval": False,
         "benchmark_basis": table_row,
     }
