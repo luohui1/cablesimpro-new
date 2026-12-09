@@ -648,7 +648,6 @@ export function PeriodicRatingPage() {
             </div>
             <p className="m-0 text-xs text-ink-2">对比仅读取不可变运行记录。只有回路、参考电流、初始状态、阶跃响应及温限边界一致时，才适合比较不同周期负荷的温升差异。</p>
           </section>}
-          </div>
         </aside>
       </div>
     </div>
