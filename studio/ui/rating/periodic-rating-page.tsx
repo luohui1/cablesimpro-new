@@ -47,6 +47,9 @@ function samePeriodicThermalReference(a: PeriodicRatingRecord, b: PeriodicRating
     && a.input.initial_current_a === b.input.initial_current_a
     && a.input.initial_to_reference_resistance_ratio === b.input.initial_to_reference_resistance_ratio
     && a.input.steady_joule_rise_k === b.input.steady_joule_rise_k
+    && a.input.response_source === b.input.response_source
+    && a.run.plugin_version === b.run.plugin_version
+    && a.run.method_version === b.run.method_version
     && JSON.stringify(a.input.rated_response) === JSON.stringify(b.input.rated_response)
     && a.assessment?.ambient_temperature_c === b.assessment?.ambient_temperature_c
     && a.assessment?.conductor_limit_c === b.assessment?.conductor_limit_c
