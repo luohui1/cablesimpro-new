@@ -3,7 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, linkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { bool, int, obj, opt, str } from '@earendil-works/pi-schema';
+import { arr, bool, int, map, obj, opt, str, union } from '@earendil-works/pi-schema';
 import type { LibraryEntry } from '../shared/types.ts';
 import type {
   ComponentAssembly, ComponentCatalog, ComponentDefinition, ComponentGeometry, ComponentInstance,
@@ -74,6 +74,382 @@ type DefinitionMap = Map<string, ComponentDefinition>;
 const selected = obj({ spec: str({ minLength: 1, maxLength: 160 }), version: opt(int({ minimum: 1 })) });
 const exact = obj({ spec: str({ minLength: 1, maxLength: 160 }), version: int({ minimum: 1 }) });
 const geometryInput = obj({ spec: str({ minLength: 1, maxLength: 160 }), version: int({ minimum: 1 }), force: opt(bool()) });
+const assemblyUpdateInput = obj({
+  spec: str({ minLength: 1, maxLength: 160 }), version: int({ minimum: 1 }),
+  expected_assembly_sha256: str({ pattern: '^[a-f0-9]{64}
+
+function fail(code: string, message: string, status = 422): never {
+  throw new StudioError({ code, message }, status);
+}
+function slug(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 90) || 'component';
+}
+function asRecord(value: unknown): Raw {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Raw : {};
+}
+function scalarProperties(source: Raw, excluded: Set<string>): Record<string, string | number | boolean> {
+  const result: Record<string, string | number | boolean> = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (excluded.has(key) || value === null || value === undefined) continue;
+    if (typeof value === 'string' || typeof value === 'boolean') result[key] = value;
+    else if (typeof value === 'number' && Number.isFinite(value)) result[key] = value;
+  }
+  return result;
+}
+function dimensions(source: Raw, keys: string[]): Record<string, number> {
+  const result: Record<string, number> = {};
+  for (const key of keys) {
+    const value = source[key];
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0 && value < 10) result[key] = value;
+  }
+  return result;
+}
+function familyFor(role: string): ComponentDefinition['family'] {
+  if (role === 'conductor') return 'electrical';
+  if (['metallic_screen', 'metallic_sheath', 'armour'].includes(role)) return 'metallic';
+  if (role === 'filler') return 'filling';
+  if (role === 'water_blocking') return 'barrier';
+  if (['binder', 'tape'].includes(role)) return 'mechanical';
+  return 'polymer';
+}
+function capabilityFor(role: string, form: string, raw: Raw): GeometryCapability {
+  if (role === 'conductor') {
+    if (form === 'stranded_round') return 'helical_wire';
+    if (form === 'sectoral') return 'explicit_profile';
+    if (form === 'solid_round') return 'solid_round';
+    // Compacted, segmental and unspecified conductors are currently envelope-only.
+    return 'not_implemented';
+  }
+  if (form === 'corrugated') return 'not_implemented';
+  if (form === 'wires') return 'helical_wire';
+  if (form === 'tape') {
+    if (raw.tape_application === 'two_tape_gap' && role === 'armour') return 'two_tape';
+    if (raw.tape_application === 'single_gap' && raw.overlap == null && role !== 'armour') return 'helical_tape';
+    // Helical-overlap metal tape is currently a cylindrical design envelope, not a true tape BRep.
+    return 'not_implemented';
+  }
+  if (role === 'armour' || role === 'binder' || role === 'metallic_sheath') return 'not_implemented';
+  if (role === 'metallic_screen' && form !== 'smooth') return 'not_implemented';
+  if (role === 'filler') return 'profile_offset';
+  if (form === 'smooth' || form === 'unspecified') return 'concentric_layer';
+  return 'not_implemented';
+}
+function makeDefinition(role: string, form: string, material: string, raw: Raw): ComponentDefinition {
+  const capability = capabilityFor(role, form, raw);
+  const notes = capability === 'not_implemented'
+    ? ['已登记语义组件；当前 CAD 内核不支持此几何，生成时将明确拒绝，不会生成替代实体。']
+    : form === 'stranded_round_compacted'
+      ? ['当前 CAD 按设计外径包络表示，不代表真实压实单丝接触形态。']
+      : form === 'segmental'
+        ? ['当前 CAD 按设计外径包络表示，未建分割缝。']
+        : form === 'unspecified' && role === 'conductor'
+          ? ['仅表示已声明外径包络；单丝构造未指定，不代表真实绞线实体。'] : [];
+  const discriminator = typeof raw.tape_application === 'string' ? raw.tape_application : '';
+  const definition: ComponentDefinition = {
+    schema_version: 'cablesim.component-definition/1',
+    component_id: `component/${slug(`${role}-${form}-${discriminator}-${material}`)}`,
+    version: '1.0.0', name: `${ROLE_LABELS[role] ?? role} · ${form}`.slice(0, 120),
+    family: familyFor(role), semantic_role: role as ComponentRole, geometry_capability: capability,
+    material_ref: material, dimensions_m: {}, manufacturing: {}, source: SOURCE,
+    verification: 'unverified', notes,
+  };
+  return definition;
+}
+function buildAssembly(entry: LibraryEntry, revision: number, actor: string): { assembly: ComponentAssembly; definitions: DefinitionMap } {
+  const cable = entry.payload.cable_type as unknown as Raw & { id: string; construction: ComponentAssembly['construction']; cores: Raw[]; common_layers: Raw[] };
+  const materials = new Set(entry.payload.materials.map(item => item.id));
+  const definitions: DefinitionMap = new Map();
+  const instances: ComponentInstance[] = [];
+  const add = (rawValue: unknown, role: string, target: 'core' | 'common', coreId: string | null) => {
+    const raw = asRecord(rawValue);
+    const material = raw.material;
+    if (typeof material !== 'string' || !materials.has(material)) fail('COMPONENT_MATERIAL_MISSING', `${role} 的材料引用缺失或不属于此型号版本。`);
+    const form = typeof raw.form === 'string' ? raw.form : 'unspecified';
+    const definition = makeDefinition(role, form, material, raw);
+    const key = `${definition.component_id}@${definition.version}`;
+    definitions.set(key, definition);
+    const keys = role === 'conductor'
+      ? ['diameter', 'nominal_area', 'wire_diameter', 'lay_length', 'mean_wire_diameter']
+      : ['thickness', 'corrugation_depth', 'corrugation_pitch', 'wire_diameter', 'lay_length', 'tape_width',
+          'nominal_tape_thickness', 'minimum_thickness', 'maximum_thickness', 'mean_thickness', 'mean_wire_diameter',
+          'screen_inner_diameter', 'minimum_tape_thickness', 'reverse_binder_width'];
+    const dims = dimensions(raw, keys);
+    const manufacturing = scalarProperties(raw, new Set(['role', 'material', ...keys]));
+    const instance: ComponentInstance = {
+      schema_version: 'cablesim.component-instance/1',
+      instance_id: `component-instance/${slug(`${entry.id}-v${entry.version}-${target}-${coreId ?? 'common'}-${role}`)}`,
+      component_id: definition.component_id, component_version: definition.version,
+      semantic_role: role as ComponentRole, target, core_id: coreId,
+      material_ref: material, dimensions_m: dims, manufacturing, source: SOURCE,
+      definition_digest: digest(definition),
+    };
+    instances.push(instance);
+  };
+  if (!Array.isArray(cable.cores) || cable.cores.length < 1 || cable.cores.length > 16) fail('COMPONENT_CORE_COUNT', '组件装配仅接受 1–16 个明确定位的线芯。');
+  for (const coreValue of cable.cores) {
+    const core = asRecord(coreValue);
+    const coreId = typeof core.id === 'string' ? core.id : '';
+    if (!coreId) fail('COMPONENT_CORE_ID', '组件装配缺少稳定线芯 ID。');
+    add(core.conductor, 'conductor', 'core', coreId);
+    const layers = Array.isArray(core.layers) ? core.layers : [];
+    for (const layer of layers) add(layer, String(asRecord(layer).role ?? ''), 'core', coreId);
+  }
+  for (const layer of cable.common_layers ?? []) add(layer, String(asRecord(layer).role ?? ''), 'common', null);
+  const corePositions = cable.cores.map(value => {
+    const core = asRecord(value);
+    return { core_id: String(core.id), x_m: typeof core.x === 'number' ? core.x : 0, z_m: typeof core.z === 'number' ? core.z : 0 };
+  });
+  const createdAt = new Date().toISOString();
+  const base = {
+    schema_version: 'cablesim.component-assembly/1' as const,
+    assembly_id: `assembly/${slug(entry.id)}-v${Number(entry.version)}-r${revision}`,
+    spec_id: entry.id, spec_version: Number(entry.version), revision,
+    source_content_sha256: entry.content_sha256,
+    source_reference: (entry.source || '来源未提供').slice(0, 4000),
+    construction: cable.construction, core_positions: corePositions, instances,
+    created_at: createdAt, created_by: actor.slice(0, 120),
+  };
+  return { assembly: { ...base, assembly_sha256: digest(base) }, definitions };
+}
+function ensureTables(studio: Studio): void { studio.library.db.exec(TABLES); }
+function listDefinitions(studio: Studio): ComponentDefinition[] {
+  const rows = studio.library.db.prepare('SELECT body FROM component_definition ORDER BY component_id, version').all() as { body: string }[];
+  return rows.map(row => JSON.parse(row.body) as ComponentDefinition);
+}
+function readAssembly(studio: Studio, spec: string, version: number): ComponentAssembly | null {
+  const row = studio.library.db.prepare(
+    'SELECT body FROM component_assembly WHERE spec_id = ? AND spec_version = ? ORDER BY revision DESC LIMIT 1',
+  ).get(spec, version) as { body: string } | undefined;
+  return row ? JSON.parse(row.body) as ComponentAssembly : null;
+}
+function importAssembly(studio: Studio, params: { spec: string; version?: number }, context: Context): ComponentAssembly {
+  const entry = studio.library.entry(params.spec, params.version === undefined ? undefined : params.version);
+  const version = Number(entry.version);
+  const db = studio.library.db;
+  const tx = db.transaction(() => {
+    const old = db.prepare('SELECT body, source_content_sha256 FROM component_assembly WHERE spec_id = ? AND spec_version = ? ORDER BY revision DESC LIMIT 1')
+      .get(entry.id, version) as { body: string; source_content_sha256: string } | undefined;
+    if (old) {
+      if (old.source_content_sha256 !== entry.content_sha256) fail('COMPONENT_SOURCE_MOVED', '组件装配已绑定其他型号内容摘要；不能覆盖原快照。', 409);
+      return JSON.parse(old.body) as ComponentAssembly;
+    }
+    const next = db.prepare('SELECT COALESCE(MAX(revision), 0) + 1 AS revision FROM component_assembly WHERE spec_id = ? AND spec_version = ?')
+      .get(entry.id, version) as { revision: number };
+    const { assembly, definitions } = buildAssembly(entry, next.revision, context.by === 'agent' ? 'Agent' : studio.user);
+    for (const definition of definitions.values()) {
+      const definitionSha = digest(definition);
+      const existing = db.prepare('SELECT definition_sha256 FROM component_definition WHERE component_id = ? AND version = ?')
+        .get(definition.component_id, definition.version) as { definition_sha256: string } | undefined;
+      if (existing && existing.definition_sha256 !== definitionSha) fail('COMPONENT_VERSION_CONFLICT', `组件版本不可覆盖：${definition.component_id}@${definition.version}`, 409);
+      if (!existing) db.prepare('INSERT INTO component_definition (component_id, version, definition_sha256, body, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(definition.component_id, definition.version, definitionSha, JSON.stringify(definition), assembly.created_at, assembly.created_by);
+    }
+    db.prepare('INSERT INTO component_assembly (assembly_id, spec_id, spec_version, revision, source_content_sha256, assembly_sha256, body, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(assembly.assembly_id, assembly.spec_id, assembly.spec_version, assembly.revision, assembly.source_content_sha256,
+        assembly.assembly_sha256, JSON.stringify(assembly), assembly.created_at, assembly.created_by);
+    return assembly;
+  });
+  return tx();
+}
+const EDITABLE_DIMENSIONS = new Set(DIMENSION_KEYS);
+const EDITABLE_MANUFACTURING = new Set([
+  'wire_count', 'lay_direction', 'tape_count', 'overlap', 'lay_factor', 'tape_gap',
+  'reverse_binder_count', 'insulated_wires', 'minimum_overlap',
+]);
+
+function updateAssembly(studio: Studio, params: {
+  spec: string; version: number; expected_assembly_sha256: string;
+  updates: { instance_id: string; dimensions_m?: Record<string, number>; manufacturing?: Record<string, string | number | boolean> }[];
+}, context: Context): ComponentAssembly {
+  const current = readAssembly(studio, params.spec, params.version);
+  if (!current) fail('COMPONENT_ASSEMBLY_NOT_FOUND', '此型号版本尚无组件快照。', 404);
+  if (current.assembly_sha256 !== params.expected_assembly_sha256) fail('COMPONENT_ASSEMBLY_MOVED', '组件装配已被其他操作更新；请重新读取后再编辑。', 409);
+  const entry = studio.library.entry(params.spec, params.version);
+  if (entry.content_sha256 !== current.source_content_sha256) fail('COMPONENT_SOURCE_MOVED', '型号内容摘要与组件快照不一致；拒绝修改。', 409);
+  const seen = new Set<string>();
+  const byId = new Map(current.instances.map(instance => [instance.instance_id, instance]));
+  for (const update of params.updates) {
+    if (seen.has(update.instance_id)) fail('COMPONENT_UPDATE_DUPLICATE', '同一组件实例不能在一次提交中重复修改。');
+    seen.add(update.instance_id);
+    const instance = byId.get(update.instance_id);
+    if (!instance) fail('COMPONENT_INSTANCE_UNKNOWN', '组件实例不存在：' + update.instance_id, 404);
+    for (const [key, value] of Object.entries(update.dimensions_m ?? {})) {
+      if (!EDITABLE_DIMENSIONS.has(key) || !Number.isFinite(value) || value <= 0 || value >= 10) {
+        fail('COMPONENT_DIMENSION_INVALID', '尺寸 ' + key + ' 必须是已支持的正 SI 尺寸。');
+      }
+    }
+    for (const [key, value] of Object.entries(update.manufacturing ?? {})) {
+      if (!EDITABLE_MANUFACTURING.has(key)) fail('COMPONENT_MANUFACTURING_LOCKED', '制造字段 ' + key + ' 属于组件类型或几何能力，不能在此处修改。');
+      if (typeof value === 'number' && !Number.isFinite(value)) fail('COMPONENT_MANUFACTURING_INVALID', '制造参数 ' + key + ' 必须是有限数值。');
+      if (key === 'wire_count' || key === 'tape_count' || key === 'reverse_binder_count') {
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) fail('COMPONENT_MANUFACTURING_INVALID', key + ' 必须为正整数。');
+      }
+      if (key === 'lay_direction' && value !== 'left' && value !== 'right') fail('COMPONENT_MANUFACTURING_INVALID', 'lay_direction 仅允许 left/right。');
+      if (key === 'overlap' && (typeof value !== 'number' || value < 0 || value >= 1)) fail('COMPONENT_MANUFACTURING_INVALID', 'overlap 必须在 [0,1) 范围内。');
+      if (key === 'lay_factor' && (typeof value !== 'number' || value < 1)) fail('COMPONENT_MANUFACTURING_INVALID', 'lay_factor 不得小于 1。');
+      if (key === 'insulated_wires' && typeof value !== 'boolean') fail('COMPONENT_MANUFACTURING_INVALID', 'insulated_wires 必须为布尔值。');
+    }
+    if (!Object.keys(update.dimensions_m ?? {}).length && !Object.keys(update.manufacturing ?? {}).length) fail('COMPONENT_UPDATE_EMPTY', '组件修改没有提供尺寸或制造参数。');
+  }
+  const instances = current.instances.map(instance => {
+    const update = params.updates.find(item => item.instance_id === instance.instance_id);
+    if (!update) return instance;
+    return { ...instance, dimensions_m: { ...instance.dimensions_m, ...(update.dimensions_m ?? {}) },
+      manufacturing: { ...instance.manufacturing, ...(update.manufacturing ?? {}) } };
+  });
+  const createdAt = new Date().toISOString();
+  const revision = current.revision + 1;
+  const base = { ...current, assembly_id: 'assembly/' + slug(params.spec) + '-v' + params.version + '-r' + revision,
+    revision, instances, created_at: createdAt, created_by: context.by === 'agent' ? 'Agent' : studio.user };
+  const assembly: ComponentAssembly = { ...base, assembly_sha256: digest(base) };
+  const db = studio.library.db;
+  db.transaction(() => {
+    db.prepare('INSERT INTO component_assembly (assembly_id, spec_id, spec_version, revision, source_content_sha256, assembly_sha256, body, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(assembly.assembly_id, assembly.spec_id, assembly.spec_version, assembly.revision, assembly.source_content_sha256,
+        assembly.assembly_sha256, JSON.stringify(assembly), assembly.created_at, assembly.created_by);
+  })();
+  return assembly;
+}
+
+function applyAssembly(entry: LibraryEntry, assembly: ComponentAssembly): LibraryEntry {
+  const copy = JSON.parse(JSON.stringify(entry)) as LibraryEntry;
+  const cable = copy.payload.cable_type as unknown as Raw & { cores: Raw[]; common_layers: Raw[] };
+  for (const instance of assembly.instances) {
+    const core = instance.target === 'core' ? cable.cores.find(item => item.id === instance.core_id) : null;
+    const target = instance.semantic_role === 'conductor'
+      ? asRecord(core?.conductor)
+      : instance.target === 'core'
+        ? asRecord((Array.isArray(core?.layers) ? core.layers : []).find(layer => asRecord(layer).role === instance.semantic_role))
+        : asRecord((Array.isArray(cable.common_layers) ? cable.common_layers : []).find(layer => asRecord(layer).role === instance.semantic_role));
+    if (!Object.keys(target).length) fail('COMPONENT_INSTANCE_MAPPING_FAILED', '组件实例无法映射回型号结构：' + instance.instance_id, 409);
+    if (!copy.payload.materials.some(material => material.id === instance.material_ref)) fail('COMPONENT_MATERIAL_MISSING', '组件引用的材料不属于当前型号版本：' + instance.material_ref);
+    Object.assign(target, instance.dimensions_m, instance.manufacturing, { material: instance.material_ref });
+  }
+  return copy;
+}
+
+function geometryDirectory(studio: Studio, assemblySha: string): string {
+  return join(studio.home, 'component-cad', assemblySha);
+}
+function safeDirectory(path: string): void {
+  const info = lstatSync(path);
+  if (!info.isDirectory() || info.isSymbolicLink()) fail('COMPONENT_CAD_PATH_INVALID', '组件 CAD 缓存目录不是受信任的普通目录。', 409);
+}
+function readGeometry(studio: Studio, assemblySha: string): ComponentGeometry | null {
+  const row = studio.library.db.prepare(
+    'SELECT artifact_sha256, file_name FROM component_geometry WHERE assembly_sha256 = ? ORDER BY created_at DESC, artifact_sha256 DESC LIMIT 1',
+  ).get(assemblySha) as { artifact_sha256: string; file_name: string } | undefined;
+  if (!row) return null;
+  if (!/^[a-f0-9]{64}\.json$/.test(row.file_name)) fail('COMPONENT_CAD_PATH_INVALID', '组件 CAD 文件名无效。', 409);
+  const directory = geometryDirectory(studio, assemblySha);
+  safeDirectory(directory);
+  const record = JSON.parse(readFileSync(join(directory, row.file_name), 'utf-8')) as ComponentGeometry;
+  const { artifact_sha256: artifact, ...base } = record;
+  if (artifact !== row.artifact_sha256 || record.assembly_sha256 !== assemblySha || digest(base) !== artifact) {
+    fail('COMPONENT_CAD_CORRUPT', '已保存的组件 CAD 工件摘要不匹配；未显示替代模型。', 409);
+  }
+  return record;
+}
+function saveGeometry(studio: Studio, record: ComponentGeometry): ComponentGeometry {
+  const directory = geometryDirectory(studio, record.assembly_sha256);
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  safeDirectory(directory);
+  const fileName = `${record.artifact_sha256}.json`;
+  const target = join(directory, fileName);
+  if (!existsSync(target)) {
+    const stage = join(directory, `.${fileName}.${randomBytes(8).toString('hex')}.part`);
+    writeFileSync(stage, JSON.stringify(record), { flag: 'wx', mode: 0o600 });
+    try { linkSync(stage, target); }
+    catch (error) { if (!existsSync(target)) throw error; }
+    finally { if (existsSync(stage)) unlinkSync(stage); }
+  }
+  studio.library.db.prepare('INSERT OR IGNORE INTO component_geometry (artifact_sha256, assembly_sha256, manifest_sha256, file_name, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(record.artifact_sha256, record.assembly_sha256, record.method.manifest_sha256, fileName, new Date().toISOString());
+  return record;
+}
+async function buildGeometry(studio: Studio, assembly: ComponentAssembly, entry: LibraryEntry): Promise<ComponentGeometry> {
+  const definitions = new Map(listDefinitions(studio).map(item => [`${item.component_id}@${item.version}`, item]));
+  const unsupported = assembly.instances.map(instance => ({ instance, definition: definitions.get(`${instance.component_id}@${instance.component_version}`) }))
+    .filter(item => !item.definition || item.definition.geometry_capability === 'not_implemented');
+  if (unsupported.length) {
+    const names = unsupported.map(item => item.definition?.name ?? item.instance.component_id).join('、');
+    fail('COMPONENT_GEOMETRY_UNSUPPORTED', `以下组件已登记但尚无真实 CAD 几何实现：${names}。未生成替代实体。`);
+  }
+  const materialized = applyAssembly(entry, assembly);
+  const built = await studio.core.call<any>('product.geometry', { entry: materialized });
+  const sourceLayers = built?.model?.layers;
+  if (!Array.isArray(sourceLayers) || sourceLayers.length !== assembly.instances.length) {
+    fail('COMPONENT_GEOMETRY_MAPPING_FAILED', 'CAD 实体层数与已锁定组件实例不一致，未发布模型。', 409);
+  }
+  const used = new Set<string>();
+  const layers = sourceLayers.map((layer: Raw) => {
+    const target = asRecord(layer.source_target);
+    const match = assembly.instances.find(instance => !used.has(instance.instance_id)
+      && instance.semantic_role === layer.role
+      && (target.scope === 'core'
+        ? instance.target === 'core' && instance.core_id === target.core_id
+        : target.scope === 'common' && instance.target === 'common'));
+    if (!match) fail('COMPONENT_GEOMETRY_MAPPING_FAILED', `CAD 层 ${String(layer.role)} 无法映射到稳定组件实例 UID。`, 409);
+    used.add(match.instance_id);
+    return { ...layer, component_uid: match.instance_id, component_instance_id: match.instance_id,
+      component_id: match.component_id, component_version: match.component_version, definition_digest: match.definition_digest };
+  });
+  if (used.size !== assembly.instances.length) fail('COMPONENT_GEOMETRY_MAPPING_FAILED', '有组件实例没有对应的 BRep 实体层，未发布模型。', 409);
+  const componentRegions = layers.map((layer: Raw) => ({
+    uid: String(layer.component_uid), entity_uid: String(layer.entity), component_instance_id: String(layer.component_instance_id),
+    component_id: String(layer.component_id), component_version: String(layer.component_version),
+    definition_digest: String(layer.definition_digest), role: String(layer.role), material_ref: String(layer.material),
+  }));
+  const recordBase = {
+    schema: 'cablesim.component-cad/1' as const,
+    spec: entry.id, version: Number(entry.version), content_sha256: entry.content_sha256,
+    assembly_id: assembly.assembly_id, assembly_sha256: assembly.assembly_sha256,
+    method: built.method, warnings: built.warnings ?? [], environment: built.environment ?? {},
+    model: { ...built.model, layers, component_regions: componentRegions, assembly_sha256: assembly.assembly_sha256 },
+  };
+  const record = { ...recordBase, artifact_sha256: digest(recordBase) } as ComponentGeometry;
+  return saveGeometry(studio, record);
+}
+
+export function componentOperations(studio: Studio): Operation[] {
+  ensureTables(studio);
+  return [
+    { id: 'components.catalog', title: '组件定义库', description: '读取已注册的、版本不可覆盖的电缆组件定义。定义只提供语义与能力声明，不会伪造尺寸或制造参数。',
+      kind: 'read', parameters: obj({}), execute: async (): Promise<ComponentCatalog> => ({ roles: ROLE_TEMPLATES, definitions: listDefinitions(studio) }) },
+    { id: 'components.assembly.get', title: '读取组件装配快照', description: '读取绑定到精确型号版本的不可变组件装配与来源摘要。',
+      kind: 'read', parameters: exact, execute: async (params: { spec: string; version: number }) => readAssembly(studio, params.spec, params.version) },
+    { id: 'components.assembly.import', title: '从型号版本建立组件快照', description: '把已保存型号中的导体、绝缘、屏蔽、护套、填充和铠装映射为版本锁定组件实例；来源与原型号内容摘要一并保存，不修改原型号。',
+      kind: 'write', human_only: true, parameters: selected,
+      review: async (params: { spec: string; version?: number }) => ({ title: `从 ${params.spec} 建立组件装配快照`, changes: [], ...(params.version ? { version: params.version } : {}) }),
+      execute: async (params: { spec: string; version?: number }, context: Context) => importAssembly(studio, params, context) },
+    { id: 'components.assembly.update', title: '修改组件尺寸与制造参数', description: '基于当前组件快照创建新的不可变装配修订。只允许修改白名单 SI 尺寸和制造参数，不改写原型号版本或既有装配。',
+      kind: 'write', human_only: true, parameters: assemblyUpdateInput,
+      review: async (params: { spec: string; version: number }) => ({ title: '修改 ' + params.spec + ' 第 ' + params.version + ' 版的组件装配', changes: [], version: params.version }),
+      execute: async (params: Parameters<typeof updateAssembly>[1], context: Context) => updateAssembly(studio, params, context) },
+    { id: 'components.geometry', title: '生成组件关联 CAD', description: '对已保存组件快照调用现有 CadQuery/OpenCASCADE 几何插件，将每个 BRep 实体层绑定到稳定 component UID，并保存不可变 STEP/CAD 工件。未实现的结构明确拒绝。',
+      kind: 'run', human_only: true, parameters: geometryInput,
+      execute: async (params: { spec: string; version: number; force?: boolean }) => {
+        const assembly = readAssembly(studio, params.spec, params.version);
+        if (!assembly) fail('COMPONENT_ASSEMBLY_NOT_FOUND', '请先为此型号版本建立组件快照。', 404);
+        const entry = studio.library.entry(params.spec, params.version);
+        if (entry.content_sha256 !== assembly.source_content_sha256) fail('COMPONENT_SOURCE_MOVED', '型号内容摘要与组件快照不一致；拒绝用其他版本替代。', 409);
+        if (!params.force) {
+          const saved = readGeometry(studio, assembly.assembly_sha256);
+          if (saved) return saved;
+        }
+        return buildGeometry(studio, assembly, entry);
+      } },
+    { id: 'components.geometry.get', title: '读取已保存组件 CAD', description: '只读取与组件装配摘要绑定且通过 SHA-256 校验的 CAD/STEP 工件。',
+      kind: 'read', parameters: exact, execute: async (params: { spec: string; version: number }) => {
+        const assembly = readAssembly(studio, params.spec, params.version);
+        return assembly ? readGeometry(studio, assembly.assembly_sha256) : null;
+      } },
+  ];
+}
+ }),
+  updates: arr(obj({ instance_id: str({ minLength: 1, maxLength: 160 }),
+    dimensions_m: opt(map(num())), manufacturing: opt(map(union([str(), num(), bool()]))) }), { minItems: 1, maxItems: 128 }),
+});
 
 function fail(code: string, message: string, status = 422): never {
   throw new StudioError({ code, message }, status);
