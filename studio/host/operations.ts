@@ -109,6 +109,18 @@ export class Studio {
   #drafts = new Map<string, Map<string, { parts: Parts; record: any; shown: RunRecord }>>();
   #seeding?: Promise<void>;
   #checkedRatings = new Map<string, Promise<RunRecord>>();
+  #background = new Set<Promise<unknown>>();
+
+  /** A batch may outlive the HTTP request that started it, but never workspace ownership. */
+  trackBackground<T>(task: Promise<T>): Promise<T> {
+    this.#background.add(task);
+    void task.then(() => this.#background.delete(task), () => this.#background.delete(task));
+    return task;
+  }
+
+  async idle(): Promise<void> {
+    while (this.#background.size) await Promise.allSettled([...this.#background]);
+  }
 
   constructor(core: Core, store: Store, library: Library, user = process.env.CABLE_STUDIO_USER || userInfo().username) {
     this.core = core;

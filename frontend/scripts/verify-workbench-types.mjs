@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { walkthrough } from './verify-workbench-support.mjs';
 import { verifyTypeGeometryInput } from './verify-type-geometry-input.mjs';
+import { publishedTypeStudies, teachingParameterSources, verifyPublishedTypeRun } from './published-type-inputs.mjs';
 
 const fixedTypeRoutes = {
   structure: { module: 'structure', tab: 'quantities', page: 'quantities', label: '结构推导', table: '外径与用料', action: '更新结构推导' },
@@ -197,17 +198,31 @@ await walkthrough('types', async ({ page, expect, base, api, choose, capture, st
       // An unrelated earlier copy must not replace the genuine seed. A chosen
       // published design is allowed only after its fixed receipt is verified.
       if (original.type_plan_source && !publication) continue;
+      let publishedStudies;
       if (publication) {
-        const spec = await api('/api/types/' + seed.id + '/specification?audience=customer&view=detail');
+        const spec = await api('/api/types/' + seed.id + '/specification?audience=customer&view=full');
         expect(spec.lifecycle.status).toBe('published');
         expect(spec.lifecycle.asset_id).toBe(publication.id);
+        expect(spec.digest).toBe(publication.specification_digest);
+        expect(spec.lifecycle.approval).toEqual(publication.approval);
+        expect(spec.payload.sources).toEqual(publication.approval.sources);
         expect(spec.payload.workspace_id).toBe(seed.id);
         expect(spec.payload.revision).toBe(original.revision);
         expect(spec.payload.document).toEqual(original.domain);
       }
       const studies = await api('/api/workspaces/' + seed.id + '/studies');
-      if (!studies.some(item => item.definition.driver.kind === 'batch' && /教学/.test(item.definition.parameters?.source || ''))) continue;
-      teachingSource = { seed, original, studies, publication }; return teachingSource;
+      if (publication) {
+        const selected = publishedTypeStudies({ previous: publishedTeachingVersion, publication, workspace: original, studies });
+        publishedStudies = {};
+        for (const [channel, binding] of Object.entries(selected)) {
+          const endpoint = `/api/workspaces/${seed.id}/studies/${binding.source.study_id}/runs/${binding.source.run_id}?view=full`;
+          const saved = await api(endpoint);
+          publishedStudies[channel] = verifyPublishedTypeRun(seed.id, binding, saved);
+        }
+        (report.teachingPublishedInputs ||= []).push({ ...size, publication, sources: Object.fromEntries(
+          Object.entries(selected).map(([channel, { source }]) => [channel, { ...source, definition: publishedStudies[channel] }])) });
+      } else if (!studies.some(item => item.definition.driver.kind === 'batch' && /教学/.test(item.definition.parameters?.source || ''))) continue;
+      teachingSource = { seed, original, studies, publication, publishedStudies }; return teachingSource;
     }
     return null;
   }
@@ -2479,22 +2494,23 @@ await walkthrough('types', async ({ page, expect, base, api, choose, capture, st
   const delivery = await attempt('13-打开来源完整的教学型号并建立独立交付方案', async () => {
     const teaching = await teachingDesign();
     if (!check('发布种子提供独立的三芯教学型号', Boolean(teaching), '按真实型号名、非方案副本及已保存教学条件定位原始种子')) return null;
-    const { seed, original, studies, publication } = teaching;
+    const { seed, original, studies, publication, publishedStudies } = teaching;
     const conditions = parameters => parameters && Object.fromEntries(Object.entries(parameters)
       .filter(([key]) => !['basis_references', 'cable_type_id', 'circuit_id'].includes(key)));
-    const electrical = conditions(studies.find(item => item.definition.parameters?.temperature_k
-      && item.definition.parameters?.core_lay_factor && item.definition.parameters?.sources)?.definition.parameters);
-    const short = conditions(studies.find(item => item.definition.parameters?.duration_s
-      && item.definition.parameters?.metal_initial_temperature_k && item.definition.parameters?.sources)?.definition.parameters);
-    const rating = studies.find(item => item.definition.driver.kind === 'batch'
+    const electrical = conditions((publication ? publishedStudies.electrical : studies.find(item => item.definition.parameters?.temperature_k
+      && item.definition.parameters?.core_lay_factor && item.definition.parameters?.sources)?.definition)?.parameters);
+    const short = conditions((publication ? publishedStudies.short_circuit : studies.find(item => item.definition.parameters?.duration_s
+      && item.definition.parameters?.metal_initial_temperature_k && item.definition.parameters?.sources)?.definition)?.parameters);
+    const rating = publication ? publishedStudies.rating : studies.find(item => item.definition.driver.kind === 'batch'
       && /教学/.test(item.definition.parameters?.source || ''))?.definition;
     const cable = original.domain.cable_types[0];
     const used = new Set([...cable.cores.flatMap(core => [core.conductor.material, ...core.layers.map(layer => layer.material)]),
       ...cable.common_layers.map(layer => layer.material)]);
     const densities = original.domain.materials.filter(material => used.has(material.id)).map(material => ({ label: material.label, density: material.density }));
     if (!check('教学型号保存完整密度及可追溯的计算条件', densities.length > 0 && densities.every(material => material.density > 0)
-      && electrical && short && rating && Object.values(electrical.sources).every(value => /教学/.test(value))
-      && Object.values(short.sources).every(value => /教学/.test(value)), { source: seed, densities, electrical, short, rating: rating?.parameters })) return null;
+      && electrical && short && rating && (Boolean(publishedStudies)
+        || (teachingParameterSources(electrical) && teachingParameterSources(short))),
+    { source: seed, publication, densities, electrical, short, rating: rating?.parameters })) return null;
     await page.goto(base + '/types?theme=light');
     await expect(page.locator('[data-type-page="list"]')).toHaveAttribute('data-type-state', 'success');
     await field('查找型号', seed.name);
@@ -2737,8 +2753,7 @@ await walkthrough('types', async ({ page, expect, base, api, choose, capture, st
     const published = library.items.filter(item => item.workspace_id === delivery.id
       && item.source_design?.id === delivery.id && item.status === 'published');
     expect(published, '仅记录本次真实审核发布成功的版本').toHaveLength(1);
-    publishedTeachingVersion = Object.fromEntries(['id', 'asset_id', 'version', 'content_sha256', 'workspace_id']
-      .map(key => [key, published[0][key]]));
+    publishedTeachingVersion = structuredClone(published[0]);
     (report.teachingPublishedVersions ||= []).push({ ...size, ...publishedTeachingVersion });
   });
   const sourceAfterDelivery = await workspace(delivery.source);

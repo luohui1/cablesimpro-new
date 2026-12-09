@@ -30,6 +30,7 @@ const NEW_SERIES = '__new__';
 /** What `create_series` takes of a declaration: everything the person wrote, nothing filled in for them. */
 const seriesParams = (declaration: SeriesDeclaration, precision: string) => ({
   name: declaration.name.trim(), designation: declaration.designation.trim(), cores: declaration.cores, u0_v: declaration.u0_v, u_v: declaration.u_v,
+  ...(declaration.um_v != null ? { um_v: declaration.um_v } : {}),
   ...(declaration.manufacturer.trim() ? { manufacturer: declaration.manufacturer.trim() } : {}),
   standards: declaration.standards.map(item => item.trim()).filter(Boolean), origin: declaration.origin ?? 'factory',
   ...(declaration.armour_material ? { armour_material: declaration.armour_material } : {}),

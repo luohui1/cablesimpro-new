@@ -128,7 +128,7 @@ export function ImportScreen() {
         onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const file = event.dataTransfer.files[0]; if (file) upload(file); }}>
         <EmptyState icon="object/file" title="拖入 Excel 或 CSV 结构表" description={busy ? '正在读取文件…' : draft.file || '每行一个规格。上传后确认列对应和缺项，再导入型号库。.xlsx / .xls / .csv / .tsv，最大 25 MB。'}
           action={<Button disabled={busy} onClick={() => picker.current?.click()}>{busy ? <Spinner /> : <Icon name="action/import" data-icon="inline-start" />}选择结构表文件</Button>} />
-        <Input ref={picker} type="file" className="sr-only" tabIndex={-1} aria-label="结构表文件" accept=".xlsx,.xls,.csv,.tsv"
+        <Input ref={picker} type="file" className="hidden" tabIndex={-1} aria-label="结构表文件" accept=".xlsx,.xls,.csv,.tsv"
           onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) upload(file); }} />
       </div>
       <Item variant="outline">

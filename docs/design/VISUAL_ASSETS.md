@@ -28,16 +28,16 @@
 | --- | --- |
 | 画板 | 24 × 24，内容区 20 × 20（四周留 2） |
 | 使用尺寸 | 16（侧栏、工具栏、表格内）、20（对话框、空状态）、24（插件、资源种类） |
-| 线条 | 描边 1.5，圆头圆角；不用填充，除非是表示“实心”的小点（直径 ≥ 3） |
+| 线条 | 描边 1.5，圆头圆角；基础图标只给“实心”的小点填充（直径 ≥ 3）；Agent 图标的浅色填充见 §3.1 |
 | 转角 | 矩形转角半径 1.5–3，与界面的柔和圆角协调；不画尖角方框 |
 | 颜色 | 只用 `currentColor`；不写任何色值，由界面决定颜色 |
 | 像素 | 在 16 px、Windows 100 % 缩放下横竖线落在整像素上，不发虚 |
-| 文件 | 纯 SVG：`viewBox="0 0 24 24"`，无 `width/height`、无 `<style>`、无滤镜、无文字、无内嵌位图；每个文件带 `<title>` 写中文名 |
+| 文件 | 纯 SVG：`viewBox="0 0 24 24"`，根节点无 `width/height`、无 `<style>`、无滤镜、无文字、无内嵌位图、无脚本或外部引用；基础图标带 `<title>` 写中文名，Agent 图标的名称由宿主控件提供，见 §3.1 |
 | 一致性 | 同组图标视觉重量一致：并排在 16 px 时，没有哪个明显更黑或更小 |
 
 ### 3.1 图标清单
 
-全量清单共 152 个图标，覆盖 13 个分组。★ 标记高频基础项；完整体系还覆盖模块、来源、计算、建模、线路、资源和结果，不以通用操作图标代替领域含义。
+基础清单共 152 个图标，覆盖 13 个分组；另有 86 个 Agent 工作区图标，合计 238 个 SVG。★ 标记高频基础项；完整体系还覆盖模块、来源、计算、建模、线路、资源和结果，不以通用操作图标代替领域含义。
 
 | 分组 | 名称 · 含义 |
 | --- | --- |
@@ -56,6 +56,31 @@
 | `status` | `current` 当前 · `pending` 待处理 · `spinner` 执行中 · `info` 说明 · `warning` 需注意 · `error` 错误 |
 
 `design/plugin-system/icons/` 与 `plugins/<id>/assets/icon.svg` 是现有参考，按本规格重画后替换。
+
+#### Agent 工作区图标
+
+Agent 工作区通过 `studio/ui/kit/icon.tsx` 的 `AgentIconScope`，按同一语义键加载 `design/icons/agent-custom/分组-名称.svg`。品牌图形保持独立。没有 Agent 素材的语义键使用原有图标；交互含义与文字标签由控件决定。
+
+这一组沿用 24 × 24 画板、1.5 描边、圆头圆角和 `currentColor`，允许路径以当前文字色浅填充来表达部件层次：`fill-opacity` 大于 0 且不超过 0.4，辅助笔画的 `opacity` 为 0.5–1。浅填充仍使用明确的轮廓，不添加渐变、滤镜、阴影、位图、脚本、事件属性或外部链接。基础图标继续采用上述线条规范。
+
+Studio 的 `Icon` 会移除素材的 `<title>`，将图形标为 `aria-hidden="true"`，由所在按钮的可访问名称或相邻文字说明功能。因此 Agent 素材的 `<title>` 可省略；提供时必须有名称。只显示图标的控件仍必须具备可访问名称，不能依赖被移除的 SVG 标题。
+
+下表按语义前缀排列，所有文件均位于 `agent-custom` 分组；清单须与实际文件逐一对应。
+
+| 分组 | 名称 |
+| --- | --- |
+| `agent-custom` | `action-add` · `action-arrow-down` · `action-arrow-right` · `action-arrow-up` · `action-check` · `action-chevron-down` · `action-chevron-left` · `action-chevron-right` · `action-chevron-up` · `action-close` · `action-copy` · `action-edit` · `action-ellipsis` · `action-export` · `action-external` · `action-history` · `action-import` · `action-minus` · `action-publish` · `action-replace` · `action-search` · `action-visible` |
+| `agent-custom` | `agent-agent` · `agent-approve` · `agent-attach` · `agent-checkpoint` · `agent-message` · `agent-proposal` · `agent-reject` · `agent-retry` · `agent-step-read` · `agent-step-run` |
+| `agent-custom` | `calc-ampacity` · `calc-cross-check` · `calc-electrical-params` · `calc-selection` · `calc-sweep` |
+| `agent-custom` | `module-datasheet` · `module-method-compare` · `module-rating-table` · `module-standard-check` · `module-structure` |
+| `agent-custom` | `nav-cable-type` · `nav-library` · `nav-recent` · `nav-settings` · `nav-sidebar` · `nav-theme-dark` · `nav-theme-light` · `nav-workbench` |
+| `agent-custom` | `object-conditions` · `object-delivery` · `object-file` · `object-folder` · `object-route` · `object-study` |
+| `agent-custom` | `resource-cable-type` · `resource-calc-scheme` |
+| `agent-custom` | `result-curve` · `result-evidence` · `result-field` · `result-report` · `result-snapshot` · `result-table` |
+| `agent-custom` | `run-preflight` · `run-run` · `run-stop` |
+| `agent-custom` | `source-derived` · `source-from-document` · `source-from-library` · `source-from-standard` · `source-from-user` · `source-locked` · `source-unlocked` |
+| `agent-custom` | `status-error` · `status-info` · `status-pending` · `status-spinner` · `status-success` · `status-warning` |
+| `agent-custom` | `tool-dimension` · `tool-fit` · `tool-section-cut` · `tool-view-3d` · `tool-zoom-in` · `tool-zoom-out` |
 
 ### 3.2 不是图标的符号
 

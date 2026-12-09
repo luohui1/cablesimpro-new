@@ -10,7 +10,7 @@ import { typeRoutes } from '@/types/routes';
 const AgentPage = lazyRouteComponent(() => import('@/agent/agent-page'), 'AgentPage');
 const RunsPage = lazyRouteComponent(() => import('@/pages/workspace-records'), 'RunsPage');
 const DeliveriesPage = lazyRouteComponent(() => import('@/pages/deliveries'), 'DeliveriesPage');
-const MethodsPage = lazyRouteComponent(() => import('@/pages/workspace-records'), 'MethodsPage');
+const MethodsPage = lazyRouteComponent(() => import('@/pages/validation-evidence'), 'ValidationEvidencePage');
 const Gallery = lazyRouteComponent(() => import('@/pages/gallery'), 'Gallery');
 
 function Root() {
