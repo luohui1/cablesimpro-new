@@ -80,11 +80,7 @@ test('component assembly revisions are immutable and pinned to a product version
   assert.ok(attachReview.changes.some(change => change.field === 'definition'), 'human review should show the selected component definition');
   assert.ok(attachReview.changes.some(change => change.field === 'thickness'), 'human review should show physical dimension changes');
 
-  const attached = await updateOperation.execute({
-    spec: entry.id, version, expected_assembly_sha256: original.assembly_sha256,
-    updates: [{ instance_id: insulation.instance_id, component_id: 'component/test-engineer-defined', component_version: '1.0.0',
-      dimensions_m: { thickness: originalThickness * 1.05 } }],
-  }, { by: 'human' }) as ComponentAssembly;
+  const attached = await app.studio.invoke('components.assembly.update', attachParams, { by: 'human' }) as ComponentAssembly;
   const attachedInsulation = attached.instances.find(item => item.instance_id === insulation.instance_id)!;
   assert.equal(attachedInsulation.component_id, 'component/test-engineer-defined');
   assert.equal(attachedInsulation.component_version, '1.0.0');

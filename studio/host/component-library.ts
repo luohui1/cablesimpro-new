@@ -78,7 +78,7 @@ const assemblyUpdateInput = obj({
   spec: str({ minLength: 1, maxLength: 160 }), version: int({ minimum: 1 }),
   expected_assembly_sha256: str({ pattern: '^[a-f0-9]{64}$' }),
   updates: arr(obj({ instance_id: str({ minLength: 1, maxLength: 160 }), component_id: opt(str({ minLength: 1, maxLength: 160 })),
-    component_version: opt(str({ pattern: '^[0-9]+\\.[0-9]+\\.[0-9]+$' })), material_ref: opt(str({ minLength: 1, maxLength: 160 })),
+    component_version: opt(str({ pattern: '^[0-9]+[.][0-9]+[.][0-9]+$' })), material_ref: opt(str({ minLength: 1, maxLength: 160 })),
     dimensions_m: opt(map(num())), manufacturing: opt(map(union([str(), num(), bool()]))) }), { minItems: 1, maxItems: 128 }),
 });
 const publishInput = obj({ spec: str({ minLength: 1, maxLength: 160 }), version: int({ minimum: 1 }),
@@ -578,7 +578,7 @@ function readGeometry(studio: Studio, assemblySha: string): ComponentGeometry | 
     'SELECT artifact_sha256, file_name FROM component_geometry WHERE assembly_sha256 = ? ORDER BY created_at DESC, artifact_sha256 DESC LIMIT 1',
   ).get(assemblySha) as { artifact_sha256: string; file_name: string } | undefined;
   if (!row) return null;
-  if (!/^[a-f0-9]{64}\\.json$/.test(row.file_name)) fail('COMPONENT_CAD_PATH_INVALID', '组件 CAD 文件名无效。', 409);
+  if (!/^[a-f0-9]{64}[.]json$/.test(row.file_name)) fail('COMPONENT_CAD_PATH_INVALID', '组件 CAD 文件名无效。', 409);
   const directory = geometryDirectory(studio, assemblySha);
   safeDirectory(directory);
   const path = join(directory, row.file_name);
