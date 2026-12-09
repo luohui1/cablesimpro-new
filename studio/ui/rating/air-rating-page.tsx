@@ -213,6 +213,7 @@ function AirComparison({ records, onRemove, onClear }: {
   const sameBoundary = records.every(record =>
     record.conditions.frequency_hz === base.conditions.frequency_hz
     && record.conditions.ambient_temperature_c === base.conditions.ambient_temperature_c
+    && record.parameters.target_current_a === base.parameters.target_current_a
     && record.result.rating.conductor_limit_c === base.result.rating.conductor_limit_c
     && record.parameters.ks === base.parameters.ks
     && record.parameters.kp === base.parameters.kp
