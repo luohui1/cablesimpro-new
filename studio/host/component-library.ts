@@ -143,6 +143,8 @@ function capabilityFor(role: string, form: string, raw: Raw): GeometryCapability
   }
   if (role === 'armour' || role === 'binder' || (role === 'metallic_sheath' && form !== 'smooth')) return 'not_implemented';
   if (role === 'metallic_screen' && form !== 'smooth') return 'not_implemented';
+  if (role === 'water_blocking' && form !== 'smooth') return 'not_implemented';
+  if (role === 'tape' && form !== 'tape') return 'not_implemented';
   if (role === 'filler') return 'profile_offset';
   if (form === 'smooth' || form === 'unspecified') return 'concentric_layer';
   return 'not_implemented';
@@ -323,7 +325,7 @@ function registerDefinition(studio: Studio, params: {
   if (role === 'armour' && !['helical_wire', 'two_tape', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '铠装几何能力与角色不匹配。');
   if (role === 'binder' && !['concentric_layer', 'helical_tape', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '包带几何能力与角色不匹配。');
   if (role === 'tape' && !['helical_tape', 'two_tape', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '带材几何能力与角色不匹配。');
-  if (role === 'water_blocking' && !['profile_offset', 'helical_tape', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '阻水层几何能力与角色不匹配。');
+  if (role === 'water_blocking' && !['concentric_layer', 'helical_wire', 'helical_tape', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '阻水层几何能力与角色不匹配。');
   const form = String(params.manufacturing?.form ?? '');
   const tapeApplication = String(params.manufacturing?.tape_application ?? '');
   const overlap = params.manufacturing?.overlap;
@@ -334,6 +336,7 @@ function registerDefinition(studio: Studio, params: {
   if (cap === 'two_tape' && !(role === 'armour' && form === 'tape' && tapeApplication === 'two_tape_gap' && overlap == null)) fail('COMPONENT_GEOMETRY_FORM_MISMATCH', 'two_tape 必须对应双带间隙铠装。');
   if (cap === 'concentric_layer' && form === 'corrugated') fail('COMPONENT_GEOMETRY_FORM_MISMATCH', '波纹层不能声明为连续同心圆环实体。');
   if (cap === 'profile_offset' && role !== 'filler') fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', 'profile_offset 当前仅开放填充组件。');
+  if (role === 'water_blocking' && cap === 'concentric_layer' && form !== 'smooth') fail('COMPONENT_GEOMETRY_FORM_MISMATCH', '阻水层只有明确声明 smooth 时才可按连续层建模。');
   const definition: ComponentDefinition = {
     schema_version: 'cablesim.component-definition/1', component_id: params.component_id, version: params.version,
     name: params.name, family: params.family as ComponentDefinition['family'], semantic_role: role as ComponentRole,

@@ -60,6 +60,10 @@ test('component assembly revisions are immutable and pinned to a product version
     name: '构造与几何不匹配', family: 'polymer', semantic_role: 'insulation', geometry_capability: 'concentric_layer',
     material_ref: material.id, manufacturing: { form: 'corrugated' }, source: { kind: 'engineer', reference: '图纸 INVALID' }, verification: 'unverified' }, { by: 'human' }),
     error => (error as { code?: string }).code === 'COMPONENT_GEOMETRY_FORM_MISMATCH');
+  await assert.rejects(() => registerOperation.execute({ component_id: 'component/test-unknown-water-blocking', version: '1.0.0',
+    name: '未指定构造的阻水层', family: 'barrier', semantic_role: 'water_blocking', geometry_capability: 'concentric_layer',
+    material_ref: material.id, manufacturing: {}, source: { kind: 'engineer', reference: '图纸 INVALID' }, verification: 'unverified' }, { by: 'human' }),
+    error => (error as { code?: string }).code === 'COMPONENT_GEOMETRY_FORM_MISMATCH');
   await assert.rejects(() => registerOperation.execute({ component_id: 'component/test-engineer-defined', version: '1.0.0',
     name: '不可覆盖版本', family: 'polymer', semantic_role: 'insulation', geometry_capability: 'concentric_layer',
     material_ref: material.id, source: { kind: 'engineer', reference: '工程图 TEST-002' }, verification: 'unverified' }, { by: 'human' }),
