@@ -26,13 +26,13 @@ SOLAR_ABSORPTION = {
 
 class AirInstallation(Strict):
     arrangement: Literal["trefoil_touching"] = "trefoil_touching"
-    support: Literal["ladder_cleats", "vertical_wall"]
+    support: Literal["ladder_cleats"]
     surface_condition: Literal["served_or_nonmetallic"] = "served_or_nonmetallic"
     direct_solar: bool = False
     solar_surface_material: Literal["bitumen_jute", "cr", "pvc", "pe", "other"] | None = None
     solar_absorption_coefficient: float | None = Field(default=None, ge=0, le=1)
     solar_absorption_source: str | None = None
-    solar_irradiance_w_m2: float = Field(default=1030.0, gt=0, le=2000)
+    solar_irradiance_w_m2: float = Field(default=1000.0, gt=0, le=2000)
     duct: None = None
 
     @model_validator(mode="after")
@@ -161,7 +161,7 @@ def prepare_air(document: dict, parameters: dict) -> AirRating:
         "solar_surface_material": parameters.get("solar_surface_material"),
         "solar_absorption_coefficient": parameters.get("solar_absorption_coefficient"),
         "solar_absorption_source": parameters.get("solar_absorption_source"),
-        "solar_irradiance_w_m2": parameters.get("solar_irradiance_w_m2", 1030.0),
+        "solar_irradiance_w_m2": parameters.get("solar_irradiance_w_m2", 1000.0),\n        "wall_clearance_m": parameters.get("wall_clearance_m"),
     }
     solver = parameters.get("solver") or {"initial_sheath_temperature_c": ambient + 5.0}
     return AirRating.model_validate({
@@ -187,13 +187,11 @@ def prepare_air(document: dict, parameters: dict) -> AirRating:
 
 
 def _coefficients(rating: AirRating, diameter_m: float):
-    if rating.installation.support == "ladder_cleats":
-        if diameter_m > 0.15:
-            raise RatingRefused("AIR_DIAMETER_OUT_OF_RANGE", "IEC 60287-2-1:2023 表3 非连续支架/梯架/夹具分支要求外径不大于 0.15 m。")
-        return 0.96, 1.25, 0.20, "IEC 60287-2-1:2023 Table 3, installation 3"
-    if diameter_m > 0.08:
-        raise RatingRefused("AIR_DIAMETER_OUT_OF_RANGE", "IEC 60287-2-1:2023 表3 垂直墙面分支要求外径不大于 0.08 m。")
-    return 0.94, 0.79, 0.20, "IEC 60287-2-1:2023 Table 3, installation 10"
+    if diameter_m > 0.15:
+        raise RatingRefused("AIR_DIAMETER_OUT_OF_RANGE", "IEC 60287-2-1:2023 表3 非连续支架/梯架/夹具分支要求外径不大于 0.15 m。")
+    if rating.installation.wall_clearance_m < 0.5 * diameter_m:
+        raise RatingRefused("AIR_WALL_CLEARANCE_TOO_SMALL", "IEC 60287-2-1:2023 表3 条件3要求梯架/夹具与墙面净距不小于 0.5 D*e。")
+    return 0.96, 1.25, 0.20, "IEC 60287-2-1:2023 Table 3, installation 3"
 
 
 def _solve_at_limit(rating: AirRating, conductor_limit_c: float):
@@ -245,7 +243,7 @@ def _solve_at_limit(rating: AirRating, conductor_limit_c: float):
             "dielectric_loss_w_m": Wd, "solar_temperature_rise_k": solar,
             "conductor_loss_w_m": wc, "sheath_loss_w_m": ws, "current_a": current,
         })
-        if previous_current is not None and abs(current - previous_current) <= r.solver.current_tolerance_a and abs(next_sheath - sheath_temperature) <= 0.01:
+        if previous_current is not None and abs(next_quarter - theta_quarter) <= 0.001 and abs(current - previous_current) <= r.solver.current_tolerance_a and abs(next_sheath - sheath_temperature) <= 0.01:
             converged = True
             theta_quarter = next_quarter
             sheath_temperature = next_sheath
