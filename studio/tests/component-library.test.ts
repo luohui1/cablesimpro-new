@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createApp, type App } from '../host/server.ts';
-import type { ComponentAssembly } from '../shared/component-types.ts';
+import type { ComponentAssembly, ComponentCatalog } from '../shared/component-types.ts';
 import type { LibraryEntry } from '../shared/types.ts';
 
 const home = mkdtempSync(join(tmpdir(), 'cable-components-'));
@@ -34,9 +34,9 @@ test('component assembly revisions are immutable and pinned to a product version
   const geometryOperation = app.studio.operations.get('components.geometry');
   assert.ok(registerOperation && catalogOperation && importOperation && updateOperation && publishOperation && geometryOperation,
     'component operations must be registered by the production Studio host');
-  const catalog = await catalogOperation.execute({}, { by: 'human' });
+  const catalog = await catalogOperation.execute({}, { by: 'human' }) as ComponentCatalog;
   assert.ok(catalog.roles.length >= 15, 'component role templates should be exposed to the UI');
-  const material = entry.payload.materials[0];
+  const material = entry.payload.materials[0]!;
   const registered = await registerOperation.execute({ component_id: 'component/test-engineer-defined', version: '1.0.0',
     name: '工程师自定义绝缘组件', family: 'polymer', semantic_role: 'insulation', geometry_capability: 'concentric_layer',
     material_ref: material.id, dimensions_m: { thickness: .002 }, manufacturing: { form: 'smooth' },
