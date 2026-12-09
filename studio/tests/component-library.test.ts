@@ -26,9 +26,15 @@ test('component assembly revisions are immutable and pinned to a product version
     item.payload.cable_type.cores.some(core => core.layers.some(layer => layer.role === 'insulation' && layer.thickness > 0)));
   assert.ok(entry, 'bundled product library should contain an insulated cable');
   const version = Number(entry.version);
+  const catalogOperation = app.studio.operations.get('components.catalog');
   const importOperation = app.studio.operations.get('components.assembly.import');
   const updateOperation = app.studio.operations.get('components.assembly.update');
-  assert.ok(importOperation && updateOperation);
+  const publishOperation = app.studio.operations.get('components.assembly.publish');
+  const geometryOperation = app.studio.operations.get('components.geometry');
+  assert.ok(catalogOperation && importOperation && updateOperation && publishOperation && geometryOperation,
+    'component operations must be registered by the production Studio host');
+  const catalog = await catalogOperation.execute({}, { by: 'human' });
+  assert.ok(catalog.roles.length >= 15, 'component role templates should be exposed to the UI');
 
   const original = await importOperation.execute({ spec: entry.id, version }, { by: 'human' }) as ComponentAssembly;
   const insulation = original.instances.find(item => item.semantic_role === 'insulation' && item.dimensions_m.thickness);
