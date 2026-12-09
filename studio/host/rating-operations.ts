@@ -1,9 +1,10 @@
 // Operations of the rating workbench that only a person's screen needs: the starting point of a new project. They have no
 // agent tool name, so the agent's tool set is the one it had.
-import { bool, num, obj, opt, str } from '@earendil-works/pi-schema';
+import { bool, num, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { StudioError } from './core.ts';
 import type { RatingStart } from '../shared/rating-types.ts';
 import type { Conditions, Installation } from '../shared/types.ts';
 import type { Operation, Studio } from './operations.ts';
@@ -20,7 +21,7 @@ const airRoot = (home: string) => join(home, 'air-ratings');
 function listAirRatings(home: string): AirRatingRecord[] {
   const root = airRoot(home);
   if (!existsSync(root)) return [];
-  return readdirSync(root).filter(name => /^air-[a-f0-9]{8}\\.json$/.test(name)).flatMap(name => {
+  return readdirSync(root).filter(name => /^air-[a-f0-9]{8}\.json$/.test(name)).flatMap(name => {
     try {
       const value = JSON.parse(readFileSync(join(root, name), 'utf-8')) as AirRatingRecord;
       return value.schema === 'cablesim.studio.air-rating-run/1' && value.id === name.slice(0, -5) ? [value] : [];
@@ -58,20 +59,20 @@ export function ratingOperations(studio: Studio): Operation[] {
         ambient_temperature_c: num({ minimum: -20, maximum: 80, description: '空气环境温度，°C' }),
         current_a: num({ minimum: 0, description: '保存负荷电流，A' }),
         frequency_hz: num({ exclusiveMinimum: 0, maximum: 1000, description: '系统频率，Hz' }),
-        bonding: str({ enum: ['both_ends', 'single_point'], description: '护套接地方式' }),
+        bonding: oneOf(['both_ends', 'single_point'], { description: '护套接地方式' }),
         ks: num({ exclusiveMinimum: 0, maximum: 1, description: '集肤效应系数，须有来源' }),
         kp: num({ exclusiveMinimum: 0, maximum: 1, description: '邻近效应系数，须有来源' }),
-        eddy: str({ enum: ['ignored', 'trefoil'], description: '护套涡流模型' }),
-        air_support: str({ enum: ['ladder_cleats'], description: 'IEC 表3非连续梯架/夹具支承方式' }),
+        eddy: oneOf(['ignored', 'trefoil'], { description: '护套涡流模型' }),
+        air_support: oneOf(['ladder_cleats'], { description: 'IEC 表3非连续梯架/夹具支承方式' }),
         wall_clearance_m: num({ exclusiveMinimum: 0, description: '梯架/夹具至相邻墙面的净距，m；不得小于0.5D*e' }),
         direct_solar: bool({ description: '是否直接暴露于日照' }),
-        solar_surface_material: opt(str({ enum: ['bitumen_jute', 'cr', 'pvc', 'pe', 'other'] })),
+        solar_surface_material: opt(oneOf(['bitumen_jute', 'cr', 'pvc', 'pe', 'other'])),
         solar_absorption_coefficient: opt(num({ minimum: 0, maximum: 1 })),
         solar_absorption_source: opt(str({ minLength: 1, maxLength: 500 })),
         solar_irradiance_w_m2: opt(num({ exclusiveMinimum: 0, maximum: 2000 })),
         source: str({ minLength: 1, maxLength: 1000, description: '电气参数、敷设几何和环境数据来源' }),
       }),
-      description: '使用型号库的已保存电缆结构，按 IEC 60287-1-1/2-1:2023 自由空气热边界运行真实插件。仅允许三根等负荷单芯电缆接触品字形、IEC 表3IEC 表3 条件3梯架/夹具且墙面净距≥0.5D*e。计算结果不可修改。',
+      description: '使用型号库的已保存电缆结构，按 IEC 60287-1-1/2-1:2023 自由空气热边界运行真实插件。仅允许三根等负荷单芯电缆接触品字形、IEC 表3 条件3梯架/夹具且墙面净距≥0.5D*e。计算结果不可修改。',
       execute: async (params: {
         model_id: string; ambient_temperature_c: number; current_a: number; frequency_hz: number;
         bonding: 'both_ends' | 'single_point'; ks: number; kp: number; eddy: 'ignored' | 'trefoil';
@@ -92,11 +93,11 @@ export function ratingOperations(studio: Studio): Operation[] {
         });
         if (computed.case?.status !== 'succeeded') {
           const error = computed.case?.error ?? { code: 'AIR_RATING_FAILED', message: '空气敷设计算未成功；未保存结果。' };
-          throw new Error(error.message ?? '空气敷设计算失败。');
+          throw new StudioError({ code: error.code ?? 'AIR_RATING_FAILED', message: error.message ?? '空气敷设计算失败。', ...(error.path ? { path: error.path } : {}) }, 422);
         }
         const result = computed.case.artifacts?.['x-cablesim.iec60287-air-rating'];
         if (!result || !Number.isFinite(result.rating?.ampacity_a)) {
-          throw new Error('插件未返回有效的空气载流量工件；未保存结果。');
+          throw new StudioError({ code: 'AIR_RATING_ARTIFACT_MISSING', message: '插件未返回有效的空气载流量工件；未保存结果。' }, 500);
         }
         return saveAirRating(studio.home, {
           schema: 'cablesim.studio.air-rating-run/1', model: computed.model, run: computed.run,
