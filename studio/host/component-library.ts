@@ -507,7 +507,7 @@ function structureValuesFromAssembly(entry: LibraryEntry, assembly: ComponentAss
         if (key === 'tape_width') return { field: 'screen_tape_width', scale: 1000 };
       }
       if (instance.semantic_role === 'binder' && key === 'thickness') return { field: 'binder_thickness', scale: 1000 };
-      if (instance.semantic_role === 'bedding' && key === 'thickness') return { field: 'bedding_thickness', scale: 1000 };
+      if ((instance.semantic_role === 'bedding' || instance.semantic_role === 'separator') && key === 'thickness') return { field: 'bedding_thickness', scale: 1000 };
       if (instance.semantic_role === 'oversheath' && key === 'thickness') return { field: 'oversheath_thickness', scale: 1000 };
       if (instance.semantic_role === 'armour') {
         if (instance.manufacturing.form === 'tape') {
