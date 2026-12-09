@@ -41,10 +41,8 @@ class Periodic(StrictModel):
         points = self.rated_response
         if any(a.time_s >= b.time_s or a.rise_k > b.rise_k for a, b in zip(points, points[1:])):
             raise FieldValueError('阶跃响应时间须严格递增，温升不得下降。', 'rated_response')
-        if points[-1].rise_k < .99 * self.steady_joule_rise_k:
-            raise FieldValueError('响应曲线末点未达到稳态焦耳温升的99%；不能假定长时热响应已完成。', 'rated_response')
-        if points[-1].rise_k > self.steady_joule_rise_k:
-            raise FieldValueError('阶跃响应不得超过同口径稳态焦耳温升。', 'rated_response')
+        if abs(points[-1].rise_k - self.steady_joule_rise_k) > 1e-6 * max(self.steady_joule_rise_k, 1.0):
+            raise FieldValueError('阶跃响应必须包含与声明稳态焦耳温升一致的末点；不能对未观测尾部作外推。', 'rated_response')
         initial = (self.initial_current_a / self.reference_current_a) ** 2 * self.initial_to_reference_resistance_ratio
         if initial >= 1:
             raise FieldValueError('初始稳态须低于参考温限。', 'initial_current_a')
