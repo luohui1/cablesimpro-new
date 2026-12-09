@@ -1,7 +1,7 @@
 """Fast contract checks for version-pinned cable component definitions."""
 import pytest
 from cablesim_sdk.components import (
-    CableComponentDefinition, ComponentRegistry, component_role_catalog,
+    CableComponentDefinition, ComponentRegistry, component_role_catalog, validate_component_assembly,
 )
 
 
