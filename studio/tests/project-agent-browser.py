@@ -157,7 +157,7 @@ def handoff(page, project, shortcut=None):
     page.get_by_role('tablist', name='工程侧栏').get_by_role('tab', name='Agent', exact=True).click()
     panel = page.get_by_role('tabpanel', name='Agent', exact=True)
     expect(panel.get_by_role('heading', name='工程上下文')).to_be_visible()
-    panel.get_by_role('button', name=shortcut or '带当前上下文去 Agent', exact=True).click()
+    panel.get_by_role('link', name=shortcut or '在 Agent 模式继续', exact=True).click()
     expect(page).to_have_url(re.compile(r'/agent(?:\?.*)?$'))
     if ARGS.require_scope:
         params = parse_qs(urlsplit(page.url).query)
@@ -344,8 +344,7 @@ def configured(browser, base):
 
 def manual_without_provider(browser, base):
     project = seed(base, history=False)
-    page = browser.new_page(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True,
-                            reduced_motion='reduce')
+    page = browser.new_page(viewport={'width': 1366, 'height': 768}, reduced_motion='reduce')
     page.set_default_timeout(35000)
     launch(page, base, project)
     with page.expect_response(lambda r: r.url.endswith('/api/ops/run.rate') and r.request.method == 'POST') as done:
@@ -362,7 +361,7 @@ def manual_without_provider(browser, base):
     else:
         expect(page.get_by_text(re.compile('模型未配置，Agent 暂时不能干活'))).to_be_visible()
     page.close()
-    print('PASS provider-free 390px manual engineering works and Agent says model unconfigured', flush=True)
+    print('PASS provider-free 1366px desktop manual engineering works and Agent says model unconfigured', flush=True)
 
 
 if __name__ == '__main__':

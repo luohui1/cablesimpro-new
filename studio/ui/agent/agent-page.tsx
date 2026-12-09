@@ -11,6 +11,7 @@ import { useAgentRuntime } from './runtime';
 import { type AgentSearch, PROJECT_TASKS, projectScope } from './project-draft';
 import { ProjectContext } from './project-context';
 import { Thread } from './thread';
+import { WorkbenchModelDraft, WorkbenchPicker } from './workbench-picker';
 
 export function AgentPage({ sessionId, search = {} }: { sessionId?: string; search?: AgentSearch }) {
   const chat = useChat(sessionId);
@@ -44,7 +45,11 @@ export function AgentPage({ sessionId, search = {} }: { sessionId?: string; sear
 
   return <AssistantRuntimeProvider runtime={runtime}>
     {!sessionId && search.task && <ProjectDraft prompt={PROJECT_TASKS[search.task].prompt} />}
+    {!sessionId && !scope && <WorkbenchModelDraft />}
     <section aria-label="工程 Agent 对话" className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="mx-auto hidden w-full max-w-4xl shrink-0 justify-start px-6 pt-3 md:flex">
+        <WorkbenchPicker newUnbound={!sessionId && !scope} />
+      </div>
       {scope && <ProjectContext scope={scope} project={project.data} error={project.error?.message} stale={stale} blocked={blocked} savedSession={Boolean(sessionId)} />}
       <Thread notice={notice} scoped={Boolean(scope)} blocked={blocked} />
     </section>
