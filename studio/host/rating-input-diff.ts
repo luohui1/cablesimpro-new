@@ -19,6 +19,14 @@ function otherFields(value: object | null, known: string[]): Record<string, unkn
   return value && Object.fromEntries(Object.entries(value).filter(([key]) => !known.includes(key)));
 }
 
+function caseLoads(record: Snapshot): Map<string, number> | null {
+  const document = record.document;
+  if (!document || document.load_cases.length !== 1 || document.load_cases[0].kind !== 'steady') return null;
+  const currents = document.load_cases[0].currents;
+  const values = new Map(document.circuits.map(circuit => [circuit.id, currents[circuit.id]]));
+  return values.size === document.circuits.length && values.size > 0 && [...values.values()].every(Number.isFinite) ? values : null;
+}
+
 /** Compare immutable saved workbench inputs, not today's Project state or live method defaults. */
 export function compareSavedRatingInputs(a: Snapshot, b: Snapshot): { input_changes: RatingInputChange[]; comparison_context: string } {
   const input_changes: RatingInputChange[] = [];
@@ -42,7 +50,7 @@ export function compareSavedRatingInputs(a: Snapshot, b: Snapshot): { input_chan
     }
   };
 
-  if (base.cable.id !== next.cable.id || base.cable.content_sha256 !== next.cable.content_sha256) {
+  if (base.cable.id !== next.cable.id || base.cable.version !== next.cable.version || base.cable.content_sha256 !== next.cable.content_sha256) {
     const cableName = (cable: typeof base.cable) => `${cable.name}（${cable.version}）`;
     const collision = cableName(base.cable) === cableName(next.cable);
     add('电缆型号与保存版本', collision ? `${cableName(base.cable)} · 基准快照` : cableName(base.cable),
@@ -62,11 +70,29 @@ export function compareSavedRatingInputs(a: Snapshot, b: Snapshot): { input_chan
   fields(base.installation, next.installation, INSTALLATION_FIELDS);
   fields(base.conditions, next.conditions, CONDITION_FIELDS);
   const [leftCurrents, rightCurrents] = [base.conditions.currents_a, next.conditions.currents_a];
-  for (let index = 0; index < Math.max(leftCurrents.length, rightCurrents.length); index++) {
-    if (leftCurrents[index] !== rightCurrents[index]) {
-      const current = (value: number | undefined) => value === undefined ? '未设' : `${value} A`;
-      add(`第 ${index + 1} 回负荷电流`, current(leftCurrents[index]), current(rightCurrents[index]));
+  const [leftLoads, rightLoads] = [caseLoads(a), caseLoads(b)];
+  const current = (value: number | undefined, absent = '未设') => value === undefined ? absent : `${value} A`;
+  if (leftLoads && rightLoads) {
+    const ids = [...new Set([...leftLoads.keys(), ...rightLoads.keys()])];
+    ids.forEach((id, index) => {
+      if (leftLoads.get(id) !== rightLoads.get(id)) {
+        add(`第 ${index + 1} 回负荷电流`, current(leftLoads.get(id), '无此回路'), current(rightLoads.get(id), '无此回路'));
+      }
+    });
+    if (ids.length > 1 && (leftCurrents.length === 1) !== (rightCurrents.length === 1)) {
+      const mode = (length: number) => length === 1 ? '统一输入' : '逐回路输入';
+      add('负荷电流输入方式', mode(leftCurrents.length), mode(rightCurrents.length));
     }
+  } else if (leftCurrents.length === rightCurrents.length) {
+    // Legacy snapshots without a case document can compare like-for-like input counts only.
+    leftCurrents.forEach((value, index) => {
+      if (value !== rightCurrents[index]) add(leftCurrents.length === 1 ? '保存的统一负荷输入' : `第 ${index + 1} 回负荷电流`,
+        current(value), current(rightCurrents[index]));
+    });
+  } else {
+    const entered = (values: number[]) => values.length ? values.map(value => current(value)).join(' / ') : '未设';
+    add('保存的负荷输入列表', entered(leftCurrents), entered(rightCurrents));
+    unresolved = true;
   }
   if (base.method.method !== next.method.method) {
     const [left, right] = [a.method_card?.method, b.method_card?.method];

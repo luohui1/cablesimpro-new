@@ -2,6 +2,7 @@
 // operation over HTTP; the agent calls the same operation as a tool.
 import { EventEmitter } from 'node:events';
 import { arr, bool, compile, int, nullable, num, obj, oneOf, opt, str, type Schema } from '@earendil-works/pi-schema';
+import { circuitPair } from '../shared/circuit-layouts.ts';
 import { compact, describeChanges, describeStart, fixed, KIND_NAMES, PHASE_NAMES } from '../shared/format.ts';
 import type {
   CardRef, Change, Conditions, Installation, Issue, LayoutOption, LibraryEntry, MethodChoice, PartName, Parts, Preview, ProjectMeta,
@@ -529,6 +530,28 @@ export class Studio {
             thermal_resistivity: opt(num({ exclusiveMinimum: 0 })) }))),
         }),
         plan: planInstallation, execute: write(planInstallation), brief: briefWrite },
+      { id: 'installation.circuits', title: '修改画布回路', kind: 'write', human_only: true,
+        description: '在受支持的单回与双回模板间切换，并一并更新对应回路负荷；不运行计算。',
+        parameters: obj({ project, from_layout: str(), layout: str(), expected_revision: opt(int({ minimum: 0 })),
+          currents_a: arr(num({ minimum: 0 }), { minItems: 1, maxItems: 2 }) }),
+        execute: async ({ project: id, from_layout, layout, currents_a, expected_revision }) => {
+          const meta = store.meta(id);
+          const before = store.parts(id);
+          const moved = () => new StudioError({ code: 'CIRCUIT_EDIT_STALE', message: '工程输入已变化，请按当前画布再试。' }, 409);
+          if (before.installation.layout !== from_layout || (expected_revision !== undefined && meta.revision !== expected_revision)) throw moved();
+          const pair = circuitPair(from_layout);
+          if (before.cable.summary.construction !== 'three_core' || !pair || !pair.some(item => item === layout)
+              || from_layout === layout || (layout === pair[0] && currents_a.length !== 1)) {
+            throw new StudioError({ code: 'CIRCUIT_LAYOUT_UNSUPPORTED', message: '画布回路编辑仅支持三芯单回↔双回水平直埋或排管，并须提供适用的回路负荷。' }, 422);
+          }
+          const installation = { ...before.installation, layout };
+          const conditions = { ...before.conditions, currents_a };
+          const next = await this.preview(meta.name, { ...before, installation, conditions });
+          if (next.issue) throw new StudioError(next.issue, 422);
+          const plan = await planned(id, { installation, conditions })();
+          if (store.meta(id).revision !== meta.revision) throw moved();
+          return this.#apply(id, plan);
+        } },
       { id: 'conditions.set', tool: 'set_conditions', title: '修改工况', kind: 'write',
         description: '修改工况：土壤热阻率、环境温度、负荷电流、系统电压、频率。只传要改的字段。这是对输入的改动，会先交给工程师审阅。',
         parameters: obj({

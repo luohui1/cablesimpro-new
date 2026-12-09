@@ -42,6 +42,17 @@ function read<T>(path: string): T {
   return JSON.parse(readFileSync(path, 'utf-8')) as T;
 }
 
+function readRun(path: string, project: string, run: string): RunRecord {
+  const mismatch = () => new StudioError({ code: 'RUN_SNAPSHOT_MISMATCH',
+    message: '保存的运行记录损坏或与指定工程、记录标识不一致；未用其他记录替代。' }, 409);
+  let record: RunRecord;
+  try { record = read<RunRecord>(path); }
+  catch (error) { if (error instanceof SyntaxError) throw mismatch(); throw error; }
+  if (record?.schema !== 'cablesim.studio.run/1' || record.id !== run || record.project?.id !== project
+      || !Number.isSafeInteger(record.sequence) || record.sequence < 1) throw mismatch();
+  return record;
+}
+
 function write(path: string, value: unknown, once = false): void {
   if (once && existsSync(path)) throw new StudioError({ code: 'RECORD_EXISTS', message: '运行记录已存在，不能改写。' }, 409);
   const staging = `${path}.${randomBytes(4).toString('hex')}.part`;
@@ -117,14 +128,24 @@ export class Store {
   }
 
   runs(id: string): RunHeader[] {
+    return this.#runHeaders(id, false);
+  }
+
+  #runHeaders(id: string, strict: boolean): RunHeader[] {
     const root = join(this.#dir(id), 'runs');
     return readdirSync(root, { withFileTypes: true })
       .filter(entry => entry.isDirectory() && existsSync(join(root, entry.name, 'record.json')))
-      .map(entry => {
-        const record = read<RunRecord>(join(root, entry.name, 'record.json'));
+      .flatMap(entry => {
+        let record: RunRecord;
+        try { record = readRun(join(root, entry.name, 'record.json'), id, entry.name); }
+        catch (error) {
+          // Never advertise foreign or damaged records as this project's history.
+          if (!strict && error instanceof StudioError && error.code === 'RUN_SNAPSHOT_MISMATCH') return [];
+          throw error;
+        }
         const header = Object.fromEntries(HEADER_KEYS.filter(key => record[key] !== undefined).map(key => [key, record[key]])) as unknown as RunHeader;
         if (existsSync(join(this.#dir(id), 'reports', `${record.id}.html`))) header.report = `${record.id}.html`;
-        return header;
+        return [header];
       })
       .sort((a, b) => b.sequence - a.sequence);
   }
@@ -133,11 +154,12 @@ export class Store {
     if (!ID.test(runId)) throw new StudioError({ code: 'RUN_UNKNOWN', message: '运行记录标识无效。' }, 404);
     const path = join(this.#dir(id), 'runs', runId, 'record.json');
     if (!existsSync(path)) throw new StudioError({ code: 'RUN_UNKNOWN', message: '没有这条运行记录。' }, 404);
-    return read<RunRecord>(path);
+    return readRun(path, id, runId);
   }
 
   saveRun(id: string, record: Omit<RunRecord, 'id' | 'sequence' | 'created'>): RunRecord {
-    const sequence = this.runs(id).reduce((highest, run) => Math.max(highest, run.sequence), 0) + 1;
+    // A damaged record can be hidden from history, but must not release its number for reuse.
+    const sequence = this.#runHeaders(id, true).reduce((highest, run) => Math.max(highest, run.sequence), 0) + 1;
     const saved = { ...record, id: 'run-' + randomBytes(4).toString('hex'), sequence, created: new Date().toISOString() } as RunRecord;
     const dir = join(this.#dir(id), 'runs', saved.id);
     mkdirSync(dir, { recursive: true });

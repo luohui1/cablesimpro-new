@@ -1,10 +1,11 @@
 // Hands-on walk of Agent mode with a scripted model, in the page like a person: click a starting task, review the proposal, read
 // the result card, ask about a series and a file, drop in a table, go to the workbench from a card and come back.
 // Every step is screenshotted and checked for overlapping or cut-off text.
+import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { fauxAssistantMessage, fauxText, fauxToolCall, type TranscriptContext } from '@earendil-works/pi-ai';
 import type { Browser } from 'playwright';
-import type { ProjectMeta, SeriesSummary, SpecificationReport } from '../shared/types.ts';
+import type { ProjectMeta, ProjectView, RunRecord, SeriesSummary, SpecificationReport } from '../shared/types.ts';
 import type { App } from '../host/server.ts';
 import { toolResult } from './support.ts';
 import type { scriptedModel } from './support.ts';
@@ -29,6 +30,7 @@ export async function walkAgent(browser: Browser, base: string, app: App, faux: 
   const sizes = ([[1366, 768], [1920, 1080]] as const).filter(([width]) => (process.env.WALK_WIDTHS ?? '1366,1920').split(',').includes(String(width)));
   for (const [width, height] of sizes) {
     const page = await browser.newPage({ viewport: { width, height } });
+    page.setDefaultTimeout(25_000);
     page.on('pageerror', error => problems.push(`${width} agent page error: ${error.message}`));
     page.on('console', message => { if (message.type() === 'error') problems.push(`${width} agent console error: ${message.text()}`); });
     const check = async (label: string) => {
@@ -40,12 +42,13 @@ export async function walkAgent(browser: Browser, base: string, app: App, faux: 
       if (sideways > 0) problems.push(`${width} agent ${label}: the conversation scrolls sideways by ${sideways}px`);
     };
 
+    const mode = (name: 'Agent' | '工作台') => page.getByRole('group', { name: '工作台与 Agent' }).getByRole('button', { name, exact: true });
     try {
       // 1. Nothing said yet: the starting tasks. The mode switch is where it always is.
       await page.goto(`${base}/agent`);
       await page.getByRole('button', { name: '计算直埋载流量' }).waitFor();
       await check('empty');
-      if (!(await page.getByRole('tab', { name: 'Agent' }).getAttribute('aria-selected') === 'true')) problems.push(`${width} agent: the mode switch does not show Agent`);
+      if (!(await mode('Agent').getAttribute('aria-pressed') === 'true')) problems.push(`${width} agent: the mode switch does not show Agent`);
 
       // 2. A rating: the agent proposes a new project, the person accepts, the result comes as a card.
       faux.setResponses([
@@ -72,8 +75,9 @@ export async function walkAgent(browser: Browser, base: string, app: App, faux: 
       if (await dock.count()) problems.push(`${width} agent: engineering canvas opened before the engineer chose it`);
       await dockButton.click();
       await dock.getByRole('img', { name: '已保存敷设截面' }).waitFor();
-      await dock.getByRole('tab', { name: '温度与损耗' }).click();
-      await dock.getByRole('heading', { name: '保存负荷下最热电缆' }).waitFor();
+      await dock.getByRole('tab', { name: '工程结果' }).click();
+      await dock.getByRole('group', { name: '工程量' }).getByRole('button', { name: '温度', exact: true }).click();
+      await dock.getByText('导体温限', { exact: true }).first().waitFor();
       const composer = page.getByRole('textbox', { name: '给 Agent 的消息' });
       await composer.fill('画布打开时保留聊天草稿');
       await dock.getByRole('button', { name: '关闭工程画布' }).press('Escape');
@@ -85,11 +89,47 @@ export async function walkAgent(browser: Browser, base: string, app: App, faux: 
       // 3. From the card to the workbench and back to the conversation.
       await page.getByRole('button', { name: '在工作台打开' }).first().click();
       await page.waitForURL('**/p/**');
-      await page.getByRole('button', { name: '出计算书' }).waitFor();
+      await page.getByRole('button', { name: '导出计算书' }).waitFor();
       await check('opened-in-workbench');
-      if (!(await page.getByRole('tab', { name: '工作台' }).getAttribute('aria-selected') === 'true')) problems.push(`${width} agent: the mode switch does not show the workbench after a card opened it`);
-      await page.getByRole('tab', { name: 'Agent' }).click();
+      if (!(await mode('工作台').getAttribute('aria-pressed') === 'true')) problems.push(`${width} agent: the mode switch does not show the workbench after a card opened it`);
+      await mode('Agent').click();
       await page.waitForURL(chat);
+
+      // Compare two immutable outcomes after a subsequent unsaved-in-a-run input change.
+      const project = await app.studio.invoke('project.create', { name: `走查保存工况 ${width}`, model_id: 'huayuan.yjv22-15kv-240' }, { by: 'human' }) as ProjectView;
+      const projectId = project.meta.id;
+      const rate = async (load: number) => {
+        await app.studio.invoke('conditions.set', { project: projectId, currents_a: [load] }, { by: 'human' });
+        return await app.studio.invoke('run.rate', { project: projectId }, { by: 'human' }) as RunRecord;
+      };
+      const baseline = await rate(300);
+      const candidate = await rate(360);
+      assert.equal(baseline.status, 'succeeded');
+      assert.equal(candidate.status, 'succeeded');
+      await app.studio.invoke('conditions.set', { project: projectId, currents_a: [999] }, { by: 'human' });
+      faux.setResponses([
+        fauxAssistantMessage([fauxToolCall('compare_rating_runs', { project: projectId, baseline: baseline.id, candidate: candidate.id })], { stopReason: 'toolUse' }),
+        fauxAssistantMessage([fauxText('已对照两条保存运行。')]),
+      ]);
+      await page.getByRole('link', { name: '新建对话', exact: true }).click();
+      await page.getByRole('textbox', { name: '给 Agent 的消息' }).fill('比较两条已保存的载流量记录');
+      await page.getByRole('button', { name: '发送', exact: true }).click();
+      await page.getByText('已对照两条保存运行。', { exact: true }).waitFor();
+      await page.getByRole('button', { name: '打开工程画布' }).click();
+      const compared = page.getByRole('complementary', { name: '工程校核对比' });
+      await compared.getByRole('tab', { name: '工程结果' }).click();
+      const result = compared.getByRole('region', { name: '保存的工程结果' });
+      const pick = (name: string) => compared.getByRole('group', { name: '工程量' }).getByRole('button', { name, exact: true }).click();
+      await pick('温度');
+      await result.getByText('导体温限', { exact: true }).first().waitFor();
+      await pick('损耗');
+      await result.getByText('总损耗', { exact: true }).first().waitFor();
+      await check('comparison-loss');
+      await result.getByText(/300\.00 A/).first().waitFor();
+      await result.getByText(/360\.00 A/).first().waitFor();
+      assert.doesNotMatch(await result.innerText(), /999\.00 A/);
+      await pick('允许电流');
+      await result.getByText('允许电流', { exact: true }).last().waitFor();
 
       // 4. A series and a file: the check as a card, the specification as a file with its preview.
       faux.setResponses([
@@ -97,7 +137,7 @@ export async function walkAgent(browser: Browser, base: string, app: App, faux: 
         fauxAssistantMessage([fauxToolCall('export_specification', { spec: spec.id, version: spec.version })], { stopReason: 'toolUse' }),
         fauxAssistantMessage([fauxText('核对结果和规格书都在上面的卡片里。')]),
       ]);
-      await page.getByRole('button', { name: '新对话' }).first().click();
+      await page.getByRole('link', { name: '新建对话', exact: true }).click();
       await page.getByRole('button', { name: '更多示例' }).click();
       await page.getByRole('button', { name: /^导出一份规格书/ }).click();
       await page.getByRole('button', { name: '预览' }).waitFor({ timeout: 60_000 });
@@ -116,7 +156,7 @@ export async function walkAgent(browser: Browser, base: string, app: App, faux: 
         (context: TranscriptContext) => fauxAssistantMessage([fauxToolCall('inspect_table', { upload: /upload (u-[0-9a-f]{8})/.exec(JSON.stringify(context.messages))![1] })], { stopReason: 'toolUse' }),
         fauxAssistantMessage([fauxText('读到了这张表。')]),
       ]);
-      await page.getByRole('button', { name: '新对话' }).first().click();
+      await page.getByRole('link', { name: '新建对话', exact: true }).click();
       await page.getByRole('button', { name: '导入并核对结构表' }).waitFor();
       const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: '附上结构表' }).click()]);
       await chooser.setFiles({ name: '走查结构表.csv', mimeType: 'text/csv', buffer: Buffer.from('标称截面,导体直径\n240,18.4\n') });
@@ -133,7 +173,7 @@ export async function walkAgent(browser: Browser, base: string, app: App, faux: 
         fauxAssistantMessage([fauxToolCall('rename_project', { project: mine.id, name: `走查 代理改名 ${width}` })], { stopReason: 'toolUse' }),
         fauxAssistantMessage([fauxText('没有改成：工程在审阅期间被改动过，请重新提出。')]),
       ]);
-      await page.getByRole('button', { name: '新对话' }).first().click();
+      await page.getByRole('link', { name: '新建对话', exact: true }).click();
       await page.getByRole('button', { name: '计算直埋载流量' }).click();
       await page.getByText('待你审阅').first().waitFor();
       await app.studio.invoke('project.rename', { project: mine.id, name: `走查 工程师改名 ${width}` }, { by: 'human' });
@@ -148,7 +188,7 @@ export async function walkAgent(browser: Browser, base: string, app: App, faux: 
         fauxAssistantMessage([fauxToolCall('build_geometry', { spec: spec.id, version: spec.version })], { stopReason: 'toolUse' }),
         fauxAssistantMessage([fauxText('三维结构已生成：分层剖开和完整实体两种看法都在卡片里。')]),
       ]);
-      await page.getByRole('button', { name: '新对话' }).first().click();
+      await page.getByRole('link', { name: '新建对话', exact: true }).click();
       await page.getByRole('button', { name: '更多示例' }).click();
       await page.getByRole('button', { name: /^建一个电缆三维结构模型/ }).click();
       await page.getByRole('button', { name: '查看三维存档' }).click({ timeout: 120_000 });

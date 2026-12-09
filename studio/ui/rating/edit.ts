@@ -7,7 +7,7 @@ import type { ProjectView } from '@shared/types';
 import { ApiError, api } from '@/state/api';
 import { queryClient } from '@/state/queries';
 
-export type WriteOp = 'cable.set' | 'installation.set' | 'conditions.set' | 'method.set';
+export type WriteOp = 'cable.set' | 'installation.set' | 'installation.circuits' | 'conditions.set' | 'method.set';
 /** Asks the host for one change; the answer is the host's message when it was refused, otherwise null. */
 export type Edit = (op: WriteOp, params: Record<string, unknown>) => Promise<string | null>;
 
@@ -40,6 +40,9 @@ function restoreSteps(op: WriteOp, params: Record<string, unknown>, before: Proj
       ...(same(parts.installation, after.parts.installation) ? [] : [{ op: 'installation.set' as const, params: { ...parts.installation } }]),
       ...(same(parts.conditions, after.parts.conditions) ? [] : [{ op: 'conditions.set' as const, params: { ...parts.conditions } }]),
     ];
+  }
+  if (op === 'installation.circuits') {
+    return [{ op, params: { from_layout: after.parts.installation.layout, layout: parts.installation.layout, currents_a: parts.conditions.currents_a } }];
   }
   if (op === 'installation.set') return [{ op, params: { ...parts.installation } }];
   if (op === 'conditions.set') return [{ op, params: { ...parts.conditions } }];
@@ -94,7 +97,7 @@ export const change = (project: string, op: WriteOp, params: Record<string, unkn
   const after = await send(project, { op, params });
   if (after.inputs_sha256 === before.inputs_sha256) return;
   useHistory.setState(state => ({
-    past: { ...state.past, [project]: [...(state.past[project] ?? []).slice(-49), { undo: restoreSteps(op, params, before, after), redo: [{ op, params }] }] },
+    past: { ...state.past, [project]: [...(state.past[project] ?? []).slice(-49), { undo: restoreSteps(op, params, before, after), redo: [{ op, params: op === 'installation.circuits' ? Object.fromEntries(Object.entries(params).filter(([key]) => key !== 'expected_revision')) : params }] }] },
     future: { ...state.future, [project]: [] },
   }));
 }, quiet);

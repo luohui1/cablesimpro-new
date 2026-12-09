@@ -14,7 +14,7 @@ import { Icon } from '@/kit/icon';
 import { useRun } from '@/state/queries';
 import { useEngineeringCanvas } from '../engineering-canvas';
 import { ComparisonSection } from './comparison-section';
-import { SavedOperatingFacts } from './operating-facts';
+import { SavedQuantityView } from './operating-facts';
 
 const ComparisonCad = lazy(() => import('./comparison-cad').then(module => ({ default: module.ComparisonCad })));
 
@@ -40,7 +40,7 @@ function ComparisonViews({ card, docked = false }: { card: ComparisonRef; docked
   const preview = (kind: '2d' | '3d' | 'thermal') => {
     if (ready) {
       if (kind === '2d') return <ComparisonSection {...ready} />;
-      if (kind === 'thermal') return <ThermalSummary {...ready} />;
+      if (kind === 'thermal') return <SavedQuantityView {...ready} />;
       return <Suspense fallback={<Skeleton aria-label="正在打开三维视图" className="h-40 w-full" />}>
         {docked ? <ComparisonBody project={card.project} {...ready} /> : <ComparisonCad project={card.project} {...ready} />}
       </Suspense>;
@@ -52,7 +52,7 @@ function ComparisonViews({ card, docked = false }: { card: ComparisonRef; docked
       <TabsList aria-label="对比视图">
         <TabsTrigger value="2d">2D 断面</TabsTrigger>
         <TabsTrigger value="3d">3D 模型</TabsTrigger>
-        <TabsTrigger value="thermal">温度与损耗</TabsTrigger>
+        <TabsTrigger value="thermal">工程结果</TabsTrigger>
       </TabsList>
     </div>
     <TabsContent value="2d" className={docked ? 'min-h-0 overflow-y-auto px-4 py-3' : undefined}>{preview('2d')}</TabsContent>
@@ -63,13 +63,15 @@ function ComparisonViews({ card, docked = false }: { card: ComparisonRef; docked
 
 export function RatingComparisonResult({ card }: { card: ComparisonRef }) {
   const { baseline, candidate, delta_a, note, input_changes = [], comparison_context } = card.comparison;
+  const deltaText = delta_a === null ? null : fixed(Math.abs(delta_a));
+  const deltaSign = deltaText !== '0.0' && delta_a !== null ? (delta_a > 0 ? '+' : '−') : '';
   const canvas = useEngineeringCanvas();
   const id = JSON.stringify(['rating-comparison', card.project, baseline.run, candidate.run, baseline.inputs_sha256, candidate.inputs_sha256]);
   const rows = [{ name: '基准', value: baseline }, { name: '对照', value: candidate }];
   const open = canvas?.activeId === id;
   return <CardFrame icon="action/history" title="工程校核对比" data-card="rating-comparison"
     aside={delta_a === null ? <Badge variant="attention">口径不同</Badge>
-      : <Badge variant="secondary" className="tabular-nums">对照 {delta_a > 0 ? '+' : ''}{fixed(delta_a)} A</Badge>}
+      : <Badge variant="secondary" className="tabular-nums">对照 {deltaSign}{deltaText} A</Badge>}
     actions={rows.map(({ name, value }) => <Link key={name} to="/p/$projectId" params={{ projectId: card.project }} search={{ run: value.run }}
       className={buttonVariants({ variant: 'ghost', size: 'sm' })}><Icon name="action/external" data-icon="inline-start" />打开{name} #{value.sequence}</Link>)}>
     <div className="grid grid-cols-2 divide-x divide-line rounded-lg border border-line bg-subtle">
@@ -110,13 +112,4 @@ export function RatingComparisonResult({ card }: { card: ComparisonRef }) {
       </dl>
     </Disclosure>
   </CardFrame>;
-}
-
-function ThermalSummary({ baseline, candidate }: { baseline: RunRecord; candidate: RunRecord }) {
-  return <div className="grid grid-cols-2 gap-3" aria-label="保存负荷下的温度与损耗">
-    {[baseline, candidate].map((record, index) => <section key={record.id} className="min-w-0 rounded-lg border border-line px-3 py-2">
-      <h4 className="m-0 text-sm font-semibold">{index === 0 ? '基准' : '对照'} #{record.sequence} · 保存负荷下最热电缆</h4>
-      <SavedOperatingFacts record={record} />
-    </section>)}
-  </div>;
 }

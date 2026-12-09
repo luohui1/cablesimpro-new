@@ -222,6 +222,7 @@ export interface SectionEdit {
   depth: number;
   /** The spacing in force (set or the template's default), when the template has one. */
   spacing: number | null;
+  circuitEdit?: { mode: 'duplicate' | 'remove'; pending: boolean; commit: (circuit: string | undefined) => void };
   commit: (fields: { depth_m?: number; spacing_m?: number }) => void;
 }
 interface Ghost { axis: 'depth' | 'spacing'; depth: number; spacing: number | null; x: number; y: number }
@@ -404,7 +405,7 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
     }));
   })() : null;
 
-  const drawing = <div ref={host} data-gpu={gpu} tabIndex={0} aria-label="二维敷设断面，X 横向、Z 向上，Home 适合窗口"
+  const drawing = <div ref={host} data-gpu={gpu} tabIndex={0} aria-label={`二维敷设断面，X 横向、Z 向上，Home 适合窗口${edit?.circuitEdit?.mode === 'remove' ? '，按 1 或 2 选回路' : ''}`}
     className={cn('absolute inset-0 touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing', edit && hovered ? 'cursor-move' : 'cursor-grab')}
     onKeyDown={event => {
       if (event.target !== event.currentTarget) return;
@@ -412,6 +413,14 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
         event.preventDefault();
         moved.current = false;
         glide(home(lens));
+        return;
+      }
+      if (edit?.circuitEdit?.mode === 'remove' && (event.key === '1' || event.key === '2')) {
+        const cable = scene.cables[Number(event.key) - 1];
+        if (cable) {
+          event.preventDefault();
+          select(cable.id);
+        }
         return;
       }
       if (!edit || !selected) return;
@@ -576,6 +585,8 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
     </div>
   </div>;
 
+  const chosenCircuit = scene.cables.find(cable => cable.id === selected)?.circuit;
+  const circuitEdit = edit?.circuitEdit;
   const zoom = (factor: number) => live.current && glide(zoomAt(live.current, size, size.width / 2, size.height / 2, factor, limits()));
   return <CanvasFrame
     tools={<CanvasToolbar label="画布工具">
@@ -586,6 +597,12 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
       <CanvasTool icon="tool/zoom-out" label="缩小" onClick={() => zoom(1 / 1.5)} />
       <CanvasTool icon="tool/fit" label="回到这个视图的全貌" onClick={() => { moved.current = false; glide(home(lens)); }} />
       <CanvasTool icon="tool/zoom-in" label="放大" onClick={() => zoom(1.5)} />
+      {circuitEdit && <>
+        <CanvasToolbarSeparator />
+        {circuitEdit.mode === 'duplicate'
+          ? <CanvasTool icon="action/add" label="复制回路（同时复制负荷）" disabled={circuitEdit.pending} onClick={() => circuitEdit.commit(chosenCircuit)} />
+          : <CanvasTool icon="action/close" label="移除选中回路（先选电缆）" disabled={circuitEdit.pending || !chosenCircuit} onClick={() => circuitEdit.commit(chosenCircuit)} />}
+      </>}
     </CanvasToolbar>}
     view={<ToggleGroup value={[lens]} onValueChange={next => { if (next[0]) setLens(next[0] as Lens); }} aria-label="视图"
       className="rounded-lg border border-line bg-surface p-1 shadow-menu">

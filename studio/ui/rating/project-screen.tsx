@@ -19,6 +19,7 @@ import { PageHeader } from '@/kit/workbench/page';
 import { EmptyState } from '@/kit/workbench/premise';
 import { api } from '@/state/api';
 import { queryClient, useProject, useRun } from '@/state/queries';
+import { circuitPair } from '@shared/circuit-layouts';
 import { KIND_NAMES } from '@shared/format';
 import type { RunRecord } from '@shared/types';
 import { CorrectionDialog } from './correction-dialog';
@@ -137,7 +138,8 @@ export function ProjectScreen({ projectId, runId, input, expectedRevision }: {
   const drawsRecord = Boolean(record && (opened || current));
   const drawsResult = drawsRecord && rating?.moment === 'load';
   const recordScene = record?.document ? buildScene(record.document, rating?.operating, rating?.distinct ? rating.hottest?.id : undefined) : null;
-  const scene = drawsRecord && recordScene ? recordScene : view?.preview ? buildScene(view.preview.document, undefined, undefined) : null;
+  const showSavedGeometry = Boolean(opened || drawsRecord);
+  const scene = showSavedGeometry ? recordScene : view?.preview ? buildScene(view.preview.document, undefined, undefined) : null;
   const field = drawsResult ? fieldModel(record) : null;
   // The drawing calls the cable of a three-core circuit 电缆 or 回路 2; the answer names it for what it is: 三芯电缆 · 回路 1.
   const circuitOf = (id: string) => record?.document?.circuits.find(circuit => circuit.cables.some(item => item.id === id))?.label;
@@ -188,11 +190,31 @@ export function ProjectScreen({ projectId, runId, input, expectedRevision }: {
   else if (opened && !record && !loaded.error) body = <EmptyState icon="status/pending" title="正在读取运行记录" description="请稍等。" />;
   else {
     const changed = changedGivens(view, record);
+    const layout = view.parts.installation.layout;
+    const pair = circuitPair(layout);
+    const hasOne = pair?.[0] === layout;
+    const circuitIds = view.preview?.document.circuits.map(circuit => circuit.id) ?? [];
+    const loads = view.parts.conditions.currents_a;
+    const circuitEdit = pair && view.parts.cable.summary.construction === 'three_core' && loads.length > 0 &&
+      (hasOne ? circuitIds.length === 1 && loads.length === 1 : circuitIds.length === 2 && loads.length <= 2) ? {
+      mode: hasOne ? 'duplicate' as const : 'remove' as const,
+      pending: history.busy,
+      commit: (circuit: string | undefined) => {
+        const cut = circuit ? circuitIds.indexOf(circuit) : -1;
+        if (!hasOne && cut < 0) return;
+        const currents_a = hasOne ? [loads[0], loads[0]] : [loads[1 - cut] ?? loads[0]];
+        edited(applyEdit('installation.circuits', { from_layout: layout, layout: hasOne ? pair[1] : pair[0], currents_a, expected_revision: view.meta.revision })
+          .then(failure => { if (!failure) useView.getState().select(null); return failure; }));
+      },
+    } : undefined;
     body = <div className="flex min-h-0 flex-1 flex-col overflow-auto lg:flex-row lg:overflow-hidden">
       <div className="flex min-h-96 min-w-0 flex-1 lg:min-h-0">
         {scene
           ? <SectionCanvas scene={scene} field={field} result={drawsResult} notice={drawsResult && !field ? '这种敷设形式不发布土壤温度场' : null} status={status}
-            edit={(opened && !current) || !view.preview ? null : { depth: view.parts.installation.depth_m, spacing: view.preview.layout.spacing, commit: fields => edited(applyEdit('installation.set', fields)) }} />
+            edit={(opened && !current) || !view.preview ? null : { depth: view.parts.installation.depth_m, spacing: view.preview.layout.spacing, circuitEdit, commit: fields => edited(applyEdit('installation.set', fields)) }} />
+          : showSavedGeometry ? <EmptyState icon="status/warning" title="这条记录没有可显示的断面"
+            description={loaded.error ? messageOf(loaded.error) : '未保存敷设断面，不用当前工程替代。'}
+            action={opened ? <Button variant="outline" onClick={toNow}>回到现在</Button> : undefined} />
           : <EmptyState icon="status/warning" title="现在的输入画不出断面" description={view.issue?.message ?? '在检查器里修改输入。'}
             action={<Button variant="outline" onClick={showInputs}>检查参数</Button>} />}
       </div>

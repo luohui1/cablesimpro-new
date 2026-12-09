@@ -58,9 +58,10 @@ def forbidden_files(files: list[str]) -> list[str]:
 
 def version_names(files: list[str]) -> list[str]:
     # "copy" is the functional action icon mandated by VISUAL_ASSETS.md,
-    # not a duplicate-file suffix. Keep the exception confined to that asset.
+    # not a duplicate-file suffix. Keep the exception confined to its two artwork variants.
     return [f'version-or-scratch name: {f}' for f in files
-            if f != 'design/icons/action/copy.svg' and VERSION_NAME.search(PurePosixPath(f).stem)]
+            if f not in {'design/icons/action/copy.svg', 'design/icons/agent-custom/action-copy.svg'}
+            and VERSION_NAME.search(PurePosixPath(f).stem)]
 
 
 def large_or_misplaced_binaries(files: list[str]) -> list[str]:

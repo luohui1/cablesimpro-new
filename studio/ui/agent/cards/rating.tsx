@@ -15,7 +15,7 @@ import type { Tier } from '@/kit/marks';
 import { api } from '@/state/api';
 import { useRun } from '@/state/queries';
 import { useEngineeringCanvas } from '../engineering-canvas';
-import { SavedOperatingFacts } from './operating-facts';
+import { SavedQuantityView } from './operating-facts';
 import { SavedRunSection } from './comparison-section';
 import { useOpen } from './open';
 import { SectionThumb } from './section-thumb';
@@ -95,15 +95,12 @@ function RatingViews({ record }: { record: RunRecord }) {
     <div className="shrink-0 border-b border-line px-4 py-2">
       <TabsList aria-label="校核视图">
         <TabsTrigger value="section">2D 断面</TabsTrigger>
-        <TabsTrigger value="thermal">温度与损耗</TabsTrigger>
+        <TabsTrigger value="thermal">工程结果</TabsTrigger>
       </TabsList>
     </div>
     <TabsContent value="section" className="min-h-0 overflow-y-auto px-4 py-3"><SavedRunSection record={record} /></TabsContent>
     <TabsContent value="thermal" className="min-h-0 overflow-y-auto px-4 py-3">
-      <section className="mx-auto w-full max-w-lg rounded-card border border-line p-4">
-        <h3 className="m-0 text-sm font-semibold">保存负荷下最热电缆</h3>
-        <SavedOperatingFacts record={record} />
-      </section>
+      <SavedQuantityView baseline={record} />
     </TabsContent>
   </Tabs>;
 }
