@@ -340,15 +340,21 @@ function registerDefinition(studio: Studio, params: {
 function componentTarget(entry: LibraryEntry, instance: ComponentInstance): Raw {
   const cable = entry.payload.cable_type as unknown as Raw & { cores: Raw[]; common_layers: Raw[] };
   const core = instance.target === 'core' ? cable.cores.find(item => item.id === instance.core_id) : null;
+  const legacyLayers = Array.isArray(core?.layers) ? core.layers : [];
+  const legacyCommon = Array.isArray(cable.common_layers) ? cable.common_layers : [];
+  const sourceKey = typeof instance.source_key === 'string' ? instance.source_key
+    : instance.target === 'core' && instance.semantic_role === 'conductor' ? 'conductor'
+      : instance.target === 'core' ? 'layer:' + legacyLayers.findIndex(layer => asRecord(layer).role === instance.semantic_role)
+        : 'common:' + legacyCommon.findIndex(layer => asRecord(layer).role === instance.semantic_role);
   let target: Raw;
-  if (instance.target === 'core' && instance.source_key === 'conductor') target = asRecord(core?.conductor);
-  else if (instance.target === 'core' && instance.source_key.startsWith('layer:')) {
-    const index = Number(instance.source_key.slice('layer:'.length));
+  if (instance.target === 'core' && sourceKey === 'conductor') target = asRecord(core?.conductor);
+  else if (instance.target === 'core' && sourceKey.startsWith('layer:')) {
+    const index = Number(sourceKey.slice('layer:'.length));
     const layer = Array.isArray(core?.layers) ? core.layers[index] : undefined;
     target = asRecord(layer);
     if (asRecord(layer).role !== instance.semantic_role) fail('COMPONENT_INSTANCE_MAPPING_FAILED', '组件实例 source_key 与型号层角色不一致：' + instance.instance_id, 409);
-  } else if (instance.target === 'common' && instance.source_key.startsWith('common:')) {
-    const index = Number(instance.source_key.slice('common:'.length));
+  } else if (instance.target === 'common' && sourceKey.startsWith('common:')) {
+    const index = Number(sourceKey.slice('common:'.length));
     const layer = Array.isArray(cable.common_layers) ? cable.common_layers[index] : undefined;
     target = asRecord(layer);
     if (asRecord(layer).role !== instance.semantic_role) fail('COMPONENT_INSTANCE_MAPPING_FAILED', '公共组件 source_key 与型号层角色不一致：' + instance.instance_id, 409);
