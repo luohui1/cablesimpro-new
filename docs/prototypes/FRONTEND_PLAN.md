@@ -1,6 +1,12 @@
 # CableSimPro 新版前端实施计划
 2026-12-09 · 以独立开发副本为目标。原 CableSimPro 仓库不改。
 
+## 本轮实际改造
+以 shadcn 官方 [sidebar-07](https://ui.shadcn.com/blocks/sidebar) 为主模板，直接移植 Base Nova 的 Sidebar、Provider、Trigger、Inset、导航菜单和移动 Sheet。页头使用同一官方体系的 Breadcrumb / Button，继续复用工程自己的语义色。官方 Registry 文件来源及 MIT 许可见源码注释和 `licenses/shadcn-ui-MIT.txt`。不复制示例数据、用户菜单或模拟 KPI，不在应用里加载静态原型。
+- 默认进入真实型号库，Agent 路由和历史工程地址仍独立有效。导航桌面可折叠，有键盘快捷键；窄屏使用抽屉。
+- 载流量工作台的右侧有结论 / Agent 页签。Agent 页签读取真实工程修订及运行快照，进入 Agent 时仅预填一份可编辑的解释请求，不自动发送。后续才做服务端绑定的原地交办与批准，现阶段不宣称有此能力。
+- 验收使用本地宿主和计算插件，不拿示例 HTML 当运行页面。构建命令：`cd studio && npm run build`；启动：`npm start`。
+
 ## 1. 我们要做的不是聊天套壳
 让工程师在同一个工程里「选对象 → 看输入与来源 → 获得提案 → 审核修改 → 运行 → 复核和交付」，手动和 Agent 共同使用一套操作、快照和结果。Agent 是操作入口，不是另一套工程。首页能感知 Agent 是否可用：无模型或首次进入时建议从工作台开始；已保存位置的用户回到上次有效位置，深链接优先。顶栏保留 Agent / 工作台两种呈现，不在开屏让用户选模式或安装插件。
 

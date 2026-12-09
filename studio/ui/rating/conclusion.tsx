@@ -34,23 +34,21 @@ export type ConclusionState =
     onSelect: (id: string | null) => void;
   };
 
-const frame = 'w-80 flex-none border-l border-line';
-
 const group = (title: string, items: string[]): ReactNode => items.length > 0 && <section key={title}>
   <h4 className="m-0 mb-1 text-sm font-medium text-ink">{title}</h4>
   <ul className="m-0 grid list-disc gap-1 pl-5 text-sm text-ink-2">{items.map(item => <li key={item}>{item}</li>)}</ul>
 </section>;
 
 export function Conclusion({ state }: { state: ConclusionState }) {
-  if (state.kind === 'issue') return <Panel title="结论" className={frame}><EmptyState icon="status/warning" title="现在的输入算不出结果" description={state.message} /></Panel>;
-  if (state.kind === 'loading') return <Panel title="结论" className={frame}><EmptyState icon="status/pending" title="正在读取运行记录" description="读完这条记录，结论就在这里。" /></Panel>;
+  if (state.kind === 'issue') return <Panel title="结论"><EmptyState icon="status/warning" title="现在的输入算不出结果" description={state.message} /></Panel>;
+  if (state.kind === 'loading') return <Panel title="结论"><EmptyState icon="status/pending" title="正在读取运行记录" description="读完这条记录，结论就在这里。" /></Panel>;
   if (state.kind === 'empty') {
-    return <Panel title="结论" className={frame}>
+    return <Panel title="结论">
       <EmptyState icon="calc/ampacity" title={state.others ? '还没有校核' : '还没有运行记录'}
         description="核对上面的已知条件，点右上角的“运行校核”，允许电流和先到温限的电缆会出现在这里。" />
     </Panel>;
   }
-  if (state.kind === 'failed') return <Panel title="结论" className={frame}><EmptyState icon="status/error" title="这次校核没有结果" description={state.message} /></Panel>;
+  if (state.kind === 'failed') return <Panel title="结论"><EmptyState icon="status/error" title="这次校核没有结果" description={state.message} /></Panel>;
 
   const { record, rating, stale, names, shortNames, screenName, selected, onSelect } = state;
   const card = record.method_card;
@@ -69,7 +67,7 @@ export function Conclusion({ state }: { state: ConclusionState }) {
   // The temperature that decides whether the load is fine is the hottest cable's, as the method names it.
   const meter = rating.hottest ?? rating.limitingState;
 
-  return <Panel title="结论" className={frame}
+  return <Panel title="结论"
     tools={<>
       {stale && <Badge variant="attention">已过期</Badge>}
       {card && <TierMark tier={card.tier.tier} label={card.tier.label} />}

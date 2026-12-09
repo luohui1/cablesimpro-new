@@ -1,12 +1,14 @@
 // Agent mode: one conversation page. The conversations on the left in the kit's frame, the thread in the middle. Everything the agent
 // does appears in the thread as steps and cards, and every card can take its object to the workbench.
-import { AssistantRuntimeProvider } from '@assistant-ui/react';
+import { AssistantRuntimeProvider, useAui } from '@assistant-ui/react';
+import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { ChatNotice } from '@/kit/chat/empty';
 import { AppFrame } from '@/kit/frame';
 import { Icon } from '@/kit/icon';
 import { useStatus } from '@/state/queries';
 import { useAgentRuntime } from './runtime';
+import { takeProjectDraft } from './project-draft';
 import { Thread } from './thread';
 import { ConversationList } from './thread-list';
 
@@ -25,8 +27,19 @@ export function AgentPage({ sessionId }: { sessionId?: string }) {
     : agent && !agent.configured ? <ChatNotice>模型未配置，Agent 暂时不能干活：{agent.hint}</ChatNotice> : undefined;
   return <AssistantRuntimeProvider runtime={runtime}>
     {/* The shell above holds the top bar; the frame here is the sidebar and the sheet. */}
+    {!sessionId && <ProjectDraft />}
     <AppFrame top={null} side={<ConversationList />}>
       <Thread notice={notice} />
     </AppFrame>
   </AssistantRuntimeProvider>;
+}
+
+
+function ProjectDraft() {
+  const aui = useAui();
+  useEffect(() => {
+    const text = takeProjectDraft();
+    if (text) aui.composer().setText(text);
+  }, [aui]);
+  return null;
 }

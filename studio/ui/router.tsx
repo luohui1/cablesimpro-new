@@ -1,7 +1,7 @@
 // Routes are written in code; nothing is generated. The address holds what a link should reopen: the conversation, the series
 // and size. The rating workbench writes its own routes (the project and the run record being looked at).
 import { useLayoutEffect } from 'react';
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from '@tanstack/react-router';
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from '@tanstack/react-router';
 import { ratingRoutes } from '@/rating/routes';
 import { Shell } from '@/shell/shell';
 import { useHostEvents } from '@/state/queries';
@@ -16,8 +16,9 @@ function Root() {
 }
 
 const rootRoute = createRootRoute({ component: Root });
-// Agent mode is the home of the application; the workbench is one switch away.
-const landingRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: () => <AgentPage key="new" /> });
+// A cold launch opens the real workbench; explicit Agent and saved-run links remain separate.
+const landingRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', beforeLoad: () => { throw redirect({ to: '/library', replace: true }); } });
+const newAgentRoute = createRoute({ getParentRoute: () => rootRoute, path: '/agent', component: () => <AgentPage key="new" /> });
 const chatRoute = createRoute({ getParentRoute: () => rootRoute, path: '/chat/$sessionId', component: ChatPage });
 function ChatPage() {
   const { sessionId } = chatRoute.useParams();
@@ -25,7 +26,7 @@ function ChatPage() {
 }
 const galleryRoute = createRoute({ getParentRoute: () => rootRoute, path: '/gallery', component: Gallery });
 
-export const router = createRouter({ routeTree: rootRoute.addChildren([landingRoute, chatRoute, ...typeRoutes(rootRoute), ...ratingRoutes(rootRoute), galleryRoute]) });
+export const router = createRouter({ routeTree: rootRoute.addChildren([landingRoute, newAgentRoute, chatRoute, ...typeRoutes(rootRoute), ...ratingRoutes(rootRoute), galleryRoute]) });
 
 declare module '@tanstack/react-router' {
   interface Register { router: typeof router }

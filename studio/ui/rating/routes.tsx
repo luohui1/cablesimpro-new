@@ -7,9 +7,10 @@ export function ratingRoutes<Parent extends AnyRoute>(parent: Parent) {
   const entry = createRoute({
     getParentRoute: () => parent,
     path: '/workbench',
-    validateSearch: (search: Record<string, unknown>): { model?: string; new?: true } => ({
+    validateSearch: (search: Record<string, unknown>): { model?: string; new?: true; list?: true } => ({
       ...(typeof search.model === 'string' && search.model ? { model: search.model } : {}),
       ...(search.new === true || search.new === 'true' ? { new: true as const } : {}),
+      ...(search.list === true || search.list === 'true' ? { list: true as const } : {}),
     }),
     component: lazyRouteComponent(() => import('./entry-page'), 'EntryPage'),
   });

@@ -11,6 +11,7 @@ import { useView } from '@/canvas/view';
 import { reportFailure } from '@/components/notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Icon, Spinner } from '@/kit/icon';
 import { PageHeader } from '@/kit/workbench/page';
@@ -22,6 +23,7 @@ import type { RunRecord } from '@shared/types';
 import { Conclusion, type ConclusionState } from './conclusion';
 import { change, messageOf, redo, undo, useHistory, type Edit } from './edit';
 import { changedGivens, Premise } from './premise';
+import { ProjectAgent } from './project-agent';
 import { ratingOf } from './rating';
 import { RunsDialog, SelectionDialog, SelectionView, SweepDialog, SweepView } from './studies';
 
@@ -172,7 +174,20 @@ export function ProjectScreen({ projectId, runId }: { projectId: string; runId: 
         ? <SectionCanvas scene={scene} field={field} result={drawsResult} notice={drawsResult && !field ? '这种敷设形式不发布土壤温度场' : null} status={status}
           edit={(opened && !current) || !view.preview ? null : { depth: view.parts.installation.depth_m, spacing: view.preview.layout.spacing, commit: fields => edited(applyEdit('installation.set', fields)) }} />
         : <EmptyState icon="status/warning" title="现在的输入画不出断面" description={view.issue?.message ?? '检查上面的已知条件。'} />}
-      <Conclusion state={conclusion} />
+      <Tabs key={projectId} defaultValue="result" className="w-80 flex-none gap-0 border-l border-line bg-surface">
+        <div className="shrink-0 border-b border-line px-4">
+          <TabsList variant="line" className="border-b-0" aria-label="工程侧栏">
+            <TabsTrigger value="result">结论</TabsTrigger>
+            <TabsTrigger value="agent">Agent</TabsTrigger>
+          </TabsList>
+        </div>
+        <TabsContent value="result" className="min-h-0 flex data-hidden:hidden">
+          <Conclusion state={conclusion} />
+        </TabsContent>
+        <TabsContent value="agent" className="min-h-0 flex data-hidden:hidden">
+          <ProjectAgent view={view} shown={shown} record={record} names={names} />
+        </TabsContent>
+      </Tabs>
     </div>;
   }
 

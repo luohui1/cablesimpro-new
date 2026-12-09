@@ -3,14 +3,14 @@
 export type Mode = 'agent' | 'workbench';
 
 const KEY = 'cable-studio.last';
-const HOME: Record<Mode, string> = { agent: '/', workbench: '/library' };
+const HOME: Record<Mode, string> = { agent: '/agent', workbench: '/library' };
 
-export const modeOf = (path: string): Mode => (path === '/' || path.startsWith('/chat/') ? 'agent' : 'workbench');
+export const modeOf = (path: string): Mode => (path === '/agent' || path.startsWith('/chat/') ? 'agent' : 'workbench');
 
 export function remember(path: string, search: string): void {
   try { localStorage.setItem(`${KEY}.${modeOf(path)}`, path + search); } catch { /* private browsing: the shell goes home instead */ }
 }
 
 export function lastPlace(mode: Mode): string {
-  try { return localStorage.getItem(`${KEY}.${mode}`) ?? HOME[mode]; } catch { return HOME[mode]; }
+  try { const value = localStorage.getItem(`${KEY}.${mode}`); return value && value !== "/" ? value : HOME[mode]; } catch { return HOME[mode]; }
 }

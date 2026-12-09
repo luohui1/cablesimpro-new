@@ -41,20 +41,22 @@ export function AppFrame({ top, side, children, className }: { top: ReactNode; s
   </div>;
 }
 
-export function TopBar({ mode, onModeChange, model, theme, onThemeToggle, className }: {
+export function TopBar({ mode, onModeChange, model, theme, onThemeToggle, leading, className }: {
   mode: Mode;
   onModeChange?: (mode: Mode) => void;
   /** The model the Agent uses; null when none is configured. */
   model?: string | null;
   theme: 'light' | 'dark';
   onThemeToggle?: () => void;
+  leading?: ReactNode;
   className?: string;
 }) {
-  return <header className={cn('flex h-12 shrink-0 items-center gap-6 px-4', className)}>
+  return <header className={cn('flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface px-2 md:gap-4 md:px-4', className)}>
+    {leading}
     <Brand />
     <ModeSwitch value={mode} onValueChange={onModeChange} />
     <div className="flex-1" />
-    {model !== undefined && <ModelBadge name={model} />}
+    {model !== undefined && <ModelBadge className="hidden sm:flex" name={model} />}
     <ThemeToggle theme={theme} onToggle={onThemeToggle} />
   </header>;
 }

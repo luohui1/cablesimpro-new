@@ -100,7 +100,7 @@ export function useAgentRuntime(sessionId: string | undefined) {
         isLoading: chats.isPending,
         threads: (chats.data ?? []).map(item => ({ status: 'regular' as const, id: item.id, title: item.title })),
         archivedThreads: [],
-        onSwitchToNewThread: () => void navigate({ to: '/' }),
+        onSwitchToNewThread: () => void navigate({ to: '/agent' }),
         onSwitchToThread: id => void navigate({ to: '/chat/$sessionId', params: { sessionId: id } }),
       },
     },
