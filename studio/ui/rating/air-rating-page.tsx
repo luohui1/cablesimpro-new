@@ -19,7 +19,13 @@ type AirRatingRecord = {
   model: { id: string; name: string; version: string; source?: string };
   run: { plugin_version?: string; method_version?: string; manifest_sha256?: string };
   case: { evidence?: { method_basis?: string } };
-  parameters: { source?: string };
+  parameters: {
+    source?: string; ks: number; kp: number; eddy: string; air_support: string; wall_clearance_m: number;
+    direct_solar: boolean; solar_surface_material?: string; solar_absorption_coefficient?: number;
+    solar_absorption_source?: string; solar_irradiance_w_m2?: number; target_current_a?: number;
+  };
+  installation: { bonding: string };
+  conditions: { ambient_temperature_c: number; frequency_hz: number };
   result: {
     method: string; method_version: string; engineering_approval: boolean;
     limitations: string[];
@@ -41,6 +47,55 @@ const dateText = (value: string) => {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 };
+
+type AirSensitivityPoint = {
+  ambient_temperature_c: number;
+  ampacity_a?: number;
+  run_id?: string;
+  status: 'succeeded' | 'refused';
+  message?: string;
+};
+
+function SensitivityChart({ rows }: { rows: AirSensitivityPoint[] }) {
+  const points = rows.filter((row): row is AirSensitivityPoint & { ampacity_a: number } =>
+    row.status === 'succeeded' && typeof row.ampacity_a === 'number' && Number.isFinite(row.ampacity_a));
+  if (points.length < 2) return null;
+  const ordered = [...points].sort((a, b) => a.ambient_temperature_c - b.ambient_temperature_c);
+  const minX = ordered[0].ambient_temperature_c, maxX = ordered[ordered.length - 1].ambient_temperature_c;
+  const minY = Math.min(...ordered.map(row => row.ampacity_a)), maxY = Math.max(...ordered.map(row => row.ampacity_a));
+  const xRange = Math.max(maxX - minX, 1), yRange = Math.max(maxY - minY, 1e-6);
+  const plotted = ordered.map(row => ({
+    ...row,
+    x: 42 + ((row.ambient_temperature_c - minX) / xRange) * 536,
+    y: 118 - ((row.ampacity_a - minY) / yRange) * 84,
+  }));
+  const path = plotted.map((row, index) => (index ? 'L' : 'M') + row.x.toFixed(1) + ' ' + row.y.toFixed(1)).join(' ');
+  return <div className="rounded-lg border border-line bg-subtle/40 p-3">
+    <div className="mb-2 flex items-center justify-between gap-2 text-sm">
+      <span className="font-medium">环境温度敏感性</span>
+      <span className="text-xs text-ink-2">每个点均为独立插件重算</span>
+    </div>
+    <svg viewBox="0 0 620 150" role="img" aria-label="环境温度与允许电流的真实计算敏感性曲线" className="h-36 w-full">
+      <path d="M42 34 H578 M42 76 H578 M42 118 H578" stroke="currentColor" opacity=".12" fill="none" />
+      <path d={path} stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      {plotted.map(row => <g key={row.ambient_temperature_c}>
+        <circle cx={row.x} cy={row.y} r="4.5" fill="currentColor">
+          <title>{row.ambient_temperature_c.toFixed(1)} °C · {row.ampacity_a.toFixed(1)} A</title>
+        </circle>
+      </g>)}
+      <text x="42" y="143" fontSize="10" fill="currentColor" opacity=".65">{minX.toFixed(1)} °C</text>
+      <text x="578" y="143" fontSize="10" textAnchor="end" fill="currentColor" opacity=".65">{maxX.toFixed(1)} °C</text>
+      <text x="42" y="25" fontSize="10" fill="currentColor" opacity=".65">{maxY.toFixed(1)} A</text>
+      <text x="42" y="132" fontSize="10" fill="currentColor" opacity=".65">{minY.toFixed(1)} A</text>
+    </svg>
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      {ordered.map(row => <div key={row.ambient_temperature_c} className="rounded-md border border-line bg-surface px-2 py-1.5 text-xs">
+        <div className="text-ink-2 tabular-nums">{row.ambient_temperature_c.toFixed(1)} °C</div>
+        <div className="font-semibold tabular-nums">{row.ampacity_a.toFixed(1)} A</div>
+      </div>)}
+    </div>
+  </div>;
+}
 function FieldInput({ id, label, value, onChange, unit, placeholder, step = 'any' }: {
   id: string; label: string; value: string; onChange: (value: string) => void; unit: string; placeholder?: string; step?: string;
 }) {
@@ -78,7 +133,9 @@ function ConvergenceChart({ history }: { history: AirRatingRecord['result']['rat
     <div className="flex justify-between text-xs text-ink-2 tabular-nums"><span>{min.toFixed(2)} A</span><span>{max.toFixed(2)} A</span></div>
   </div>;
 }
-function ResultView({ record }: { record: AirRatingRecord }) {
+function ResultView({ record, sensitivity, sensitivityPending, onRunSensitivity }: {
+  record: AirRatingRecord; sensitivity: AirSensitivityPoint[]; sensitivityPending: boolean; onRunSensitivity: () => void;
+}) {
   const result = record.result, rated = result.rating, operating = result.operating;
   const metric = (label: string, value: string, unit: string) => <div className="min-w-0 border-b border-line py-3">
     <div className="text-xs text-ink-2">{label}</div><div className="mt-1 truncate text-lg font-semibold tabular-nums">{value} <span className="text-xs font-normal text-ink-2">{unit}</span></div>
@@ -86,7 +143,12 @@ function ResultView({ record }: { record: AirRatingRecord }) {
   return <section className="grid min-w-0 gap-4" aria-labelledby="air-result-title">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div><h2 id="air-result-title" className="m-0 text-base font-semibold">计算结果</h2><p className="mt-1 text-sm text-ink-2">{record.model.name} · {record.model.version} · {dateText(record.created)}</p></div>
-      <Badge variant="attention">方法尚未完成独立基准验证</Badge>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="attention">方法尚未完成独立基准验证</Badge>
+        <Button type="button" variant="outline" size="sm" onClick={onRunSensitivity} disabled={sensitivityPending}>
+          {sensitivityPending ? <><Icon name="status/pending" />正在逐点重算</> : <><Icon name="chart/line" />环境温度敏感性</>}
+        </Button>
+      </div>
     </div>
     <div className="rounded-xl border border-line bg-surface p-4">
       <div className="text-sm text-ink-2">IEC 60287 空气敷设允许电流</div>
@@ -115,6 +177,14 @@ function ResultView({ record }: { record: AirRatingRecord }) {
       {metric('电容量', rated.capacitance_f_m.toExponential(4), 'F/m')}
     </div>
     <ConvergenceChart history={rated.history} />
+    {sensitivity.length > 0 && <section className="grid gap-2">
+      <SensitivityChart rows={sensitivity} />
+      {sensitivity.some(row => row.status === 'refused') && <div className="rounded-lg border border-line p-3 text-xs text-ink-2">
+        {sensitivity.filter(row => row.status === 'refused').map(row =>
+          <p key={row.ambient_temperature_c} className="m-0">环境 {row.ambient_temperature_c.toFixed(1)} °C：该工况拒算 — {row.message}</p>)}
+      </div>}
+      <p className="m-0 text-xs text-ink-2">敏感性扫描采用当前保存记录的型号、电气参数、敷设边界与日照条件，按环境温度 ±5/±10 °C 重新运行同一插件；每个成功工况均保存为独立不可变运行记录。扫描不改变原始计算记录。</p>
+    </section>}
     <details className="rounded-lg border border-line p-3">
       <summary className="cursor-pointer text-sm font-medium">方法依据、输入来源与适用限制</summary>
       <p className="mt-2 text-sm text-ink-2">{result.method} · 插件 {record.run.plugin_version ?? '—'} · 方法 {record.run.method_version ?? result.method_version}</p>
@@ -137,6 +207,7 @@ export function AirRatingPage() {
   const [otherCoefficient, setOtherCoefficient] = useState(''), [otherSource, setOtherSource] = useState('');
   const [source, setSource] = useState('');
   const [record, setRecord] = useState<AirRatingRecord | null>(null);
+  const [sensitivity, setSensitivity] = useState<AirSensitivityPoint[]>([]);
   const history = useQuery({ queryKey: ['air-rating-runs'], queryFn: () => api.op<AirRatingRecord[]>('air-rating.list', {}) });
   useEffect(() => { if (models.length && !models.some(entry => entry.id === modelId)) setModelId(models[0].id); }, [models, modelId]);
   const mutation = useMutation({
@@ -163,7 +234,54 @@ export function AirRatingPage() {
         source,
       });
     },
-    onSuccess: async made => { setRecord(made); await history.refetch(); },
+    onSuccess: async made => { setRecord(made); setSensitivity([]); await history.refetch(); },
+    onError: reportFailure,
+  });
+  const sensitivityMutation = useMutation({
+    mutationFn: async () => {
+      if (!record) throw new Error('请先完成一次空气敷设计算或打开已有运行记录。');
+      const base = record.conditions.ambient_temperature_c;
+      const current = record.parameters.target_current_a;
+      const source = record.parameters.source;
+      if (typeof current !== 'number' || !Number.isFinite(current) || typeof source !== 'string' || !source.trim()) {
+        throw new Error('保存记录缺少原始负荷电流或来源，无法复现敏感性工况。');
+      }
+      const temperatures = [base - 10, base - 5, base, base + 5, base + 10]
+        .filter(value => value >= -20 && value <= 80);
+      if (temperatures.length < 2) throw new Error('当前环境温度接近方法输入边界，至少需要两个有效温度点才能进行敏感性分析。');
+      const rows: AirSensitivityPoint[] = [];
+      for (const temperature of temperatures) {
+        try {
+          const made = await api.op<AirRatingRecord>('air-rating.run', {
+            model_id: record.model.id,
+            ambient_temperature_c: temperature,
+            current_a: current,
+            frequency_hz: record.conditions.frequency_hz,
+            bonding: record.installation.bonding,
+            ks: record.parameters.ks,
+            kp: record.parameters.kp,
+            eddy: record.parameters.eddy,
+            air_support: record.parameters.air_support,
+            wall_clearance_m: record.parameters.wall_clearance_m,
+            direct_solar: record.parameters.direct_solar,
+            ...(record.parameters.direct_solar ? {
+              solar_surface_material: record.parameters.solar_surface_material,
+              ...(record.parameters.solar_surface_material === 'other' ? {
+                solar_absorption_coefficient: record.parameters.solar_absorption_coefficient,
+                solar_absorption_source: record.parameters.solar_absorption_source,
+              } : {}),
+              solar_irradiance_w_m2: record.parameters.solar_irradiance_w_m2,
+            } : {}),
+            source: `${source} · 环境温度敏感性 ${temperature.toFixed(1)} °C`,
+          });
+          rows.push({ ambient_temperature_c: temperature, ampacity_a: made.result.rating.ampacity_a, run_id: made.id, status: 'succeeded' });
+        } catch (error) {
+          rows.push({ ambient_temperature_c: temperature, status: 'refused', message: error instanceof Error ? error.message : String(error) });
+        }
+      }
+      return rows;
+    },
+    onSuccess: async rows => { setSensitivity(rows); await history.refetch(); },
     onError: reportFailure,
   });
   if (library.isPending) return <RatingFrame creating><EmptyState icon="status/pending" title="正在读取型号库" description="载入可用于空气敷设计算的单芯型号。" /></RatingFrame>;
@@ -224,7 +342,8 @@ export function AirRatingPage() {
           </section>
         </form>
         <aside className="grid min-w-0 content-start gap-5">
-          {record ? <ResultView record={record} /> : <div className="rounded-xl border border-line p-5">
+          {record ? <ResultView record={record} sensitivity={sensitivity}
+            sensitivityPending={sensitivityMutation.isPending} onRunSensitivity={() => sensitivityMutation.mutate()} /> : <div className="rounded-xl border border-line p-5">
             <h2 className="m-0 text-base font-semibold">空气热边界模型</h2>
             <p className="mt-2 text-sm text-ink-2">IEC 60287-2-1:2023 §4.2.1.1 / §4.2.1.2。按表3选择支承条件，以热耗散系数 h 和表面温升迭代求 T₄；直接日照使用表4吸收系数和显式辐照度。</p>
             <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink-2"><li>三根等负荷单芯电缆接触品字形。</li><li>非连续梯架/夹具；至墙面净距不小于 0.5D*e。</li><li>单层、自然散热；无相邻热源。</li><li>不把等效热阻结果伪装成 FEM 温度场。</li></ul>
@@ -232,7 +351,7 @@ export function AirRatingPage() {
           </div>}
           <div className="grid gap-2">
             <div className="flex items-center justify-between"><h2 className="m-0 text-sm font-semibold">最近空气敷设计算</h2><Button variant="ghost" size="sm" onClick={() => void history.refetch()}>刷新</Button></div>
-            {(history.data ?? []).slice(0, 8).map(item => <button key={item.id} type="button" onClick={() => setRecord(item)} className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2 text-left hover:bg-hover">
+            {(history.data ?? []).slice(0, 8).map(item => <button key={item.id} type="button" onClick={() => { setRecord(item); setSensitivity([]); }} className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2 text-left hover:bg-hover">
               <span className="min-w-0"><span className="block truncate text-sm font-medium">{item.model.name}</span><span className="block text-xs text-ink-2">{dateText(item.created)}</span></span>
               <span className="shrink-0 text-sm font-semibold tabular-nums">{item.result.rating.ampacity_a.toFixed(1)} A</span>
             </button>)}
