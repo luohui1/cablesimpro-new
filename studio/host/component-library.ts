@@ -330,7 +330,7 @@ function registerDefinition(studio: Studio, params: {
   const tapeApplication = String(params.manufacturing?.tape_application ?? '');
   const overlap = params.manufacturing?.overlap;
   if (cap === 'solid_round' && !(role === 'conductor' && form === 'solid_round')) fail('COMPONENT_GEOMETRY_FORM_MISMATCH', 'solid_round 必须对应实心圆导体构造。');
-  if (cap === 'helical_wire' && !((role === 'conductor' && form === 'stranded_round') || (['metallic_screen', 'armour'].includes(role) && form === 'wires'))) fail('COMPONENT_GEOMETRY_FORM_MISMATCH', 'helical_wire 必须对应圆绞导体或真实螺旋金属丝构造。');
+  if (cap === 'helical_wire' && !((role === 'conductor' && form === 'stranded_round') || (['metallic_screen', 'armour', 'water_blocking'].includes(role) && form === 'wires'))) fail('COMPONENT_GEOMETRY_FORM_MISMATCH', 'helical_wire 必须对应圆绞导体或真实螺旋丝/纱构造。');
   if (cap === 'explicit_profile' && !(role === 'conductor' && form === 'sectoral')) fail('COMPONENT_GEOMETRY_FORM_MISMATCH', 'explicit_profile 当前只开放扇形导体显式轮廓。');
   if (cap === 'helical_tape' && !(form === 'tape' && tapeApplication === 'single_gap' && overlap == null && role !== 'armour')) fail('COMPONENT_GEOMETRY_FORM_MISMATCH', 'helical_tape 必须对应无搭盖单带间隙绕包。');
   if (cap === 'two_tape' && !(role === 'armour' && form === 'tape' && tapeApplication === 'two_tape_gap' && overlap == null)) fail('COMPONENT_GEOMETRY_FORM_MISMATCH', 'two_tape 必须对应双带间隙铠装。');
