@@ -1,9 +1,9 @@
 {
   "schema": "cablesim.plugin/2",
   "id": "cablesim.iec60287",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "name": "IEC 60287 载流量",
-  "description": "计算声明范围内单芯或独立屏蔽三芯直埋、排管与矩形回填的稳态温度和允许电流，输出逐源互热、屏蔽与磁性铠装损耗及核对表。",
+  "description": "按声明适用边界计算 IEC 60287 地下稳态与空气敷设载流量，并提供 IEC 60853 给定阶跃响应的应急/周期温升子集；缺少数据或超出方法范围时明确拒算。",
   "icon": "assets/icon.svg",
   "presentation": {
     "category": "calculation",
@@ -456,6 +456,431 @@
           "aggregate": "first",
           "artifact": "x-cablesim.headline-witness",
           "source_artifact": "x-cablesim.iec60853-emergency"
+        }
+      ],
+      "study_tasks": []
+    },
+    {
+      "kind": "method",
+      "solver": "local",
+      "id": "iec60853-periodic",
+      "title": "IEC 60853 周期负荷响应（给定阶跃响应）",
+      "method_version": "1.0.0",
+      "analysis": "transient",
+      "input_schema": "cablesim.iec60853-periodic/1",
+      "outputs": [
+        {
+          "key": "x-cablesim.periodic-temperature-rise",
+          "type": "quantity",
+          "per": "circuit",
+          "required": true
+        },
+        {
+          "key": "x-cablesim.periodic-converged-cycles",
+          "type": "quantity",
+          "per": "circuit",
+          "required": true
+        }
+      ],
+      "artifacts": [
+        {
+          "type": "x-cablesim.iec60853-periodic",
+          "required": true
+        }
+      ],
+      "validation": {
+        "level": "unverified",
+        "cases": []
+      },
+      "limitations": [
+        "仅热独立回路和用户提供、来源可追溯的额定阶跃响应；不自动生成电缆/管内热网络。",
+        "不覆盖多回路互热、完整周期载流量推导及温限批准；输出周期温升供工程师复核。",
+        "阶跃响应必须包含与声明稳态焦耳温升一致的末点；不对未观测尾部作外推。",
+        "为保证本机计算资源可控，响应曲线最多2000节点、周期负荷最多100段、历史记忆最多2000周期；采样节点和估算工作量超限时明确拒算。"
+      ],
+      "category": "calculation",
+      "description": "仅热独立回路和用户提供、来源可追溯的额定阶跃响应；采用有界有限记忆线性叠加求周期稳态温升，不自动生成电缆/管内热网络。不覆盖多回路互热、完整周期载流量推导及温限批准；响应必须从零时刻零温升开始并达到声明稳态末点。",
+      "parameter_schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "x-groups": [
+        {
+          "id": "model",
+          "title": "模型与对象",
+          "order": 0
+        },
+        {
+          "id": "operating",
+          "title": "工况与目标",
+          "order": 1
+        },
+        {
+          "id": "materials",
+          "title": "材料与构造",
+          "order": 2
+        },
+        {
+          "id": "physics",
+          "title": "物理方法",
+          "order": 3
+        },
+        {
+          "id": "numerical",
+          "title": "数值与离散",
+          "order": 4
+        },
+        {
+          "id": "evidence",
+          "title": "来源与证据",
+          "order": 5
+        }
+      ],
+      "input_contract": {
+        "input_sources": [
+          "study"
+        ],
+        "standalone_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_version": {
+              "const": "cablesim.iec60853-periodic/1",
+              "title": "输入契约版本",
+              "type": "string",
+              "description": "只接受该能力声明的输入结构版本，不自动猜测数据格式。",
+              "x-unit": {
+                "si": null,
+                "display": null,
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "model",
+              "x-order": 0,
+              "x-level": "advanced"
+            },
+            "circuit_id": {
+              "minLength": 1,
+              "title": "回路",
+              "type": "string",
+              "description": "本次周期温升响应所对应的回路标识。",
+              "x-unit": {
+                "si": null,
+                "display": null,
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "model",
+              "x-order": 1,
+              "x-level": "basic",
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+              }
+            },
+            "scope": {
+              "const": "thermally_isolated_circuit",
+              "title": "来源适用范围",
+              "type": "string",
+              "description": "明确工件或端口电阻覆盖的物理对象与损耗口径。",
+              "x-unit": {
+                "si": null,
+                "display": null,
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "physics",
+              "x-order": 2,
+              "x-level": "advanced"
+            },
+            "reference_current_a": {
+              "exclusiveMinimum": 0,
+              "title": "热响应参考电流",
+              "type": "number",
+              "description": "生成单位响应曲线时使用的参考电流，须与曲线来源一致。",
+              "x-unit": {
+                "si": "A",
+                "display": "A",
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "physics",
+              "x-order": 3,
+              "x-level": "advanced",
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+              }
+            },
+            "initial_current_a": {
+              "minimum": 0,
+              "title": "应急前电流",
+              "type": "number",
+              "description": "IEC 60853应急过程前的稳态均方根电流。",
+              "x-unit": {
+                "si": "A",
+                "display": "A",
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "physics",
+              "x-order": 4,
+              "x-level": "advanced",
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+              }
+            },
+            "initial_to_reference_resistance_ratio": {
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "初始电阻比",
+              "type": "number",
+              "description": "初始温度电阻与响应参考温度电阻的比值，须有材料温度模型依据。",
+              "x-unit": {
+                "si": "1",
+                "display": "1",
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "physics",
+              "x-order": 5,
+              "x-level": "advanced",
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+              }
+            },
+            "steady_joule_rise_k": {
+              "exclusiveMinimum": 0,
+              "title": "稳态焦耳温升",
+              "type": "number",
+              "description": "参考电流对应的稳态焦耳热温升，供IEC 60853应急子集使用。",
+              "x-unit": {
+                "si": "K",
+                "display": "K",
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "physics",
+              "x-order": 6,
+              "x-level": "advanced",
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+              }
+            },
+            "rated_response": {
+              "items": {
+                "$ref": "#/$defs/contract_ResponsePoint"
+              },
+              "maxItems": 2000,
+              "minItems": 2,
+              "title": "额定热响应",
+              "type": "array",
+              "description": "有来源的单位阶跃温升响应，必须从(0 s, 0 K)开始并以声明稳态焦耳温升结束；时间严格递增、温升不得下降。",
+              "x-unit": {
+                "si": null,
+                "display": null,
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "physics",
+              "x-order": 7,
+              "x-level": "advanced",
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+              }
+            },
+            "response_source": {
+              "minLength": 1,
+              "title": "热响应来源",
+              "type": "string",
+              "description": "记录IEC 60853参考热响应的计算或试验来源。",
+              "x-unit": {
+                "si": null,
+                "display": null,
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "evidence",
+              "x-order": 9,
+              "x-level": "advanced",
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+              }
+            },
+            "source": {
+              "minLength": 1,
+              "title": "参数来源",
+              "type": "string",
+              "description": "引用厂家、试验、标准条款或已验证工件，缺少来源不生成工程结果。",
+              "x-unit": {
+                "si": null,
+                "display": null,
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "evidence",
+              "x-order": 10,
+              "x-level": "advanced",
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+              }
+            },
+            "load_cycle": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 100,
+              "title": "周期负荷分段",
+              "description": "一个完整周期内依次执行的负荷段；最多100段。",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "duration_s",
+                  "current_a"
+                ],
+                "properties": {
+                  "duration_s": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "title": "持续时间",
+                    "x-unit": {
+                      "si": "s",
+                      "display": "s",
+                      "scale": 1,
+                      "offset": 0
+                    },
+                    "x-group": "operating",
+                    "x-order": 0,
+                    "x-level": "advanced",
+                    "description": "本周期分段的持续时间，必须为正值。",
+                    "x-range-basis": {
+                      "kind": "engineering",
+                      "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+                    }
+                  },
+                  "current_a": {
+                    "type": "number",
+                    "minimum": 0,
+                    "title": "负荷电流",
+                    "x-unit": {
+                      "si": "A",
+                      "display": "A",
+                      "scale": 1,
+                      "offset": 0
+                    },
+                    "x-group": "operating",
+                    "x-order": 1,
+                    "x-level": "advanced",
+                    "description": "本周期分段的有效值电流，不能为负值。",
+                    "x-range-basis": {
+                      "kind": "engineering",
+                      "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+                    }
+                  }
+                }
+              },
+              "x-group": "operating",
+              "x-order": 8,
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+              },
+              "x-unit": {
+                "si": null,
+                "display": null,
+                "scale": 1,
+                "offset": 0
+              },
+              "x-level": "advanced"
+            }
+          },
+          "required": [
+            "schema_version",
+            "circuit_id",
+            "scope",
+            "reference_current_a",
+            "initial_current_a",
+            "initial_to_reference_resistance_ratio",
+            "steady_joule_rise_k",
+            "rated_response",
+            "load_cycle",
+            "response_source",
+            "source"
+          ],
+          "title": "Periodic",
+          "type": "object",
+          "$defs": {
+            "contract_ResponsePoint": {
+              "additionalProperties": false,
+              "properties": {
+                "time_s": {
+                  "title": "响应时间",
+                  "type": "number",
+                  "description": "参考热响应曲线的时间坐标。",
+                  "x-unit": {
+                    "si": "s",
+                    "display": "s",
+                    "scale": 1,
+                    "offset": 0
+                  },
+                  "x-group": "physics",
+                  "x-order": 0,
+                  "x-level": "advanced",
+                  "x-range-basis": {
+                    "kind": "engineering",
+                    "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+                  },
+                  "minimum": 0
+                },
+                "rise_k": {
+                  "title": "温升响应",
+                  "type": "number",
+                  "description": "相对于初始环境的温升，来自明确的暂态参考响应。",
+                  "x-unit": {
+                    "si": "K",
+                    "display": "K",
+                    "scale": 1,
+                    "offset": 0
+                  },
+                  "x-group": "physics",
+                  "x-order": 1,
+                  "x-level": "advanced",
+                  "x-range-basis": {
+                    "kind": "engineering",
+                    "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+                  },
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "time_s",
+                "rise_k"
+              ],
+              "title": "ResponsePoint",
+              "type": "object"
+            }
+          }
+        }
+      },
+      "preview": true,
+      "preview_timeout_s": 8,
+      "x-headline": [
+        {
+          "key": "x-cablesim.periodic-temperature-rise",
+          "title": "周期稳态峰值温升",
+          "unit": {
+            "si": "K",
+            "display": "K",
+            "scale": 1,
+            "offset": 0
+          },
+          "aggregate": "maximum",
+          "artifact": "x-cablesim.iec60853-periodic"
         }
       ],
       "study_tasks": []
@@ -2750,6 +3175,512 @@
     {
       "kind": "method",
       "solver": "local",
+      "id": "air-rating",
+      "title": "空气自由敷设稳态载流量（IEC 60287-1-1 / 2-1:2023）",
+      "method_version": "1.0.0",
+      "analysis": "steady",
+      "input_schema": "cablesim.domain/1",
+      "outputs": [
+        {
+          "key": "ampacity",
+          "type": "quantity",
+          "per": "circuit",
+          "required": true
+        },
+        {
+          "key": "x-cablesim.iec60287.thermal_resistance.air",
+          "type": "quantity",
+          "per": "circuit",
+          "required": true
+        },
+        {
+          "key": "x-cablesim.iec60287.heat_transfer.air",
+          "type": "quantity",
+          "per": "circuit",
+          "required": true
+        },
+        {
+          "key": "x-cablesim.iec60287.losses.conductor",
+          "type": "quantity",
+          "per": "circuit",
+          "required": true
+        },
+        {
+          "key": "x-cablesim.iec60287.losses.sheath",
+          "type": "quantity",
+          "per": "circuit",
+          "required": true
+        },
+        {
+          "key": "x-cablesim.iec60287.losses.dielectric",
+          "type": "quantity",
+          "per": "circuit",
+          "required": true
+        },
+        {
+          "key": "x-cablesim.iec60287.temperature.surface",
+          "type": "quantity",
+          "per": "circuit",
+          "required": true
+        },
+        {
+          "key": "x-cablesim.iec60287.temperature.operating",
+          "type": "quantity",
+          "per": "circuit",
+          "required": false
+        },
+        {
+          "key": "x-cablesim.iec60287.temperature.margin",
+          "type": "quantity",
+          "per": "circuit",
+          "required": false
+        }
+      ],
+      "artifacts": [
+        {
+          "type": "x-cablesim.iec60287-air-rating",
+          "required": true
+        }
+      ],
+      "validation": {
+        "level": "unverified",
+        "cases": []
+      },
+      "limitations": [
+        "仅三根等负荷单芯电缆接触品字形排列；支持 IEC 表3非连续梯架/夹具且至相邻墙面净距不小于0.5D*e。",
+        "不覆盖连续托架、平排/垂直排列、桥架多层、封闭沟道、强迫通风、风速影响或相邻热源。",
+        "不覆盖铠装、皱纹护套、三芯成缆、多芯电缆、非等负荷及不相切布置。",
+        "IEC 60287-2-1:2023 §4.2.1.2 直射日照仅接受表4表面材料或有来源的吸收系数及显式辐照度。",
+        "当前方法尚无独立公开载流量基准复算；完成基准校核前不作为已验证交付方法。"
+      ],
+      "category": "calculation",
+      "description": "IEC 60287-2-1:2023 §4.2.1 自由空气热边界；当前仅覆盖三根等负荷单芯电缆接触品字形，非连续梯架/夹具及表3 installation 3 墙面净距要求；支持有依据的直射日照输入。",
+      "parameter_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "ks": {
+            "description": "IEC60287-1-1集肤效应系数，依据导体构造与适用公式选择。",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "title": "集肤效应构造系数",
+            "type": "number",
+            "x-unit": {
+              "si": "1",
+              "display": "1",
+              "scale": 1,
+              "offset": 0
+            },
+            "x-group": "physics",
+            "x-order": 0,
+            "x-level": "advanced",
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "plugins/cablesim.iec60287/src 的 steady-rating 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+            }
+          },
+          "kp": {
+            "description": "IEC60287-1-1邻近效应系数，依据导体构造与布置选择。",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "title": "邻近效应构造系数",
+            "type": "number",
+            "x-unit": {
+              "si": "1",
+              "display": "1",
+              "scale": 1,
+              "offset": 0
+            },
+            "x-group": "physics",
+            "x-order": 1,
+            "x-level": "advanced",
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "plugins/cablesim.iec60287/src 的 steady-rating 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+            }
+          },
+          "eddy": {
+            "enum": [
+              "ignored",
+              "trefoil"
+            ],
+            "title": "护套涡流模型",
+            "type": "string",
+            "description": "明确是否计入实现支持的护套涡流分量。",
+            "x-unit": {
+              "si": null,
+              "display": null,
+              "scale": 1,
+              "offset": 0
+            },
+            "x-group": "physics",
+            "x-order": 2,
+            "x-level": "advanced",
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "plugins/cablesim.iec60287/src 的 steady-rating 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+            }
+          },
+          "air_support": {
+            "type": "string",
+            "enum": [
+              "ladder_cleats"
+            ],
+            "title": "支承方式",
+            "description": "仅限 IEC 表3 installation 3 非连续梯架/夹具。",
+            "x-unit": {
+              "si": null,
+              "display": null,
+              "scale": 1,
+              "offset": 0
+            },
+            "x-group": "operating",
+            "x-order": 3,
+            "x-level": "basic",
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+            }
+          },
+          "direct_solar": {
+            "type": "boolean",
+            "title": "是否直接暴露于日照",
+            "description": "按 IEC 60287-2-1:2023 §4.2.1.1/4.2.1.2 选择遮阳或直射日照。",
+            "x-unit": {
+              "si": null,
+              "display": null,
+              "scale": 1,
+              "offset": 0
+            },
+            "x-group": "operating",
+            "x-order": 4,
+            "x-level": "basic"
+          },
+          "solar_surface_material": {
+            "type": "string",
+            "enum": [
+              "bitumen_jute",
+              "cr",
+              "pvc",
+              "pe",
+              "other"
+            ],
+            "title": "日照吸收表面材料",
+            "description": "直射日照时按 IEC 表4选表面材料；other 须提交吸收系数来源。",
+            "x-unit": {
+              "si": null,
+              "display": null,
+              "scale": 1,
+              "offset": 0
+            },
+            "x-group": "materials",
+            "x-order": 5,
+            "x-level": "advanced",
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+            }
+          },
+          "solar_absorption_coefficient": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "title": "日照吸收系数",
+            "description": "仅 other 表面使用；须附来源，不得覆盖 IEC 表4值。",
+            "x-unit": {
+              "si": "1",
+              "display": "1",
+              "scale": 1,
+              "offset": 0
+            },
+            "x-group": "physics",
+            "x-order": 6,
+            "x-level": "advanced",
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+            }
+          },
+          "solar_absorption_source": {
+            "type": "string",
+            "minLength": 1,
+            "title": "日照吸收系数来源",
+            "description": "仅 other 表面使用，引用材料测试或厂家资料。",
+            "x-unit": {
+              "si": null,
+              "display": null,
+              "scale": 1,
+              "offset": 0
+            },
+            "x-group": "evidence",
+            "x-order": 7,
+            "x-level": "advanced",
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+            }
+          },
+          "solar_irradiance_w_m2": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 2000,
+            "default": 1000,
+            "title": "太阳辐照度",
+            "description": "IEC 60287-2-1:2023 §4.2.1.2 对多数纬度采用 10^3 W/m²；优先采用当地测量/设计值。",
+            "x-unit": {
+              "si": "W/m²",
+              "display": "W/m²",
+              "scale": 1,
+              "offset": 0
+            },
+            "x-group": "operating",
+            "x-order": 8,
+            "x-level": "advanced",
+            "x-default-basis": {
+              "kind": "standard",
+              "reference": "IEC 60287-2-1:2023 §4.2.1.2；默认值为1000 W/m²，可被当地有来源数值覆盖。"
+            },
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+            }
+          },
+          "target_current_a": {
+            "type": "number",
+            "minimum": 0,
+            "title": "保存负荷电流",
+            "description": "可选；有输入时反求保存负荷对应的导体温度与温度裕度。",
+            "x-unit": {
+              "si": "A",
+              "display": "A",
+              "scale": 1,
+              "offset": 0
+            },
+            "x-group": "operating",
+            "x-order": 9,
+            "x-level": "basic",
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+            }
+          },
+          "solver": {
+            "$ref": "#/$defs/contract_Solver",
+            "title": "IEC数值迭代",
+            "description": "护套温度迭代和载流量反求的数值控制。",
+            "x-unit": {
+              "si": null,
+              "display": null,
+              "scale": 1,
+              "offset": 0
+            },
+            "x-group": "numerical",
+            "x-order": 10,
+            "x-level": "advanced"
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "title": "参数及工况来源",
+            "description": "记录 ks/kp、结构、敷设支承及环境参数来源。",
+            "x-unit": {
+              "si": null,
+              "display": null,
+              "scale": 1,
+              "offset": 0
+            },
+            "x-group": "evidence",
+            "x-order": 11,
+            "x-level": "basic",
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+            }
+          },
+          "wall_clearance_m": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "title": "墙面净距",
+            "description": "梯架/夹具至相邻墙面的净距；IEC 表3 installation 3 要求不小于 0.5D*e。",
+            "x-unit": {
+              "si": "m",
+              "display": "m",
+              "scale": 1,
+              "offset": 0
+            },
+            "x-group": "operating",
+            "x-order": 12,
+            "x-level": "basic",
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+            }
+          }
+        },
+        "required": [
+          "ks",
+          "kp",
+          "eddy",
+          "air_support",
+          "direct_solar",
+          "source",
+          "wall_clearance_m"
+        ],
+        "$defs": {
+          "contract_Solver": {
+            "additionalProperties": false,
+            "properties": {
+              "initial_sheath_temperature_k": {
+                "maximum": 423.15,
+                "minimum": 253.14999999999998,
+                "title": "护套迭代初温",
+                "type": "number",
+                "description": "IEC护套电阻与损耗迭代的起始温度，仅为数值初值。",
+                "x-unit": {
+                  "si": "K",
+                  "display": "°C",
+                  "scale": 1,
+                  "offset": -273.15
+                },
+                "x-group": "physics",
+                "x-order": 0,
+                "x-level": "advanced",
+                "x-range-basis": {
+                  "kind": "engineering",
+                  "reference": "plugins/cablesim.iec60287/src 的 steady-rating 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+                },
+                "x-runtime": {
+                  "key": "initial_sheath_temperature_c",
+                  "scale": 1,
+                  "offset": -273.15
+                }
+              },
+              "current_tolerance_a": {
+                "default": 0.001,
+                "exclusiveMinimum": 0,
+                "maximum": 10,
+                "title": "电流迭代容差",
+                "type": "number",
+                "description": "载流量反求的电流变化停止阈值，属于数值控制。",
+                "x-unit": {
+                  "si": "A",
+                  "display": "A",
+                  "scale": 1,
+                  "offset": 0
+                },
+                "x-group": "numerical",
+                "x-order": 1,
+                "x-level": "advanced",
+                "x-default-basis": {
+                  "kind": "numerical",
+                  "reference": "plugins/cablesim.iec60287/src 的 steady-rating 输入校验；离散或资源限制，不是材料设计限值。"
+                },
+                "x-range-basis": {
+                  "kind": "numerical",
+                  "reference": "plugins/cablesim.iec60287/src 的 steady-rating 输入校验；离散或资源限制，不是材料设计限值。"
+                }
+              },
+              "max_iterations": {
+                "default": 50,
+                "maximum": 500,
+                "minimum": 1,
+                "title": "最大迭代次数",
+                "type": "integer",
+                "description": "数值迭代次数上限，达到上限仍未收敛时明确失败。",
+                "x-unit": {
+                  "si": "1",
+                  "display": "1",
+                  "scale": 1,
+                  "offset": 0
+                },
+                "x-group": "numerical",
+                "x-order": 2,
+                "x-level": "advanced",
+                "x-default-basis": {
+                  "kind": "numerical",
+                  "reference": "plugins/cablesim.iec60287/src 的 steady-rating 输入校验；离散或资源限制，不是材料设计限值。"
+                },
+                "x-range-basis": {
+                  "kind": "numerical",
+                  "reference": "plugins/cablesim.iec60287/src 的 steady-rating 输入校验；离散或资源限制，不是材料设计限值。"
+                }
+              }
+            },
+            "required": [
+              "initial_sheath_temperature_k"
+            ],
+            "title": "Solver",
+            "type": "object"
+          }
+        }
+      },
+      "x-groups": [
+        {
+          "id": "model",
+          "title": "模型与对象",
+          "order": 0
+        },
+        {
+          "id": "operating",
+          "title": "工况与目标",
+          "order": 1
+        },
+        {
+          "id": "materials",
+          "title": "材料与构造",
+          "order": 2
+        },
+        {
+          "id": "physics",
+          "title": "物理方法",
+          "order": 3
+        },
+        {
+          "id": "numerical",
+          "title": "数值与离散",
+          "order": 4
+        },
+        {
+          "id": "evidence",
+          "title": "来源与证据",
+          "order": 5
+        }
+      ],
+      "input_contract": {
+        "input_sources": [
+          "domain"
+        ],
+        "binding": {
+          "type": "domain",
+          "scope": "workspace",
+          "read_only": true
+        }
+      },
+      "preview": true,
+      "preview_timeout_s": 8,
+      "x-headline": [
+        {
+          "key": "ampacity",
+          "title": "空气允许电流",
+          "unit": {
+            "si": "A",
+            "display": "A",
+            "scale": 1,
+            "offset": 0
+          },
+          "aggregate": "minimum",
+          "artifact": "x-cablesim.iec60287-air-rating"
+        }
+      ],
+      "study_tasks": [
+        "rating",
+        "operating",
+        "target"
+      ]
+    },
+    {
+      "kind": "method",
+      "solver": "local",
       "id": "steady-rating",
       "title": "地下稳态（IEC 60287-1-1 / 2-1:2023，多回路直埋 / 排管 / 矩形回填）",
       "method_version": "1.2.0",
@@ -3132,7 +4063,7 @@
                 }
               },
               "v_per_m": {
-                "minimum": 0.0,
+                "minimum": 0,
                 "title": "管内热阻直径系数",
                 "type": "number",
                 "description": "空气隙SI式为U/[1+(V+Y×(T−273.15 K))×D]；表中毫米制系数乘100换成每米。",
@@ -3156,7 +4087,7 @@
                 }
               },
               "y_per_m_k": {
-                "minimum": 0.0,
+                "minimum": 0,
                 "title": "管内热阻温径系数",
                 "type": "number",
                 "description": "空气隙SI式中的温度与直径联合系数；温度相对于273.15 K，表中毫米制系数乘100换成SI。",
@@ -4351,7 +5282,7 @@
                 }
               },
               "v_per_m": {
-                "minimum": 0.0,
+                "minimum": 0,
                 "title": "管内热阻直径系数",
                 "type": "number",
                 "description": "空气隙SI式为U/[1+(V+Y×(T−273.15 K))×D]；表中毫米制系数乘100换成每米。",
@@ -4375,7 +5306,7 @@
                 }
               },
               "y_per_m_k": {
-                "minimum": 0.0,
+                "minimum": 0,
                 "title": "管内热阻温径系数",
                 "type": "number",
                 "description": "空气隙SI式中的温度与直径联合系数；温度相对于273.15 K，表中毫米制系数乘100换成SI。",
@@ -5674,7 +6605,7 @@
                   }
                 },
                 "v_per_m": {
-                  "minimum": 0.0,
+                  "minimum": 0,
                   "title": "管内热阻直径系数",
                   "type": "number",
                   "description": "空气隙SI式为U/[1+(V+Y×(T−273.15 K))×D]；表中毫米制系数乘100换成每米。",
@@ -5698,7 +6629,7 @@
                   }
                 },
                 "y_per_m_k": {
-                  "minimum": 0.0,
+                  "minimum": 0,
                   "title": "管内热阻温径系数",
                   "type": "number",
                   "description": "空气隙SI式中的温度与直径联合系数；温度相对于273.15 K，表中毫米制系数乘100换成SI。",
@@ -7299,6 +8230,11 @@
       "size_bytes": 277
     },
     {
+      "path": "src/cablesim_iec60287/air.py",
+      "sha256": "7064147de33555ff04072dde6bdd56ce3183601bee98920479ab91c447c6f136",
+      "size_bytes": 20186
+    },
+    {
       "path": "src/cablesim_iec60287/armour.py",
       "sha256": "cf5c4762c8ce523f427b1779b5260934edf90b660bb443d8b29160a8f6d7a0a7",
       "size_bytes": 5077
@@ -7320,8 +8256,8 @@
     },
     {
       "path": "src/cablesim_iec60287/domain.py",
-      "sha256": "24556a82b72c30332a392df5e4763ba121622b19dd06ca73de64558dc346ce2f",
-      "size_bytes": 6911
+      "sha256": "5393fd7069d207b18a8b684549892968dfb5a71283db1314d02955814bc38a49",
+      "size_bytes": 7068
     },
     {
       "path": "src/cablesim_iec60287/double_flat.py",
@@ -7370,13 +8306,18 @@
     },
     {
       "path": "src/cablesim_iec60287/main.py",
-      "sha256": "4b9705be0aa3358e55fcfe93dfff624bf1e2da6995f9b1737948ceaf5a5176c4",
-      "size_bytes": 25643
+      "sha256": "170d6e28ac5d08e5db5c967322f0dc94ee267da1adb37b1ef1e4969dce6ddd58",
+      "size_bytes": 29326
     },
     {
       "path": "src/cablesim_iec60287/method.py",
       "sha256": "d1833b7179d52461b8077f7a0288d3132b9dd06c4127bda57da174a8cfcb4c2b",
       "size_bytes": 13289
+    },
+    {
+      "path": "src/cablesim_iec60287/periodic.py",
+      "sha256": "eac825beab86a2306f2d58ad2ab16a9ce9600ee78ed6478ce35730e98be409ff",
+      "size_bytes": 7613
     },
     {
       "path": "src/cablesim_iec60287/rating_basis.py",

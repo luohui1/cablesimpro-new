@@ -3,12 +3,20 @@
 export function probe(): string[] {
   const issues: string[] = [];
   const box = (element: Element) => element.getBoundingClientRect();
+  const scrollingTable = (element: Element) => {
+    const table = element.closest('[data-scroll-table], [data-slot="table-container"]');
+    if (!(table instanceof HTMLElement) || !['auto', 'scroll'].includes(getComputedStyle(table).overflowX)
+      || table.scrollWidth <= table.clientWidth + 1) return null;
+    const rect = box(table);
+    // Only contents of an actual horizontal scroll viewport may extend beyond it; the viewport itself must fit.
+    return rect.left >= -1 && rect.right <= innerWidth + 1 ? table : null;
+  };
   const shown = (element: Element) => {
     const rect = box(element);
     const style = getComputedStyle(element);
     // Screen-reader labels and the helpers of the controls are intentionally a 1px box; they are not visible text overflow.
     if ((style.position === 'absolute' || style.position === 'fixed') && rect.width <= 1 && rect.height <= 1) return false;
-    const scrollTable = element.closest('[data-scroll-table]');
+    const scrollTable = scrollingTable(element);
     if (scrollTable) { const area = box(scrollTable); if (rect.right <= area.left || rect.left >= area.right || rect.bottom <= area.top || rect.top >= area.bottom) return false; }
     return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && Number(style.opacity) > 0;
   };
@@ -21,7 +29,7 @@ export function probe(): string[] {
       issues.push(`cut off: "${element.textContent.trim().slice(0, 40)}"`);
     }
     const rect = box(element);
-    if (!element.closest('[data-scroll-table]') && (rect.right > innerWidth + 1 || rect.left < -1)) issues.push(`outside the window: "${element.textContent.trim().slice(0, 40)}"`);
+    if (!scrollingTable(element) && (rect.right > innerWidth + 1 || rect.left < -1)) issues.push(`outside the window: "${element.textContent.trim().slice(0, 40)}"`);
   }
 
   // Text clipped by the box that holds it: the status line of the canvas frame, a badge, a button with an icon. A box that

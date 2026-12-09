@@ -6,11 +6,13 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Browser, Locator } from 'playwright';
+import { expect } from 'playwright/test';
 import type { RatingTable } from '../shared/model-types.ts';
 import type { ProductCad } from '../shared/cad.ts';
 import type { LibraryJob, SeriesSummary, SeriesView, SpecificationReport, SpecView } from '../shared/types.ts';
 
 export async function walkLibrary(browser: Browser, base: string, home: string, out: string, probe: () => string[], problems: string[]) {
+  const importedPrefix = '浏览器走查：';
   const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
   page.on('pageerror', error => problems.push(`library page error: ${error.message}`));
   // A size that does not exist is asked for once on purpose, and the host answers it with a 404 the browser logs.
@@ -33,10 +35,11 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
     await scope.getByRole('combobox', { name: label, exact: true }).click();
     await page.getByRole('option', { name: option }).click();
   };
-  const capture = async (name: string) => {
+  const capture = async (name: string, prepare?: () => Promise<void>) => {
     console.log(`capture: ${name}`);
     for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
       await page.setViewportSize({ width, height });
+      await prepare?.();
       await page.waitForTimeout(450);
       await page.evaluate(async () => { await document.fonts.ready; });
       assert.equal(await page.evaluate(() => [...document.fonts].some(font => font.family === 'Noto Sans SC Variable' && font.status === 'loaded')), true, 'the bundled UI font must load');
@@ -56,6 +59,10 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
   };
   const tab = (name: string) => page.getByRole('tab', { name, exact: true }).click();
   const title = (key: string) => page.getByRole('heading', { level: 1, name: new RegExp(key) }).waitFor();
+  const openDetails = async (name: RegExp) => {
+    const details = page.getByRole('button', { name });
+    if (await details.getAttribute('aria-expanded') !== 'true') await details.click();
+  };
 
   try {
     // ---- The library and the import ----
@@ -95,6 +102,9 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
         await capture('library-import-mapping');
       }
       await page.getByRole('button', { name: '填写系列声明' }).click();
+      // These imported drafts are independent of the same public catalogue already seeded by Studio.
+      const seriesName = page.getByRole('textbox', { name: '系列名称', exact: true });
+      await seriesName.fill(importedPrefix + await seriesName.inputValue());
       await page.getByText('我已核对系列声明、缺失尺寸及计算参数的来源。', { exact: true }).click();
       if (sheet === '表3 YJV22') {
         await page.getByText('绝缘与半导电层', { exact: true }).click();
@@ -106,11 +116,12 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
       if (sheet === '表3 YJV22') await capture('library-import-preview');
       const commitResponse = page.waitForResponse(response => response.url().endsWith('/api/ops/library.import.commit'));
       await page.getByRole('button', { name: /^确认导入 \d+ 个规格$/ }).click();
-      assert.equal((await commitResponse).status(), 200);
+      const committed = await commitResponse;
+      assert.equal(committed.status(), 200, await committed.text());
       await page.getByText(/^已导入 \d+ 个规格$/).waitFor();
       if (sheet !== '表3 YJV22') await page.getByRole('button', { name: '继续导入此文件的其他工作表' }).click();
     }
-    const list = (await op<SeriesSummary[]>('library.series')).filter(series => series.name.includes('人民电缆'));
+    const list = (await op<SeriesSummary[]>('library.series')).filter(series => series.name.startsWith(importedPrefix));
     assert.equal(list.reduce((sum, series) => sum + series.specs, 0), 35);
     console.log('imported: three series, 35 sizes');
 
@@ -125,23 +136,41 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
     // ---- The library: find a size, open it ----
     await page.goto(`${base}/library`);
     await title('型号库');
-    await page.getByRole('textbox', { name: '搜索型号库' }).fill('人民电缆');
-    assert.equal(await page.locator('tr[data-group]').count(), 3, 'the search finds the three imported series');
+    await page.getByRole('textbox', { name: '搜索型号库' }).fill(importedPrefix);
+    // Input events finish before React necessarily commits the filtered rows.
+    await expect(page.locator('tr[data-group]'), 'the search finds the three imported series').toHaveCount(3);
     await page.getByRole('button', { name: '公开资料', exact: true }).click();
-    assert.equal(await page.locator('tr[data-group]').count(), 3, 'all three are published tables');
+    await expect(page.locator('tr[data-group]'), 'all three are published tables').toHaveCount(3);
     await page.getByRole('button', { name: '演示结构', exact: true }).click();
     await page.getByText('没有符合条件的规格').waitFor();
     await page.getByRole('button', { name: '清除筛选', exact: true }).click();
-    await page.getByRole('textbox', { name: '搜索型号库' }).fill('人民电缆集团 YJV22');
-    assert.equal(await page.locator('tr[data-group]').count(), 1);
+    await page.getByRole('textbox', { name: '搜索型号库' }).fill(armoured.name);
+    await expect(page.locator('tr[data-group]'), 'the exact name finds the imported armoured series').toHaveCount(1);
     await page.getByRole('row', { name: /^3×240/ }).waitFor();
     assert.equal(await page.getByRole('row', { name: /^3×240/ }).getByText('第 1 版').count(), 1);
     await capture('library-overview');
+    await capture('library-actions', async () => {
+      const row = page.getByRole('row', { name: /^3×240/ });
+      await row.getByRole('link', { name: /打开 3D 查看器$/ }).scrollIntoViewIfNeeded();
+      const actions = await row.getByRole('link').evaluateAll(links => links.map(link => {
+        const table = link.closest('[data-slot="table-container"]')!;
+        const viewport = table.getBoundingClientRect(), rect = link.getBoundingClientRect();
+        return { label: link.textContent?.trim(), fullyVisible: rect.left >= viewport.left - 1
+          && rect.right <= Math.min(viewport.right, innerWidth) + 1
+          && rect.top >= 0 && rect.bottom <= innerHeight + 1
+          && link.scrollWidth <= link.clientWidth + 1 };
+      }));
+      assert.deepEqual(actions, [{ label: '规格 / 2D', fullyVisible: true }, { label: '3D', fullyVisible: true }],
+        'the rightmost specification and 3D actions must be fully reachable by scrolling the table');
+    });
     await page.getByRole('row', { name: /^3×240/ }).click();
     await title('3×240');
 
     // ---- The workspace of one size ----
     await page.getByRole('img', { name: '3×240 实际尺寸断面' }).waitFor();
+    // These detailed values are intentionally disclosed from the compact summary.
+    for (const name of [/^完整结构参数/, /^分层结构/]) await openDetails(name);
+    await page.getByRole('row', { name: /^绝缘标称厚度/ }).waitFor();
     assert.ok(await page.locator('main tbody tr').count() >= 9, 'the layers table lists every layer of the construction');
     await page.getByText('结构与重量', { exact: true }).waitFor();
     await page.getByText('0.0754', { exact: true }).first().waitFor();
@@ -158,6 +187,7 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
     assert.equal(await page.locator('dl dd').nth(1).innerText(), '0', 'the published structure fails nothing');
     await capture('series-check');
     await tab('载流量表');
+    await openDetails(/^基准工况明细/);
     await page.getByText('479.4', { exact: true }).waitFor();
     await capture('series-rating');
     await tab('参数');
@@ -213,6 +243,8 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
     await page.reload();
     await title('3×240');
     await tab('载流量表');
+    await openDetails(/^已写入的载流量表/);
+    await openDetails(/^走查载流量表/);
     await page.getByText('走查载流量表', { exact: true }).waitFor();
     await page.getByText('夏季 30 °C 干土').waitFor();
     await page.getByText(table.rows[1].ampacity_a!.toFixed(1), { exact: true }).waitFor();
@@ -264,8 +296,10 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
     await capture('series-revise');
     await page.getByRole('button', { name: /^保存为第 2 版草稿/ }).click();
     await page.getByRole('button', { name: /^保存为第 2 版草稿/ }).waitFor({ state: 'detached' });
+    await tab('参数');
+    await openDetails(/^分层结构/);
     await page.getByText('已改', { exact: true }).first().waitFor();
-    await page.getByRole('button', { name: '计算与核对', exact: true }).click();
+    await page.getByRole('button', { name: '计算与核对', exact: true }).first().click();
     await tab('标准核对');
     await page.locator('dl dd').nth(1).filter({ hasText: '3' }).waitFor({ timeout: 240_000 });
     // The three cores fail the same requirement: it is listed once, says so, and names its clause.
@@ -287,6 +321,7 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
 
     // ---- History: version 1 is still there, as it was ----
     await tab('版本与文件');
+    await openDetails(/^版本记录/);
     await page.getByRole('row', { name: /^第 1 版/ }).click();
     await page.getByText('正在查看第 1 版（历史）').waitFor();
     await capture('series-history');
@@ -299,6 +334,7 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
     await page.goto(`${base}/library/${armoured.id}?spec=${encodeURIComponent(spec('3×50').id)}`);
     await title('3×50');
     await tab('载流量表');
+    await openDetails(/^基准工况明细/);
     await page.getByText('拒算', { exact: true }).first().waitFor();
     await capture('series-method-refusal');
 
@@ -332,6 +368,9 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
     await page.getByRole('textbox', { name: '型号', exact: true }).fill(declaration.designation);
     await page.getByRole('spinbutton', { name: '额定相电压 kV', exact: true }).fill(String(declaration.u0_v / 1000));
     await page.getByRole('spinbutton', { name: '额定线电压 kV', exact: true }).fill(String(declaration.u_v / 1000));
+    const highestVoltage = page.getByRole('spinbutton', { name: '系统最高电压 kV', exact: true });
+    assert.equal(await highestVoltage.inputValue(), '', 'the highest system voltage must not be inferred from U0/U');
+    if (declaration.um_v != null) await highestVoltage.fill(String(declaration.um_v / 1000));
     await page.getByRole('textbox', { name: '执行标准', exact: true }).fill(declaration.standards.join('\n'));
     if (declaration.armour_material) await choose('铠装材料类别', new RegExp(declaration.armour_material === 'steel_galvanized' ? '镀锌钢' : '非磁性不锈钢'));
     // What the series states once for all its sizes, each with its basis, part by part.

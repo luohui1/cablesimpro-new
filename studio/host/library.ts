@@ -100,11 +100,23 @@ export class Library {
 
   constructor(home: string) {
     this.db = new Database(join(home, 'library.sqlite'));
-    this.db.pragma('journal_mode = WAL');
-    this.db.pragma('foreign_keys = ON');
-    if (this.db.pragma('user_version', { simple: true }) === 0) {
-      this.db.exec(SCHEMA);
-      this.db.pragma('user_version = 1');
+    try {
+      const version = this.db.pragma('user_version', { simple: true });
+      if (version !== 0 && version !== 1) {
+        throw new StudioError({ code: 'WORKSPACE_VERSION_UNSUPPORTED', message:
+          `产品库版本 ${version} 不受当前 Studio 支持。请使用对应版本的程序，或从兼容的完整工作区快照恢复。` }, 409);
+      }
+      this.db.pragma('journal_mode = WAL');
+      this.db.pragma('foreign_keys = ON');
+      if (version === 0) {
+        this.db.transaction(() => {
+          this.db.exec(SCHEMA);
+          this.db.pragma('user_version = 1');
+        })();
+      }
+    } catch (error) {
+      this.db.close();
+      throw error;
     }
   }
 

@@ -1,0 +1,369 @@
+import { useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import { reportFailure } from '@/components/notice';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { PageHeader } from '@/kit/workbench/page';
+import { EmptyState } from '@/kit/workbench/premise';
+import { Icon } from '@/kit/icon';
+import { api } from '@/state/api';
+import { RatingFrame } from './frame';
+import { downloadPeriodicReport, type PeriodicRatingRecord } from '@shared/rating-print-report';
+
+type ResponsePoint = { time_s: string; rise_k: string };
+type LoadSegment = { duration_s: string; current_a: string };
+const numeric = (value: string) => value.trim() === '' ? null : Number(value);
+const dateText = (value: string) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+};
+function NumberField({ id, label, unit, value, onChange, placeholder }: {
+  id: string; label: string; unit: string; value: string; onChange: (value: string) => void; placeholder?: string;
+}) {
+  return <div className="grid min-w-0 flex-1 gap-2">
+    <Label htmlFor={id}>{label} <span className="font-normal text-ink-2">({unit})</span></Label>
+    <Input id={id} type="number" inputMode="decimal" step="any" value={value}
+      placeholder={placeholder ?? '请输入'} onChange={event => onChange(event.target.value)} />
+  </div>;
+}
+function LoadCycleChart({ rows }: { rows: PeriodicRatingRecord['input']['load_cycle'] }) {
+  if (!rows.length) return null;
+  const width = Math.max(600, rows.length * 42 + 72), height = 190;
+  const left = 48, right = width - 16, top = 14, bottom = 150;
+  const total = rows.reduce((sum, row) => sum + row.duration_s, 0);
+  const maximum = Math.max(...rows.map(row => row.current_a), 1e-9);
+  const x = (time: number) => left + (time / total) * (right - left);
+  const y = (current: number) => bottom - (current / maximum) * (bottom - top);
+  let elapsed = 0;
+  const commands = ['M ' + x(0) + ' ' + y(rows[0].current_a)];
+  rows.forEach((row, index) => {
+    elapsed += row.duration_s;
+    commands.push('L ' + x(elapsed) + ' ' + y(row.current_a));
+    if (index < rows.length - 1) commands.push('L ' + x(elapsed) + ' ' + y(rows[index + 1].current_a));
+  });
+  return <section className="grid gap-2" aria-label="周期负荷电流时间曲线">
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="m-0 text-sm font-semibold">周期负荷电流曲线</h3>
+      <span className="text-xs text-ink-2">一个完整周期 · A / s</span>
+    </div>
+    <div className="overflow-x-auto rounded-lg border border-line bg-subtle/30 p-2">
+      <svg width={width} height={height} viewBox={'0 0 ' + width + ' ' + height} role="img"
+        aria-label={rows.map((row, index) => '第' + (index + 1) + '段：' + row.current_a + '安，持续' + row.duration_s + '秒').join('；')}>
+        {[0, 0.25, 0.5, 0.75, 1].map(fraction => {
+          const value = maximum * fraction, yy = y(value);
+          return <g key={fraction}>
+            <line x1={left} x2={right} y1={yy} y2={yy} stroke="currentColor" opacity=".12" />
+            <text x={left - 8} y={yy + 4} textAnchor="end" fontSize="10" fill="currentColor" opacity=".65">{value.toFixed(1)}</text>
+          </g>;
+        })}
+        <path d={commands.join(' ')} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+        {rows.map((row, index) => {
+          const start = rows.slice(0, index).reduce((sum, item) => sum + item.duration_s, 0);
+          const end = start + row.duration_s;
+          return <g key={index}>
+            <text x={(x(start) + x(end)) / 2} y={bottom + 16} textAnchor="middle" fontSize="10" fill="currentColor" opacity=".7">{(index + 1)}</text>
+            <text x={(x(start) + x(end)) / 2} y={Math.max(top + 10, y(row.current_a) - 6)} textAnchor="middle" fontSize="10" fill="currentColor">{row.current_a.toFixed(1)}</text>
+          </g>;
+        })}
+        <text x={left} y={height - 5} fontSize="10" fill="currentColor" opacity=".6">分段序号（总周期 {total.toFixed(1)} s）</text>
+      </svg>
+    </div>
+  </section>;
+}
+
+function StepResponseChart({ rows }: { rows: PeriodicRatingRecord['input']['rated_response'] }) {
+  if (!rows.length) return null;
+  const maxTime = Math.max(...rows.map(row => row.time_s), 1);
+  const maxRise = Math.max(...rows.map(row => row.rise_k), 1e-9);
+  const points = rows.map(row => ({
+    x: 42 + (row.time_s / maxTime) * 536,
+    y: 118 - (row.rise_k / maxRise) * 84,
+  }));
+  const path = points.map((point, index) => (index ? 'L' : 'M') + point.x.toFixed(1) + ' ' + point.y.toFixed(1)).join(' ');
+  return <section className="grid gap-2" aria-label="参考阶跃响应温升时间曲线">
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="m-0 text-sm font-semibold">参考阶跃温升响应</h3>
+      <span className="text-xs text-ink-2">输入热响应 · K / s</span>
+    </div>
+    <div className="rounded-lg border border-line bg-subtle/30 p-3">
+      <svg viewBox="0 0 620 150" role="img" aria-label="输入阶跃响应节点的温升随时间变化" className="h-36 w-full">
+        <path d="M42 34 H578 M42 76 H578 M42 118 H578" stroke="currentColor" opacity=".12" fill="none" />
+        {rows.length > 1 && <path d={path} stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />}
+        {points.map((point, index) => <g key={rows[index].time_s}>
+          <circle cx={point.x} cy={point.y} r="4" fill="currentColor">
+            <title>{rows[index].time_s.toFixed(1)} s · {rows[index].rise_k.toFixed(2)} K</title>
+          </circle>
+        </g>)}
+        <text x="42" y="143" fontSize="10" fill="currentColor" opacity=".65">0 s</text>
+        <text x="578" y="143" fontSize="10" textAnchor="end" fill="currentColor" opacity=".65">{maxTime.toFixed(1)} s</text>
+        <text x="42" y="25" fontSize="10" fill="currentColor" opacity=".65">{maxRise.toFixed(2)} K</text>
+      </svg>
+      <p className="m-0 text-xs text-ink-2">此曲线是输入的额定阶跃响应；周期稳态计算结果另以分段峰值显示，不把输入响应误标为周期温度曲线。</p>
+    </div>
+  </section>;
+}
+
+function SegmentPeakChart({ rows }: { rows: PeriodicRatingRecord['result']['segment_peaks'] }) {
+  if (!rows.length) return null;
+  const width = Math.max(600, rows.length * 42 + 72);
+  const height = 210;
+  const left = 48, right = width - 16, top = 16, bottom = 166;
+  const maximum = Math.max(...rows.map(row => row.temperature_rise_k), 1e-9);
+  const slot = (right - left) / rows.length;
+  const barWidth = Math.max(5, Math.min(28, slot * 0.58));
+  const y = (value: number) => bottom - (value / maximum) * (bottom - top);
+  return <section className="grid gap-2" aria-label="周期负荷各分段峰值温升图">
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="m-0 text-sm font-semibold">周期分段峰值温升</h3>
+      <span className="text-xs text-ink-2">按阶跃响应叠加 · K</span>
+    </div>
+    <div className="overflow-x-auto rounded-lg border border-line bg-subtle/30 p-2">
+      <svg width={width} height={height} viewBox={'0 0 ' + width + ' ' + height} role="img"
+        aria-label={rows.map(row => '第' + row.segment + '段 ' + row.temperature_rise_k.toFixed(2) + ' K').join('；')}>
+        {[0, 0.25, 0.5, 0.75, 1].map(fraction => {
+          const value = maximum * fraction, yy = y(value);
+          return <g key={fraction}>
+            <line x1={left} x2={right} y1={yy} y2={yy} stroke="currentColor" opacity=".12" />
+            <text x={left - 8} y={yy + 4} textAnchor="end" fontSize="10" fill="currentColor" opacity=".65">{value.toFixed(1)}</text>
+          </g>;
+        })}
+        {rows.map((row, index) => {
+          const x = left + index * slot + (slot - barWidth) / 2;
+          const yy = y(row.temperature_rise_k);
+          return <g key={row.segment}>
+            <rect x={x} y={yy} width={barWidth} height={Math.max(0, bottom - yy)} rx="3" fill="currentColor" opacity=".72" />
+            <text x={x + barWidth / 2} y={Math.max(top + 10, yy - 5)} textAnchor="middle" fontSize="10" fill="currentColor">{row.temperature_rise_k.toFixed(1)}</text>
+            <text x={x + barWidth / 2} y={bottom + 16} textAnchor="middle" fontSize="10" fill="currentColor" opacity=".7">{row.segment}</text>
+          </g>;
+        })}
+        <text x={left} y={height - 6} fontSize="10" fill="currentColor" opacity=".6">分段序号</text>
+      </svg>
+    </div>
+  </section>;
+}
+
+function Summary({ record }: { record: PeriodicRatingRecord }) {
+  const result = record.result;
+  return <section className="grid min-w-0 gap-4">
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div><h2 className="m-0 text-base font-semibold">周期稳态结果</h2><p className="mt-1 text-sm text-ink-2">{record.input.circuit_id} · {dateText(record.created)}</p></div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="attention">未完成独立基准验证</Badge>
+        <Button type="button" variant="outline" size="sm" onClick={() => downloadPeriodicReport(record)}>导出计算书</Button>
+      </div>
+    </div>
+    <div className="rounded-xl border border-line bg-surface p-4">
+      <div className="text-sm text-ink-2">周期稳态峰值温升</div>
+      <div className="mt-1 text-4xl font-semibold tabular-nums">{result.peak_temperature_rise_k.toFixed(2)} <span className="text-lg font-normal text-ink-2">K</span></div>
+      <div className="mt-2 text-sm text-ink-2">周期 {result.period_s.toFixed(1)} s · 峰值时刻 {result.peak_time_in_cycle_s.toFixed(1)} s · 初始过渡 {result.converged_cycles} 个周期</div>
+    </div>
+    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+      <div className="border-b border-line py-2"><div className="text-xs text-ink-2">参考电流</div><div className="mt-1 text-lg font-semibold tabular-nums">{record.input.reference_current_a.toFixed(1)} A</div></div>
+      <div className="border-b border-line py-2"><div className="text-xs text-ink-2">稳态焦耳温升</div><div className="mt-1 text-lg font-semibold tabular-nums">{record.input.steady_joule_rise_k.toFixed(2)} K</div></div>
+      <div className="border-b border-line py-2"><div className="text-xs text-ink-2">负荷分段</div><div className="mt-1 text-lg font-semibold tabular-nums">{result.segment_peaks.length}</div></div>
+    </div>
+    <LoadCycleChart rows={record.input.load_cycle} />
+    <StepResponseChart rows={record.input.rated_response} />
+    <SegmentPeakChart rows={result.segment_peaks} />
+    <div className="overflow-x-auto rounded-lg border border-line">
+      <Table className="w-full min-w-130 text-sm">
+        <TableHeader className="bg-subtle/60 text-left text-xs text-ink-2"><TableRow><TableHead className="px-3 py-2">分段</TableHead><TableHead className="px-3 py-2">持续时间</TableHead><TableHead className="px-3 py-2">电流</TableHead><TableHead className="px-3 py-2">分段峰值温升</TableHead><TableHead className="px-3 py-2">峰值时刻</TableHead></TableRow></TableHeader>
+        <TableBody>{result.segment_peaks.map(row => <TableRow key={row.segment} className="border-t border-line">
+          <TableCell className="px-3 py-2 tabular-nums">{row.segment}</TableCell><TableCell className="px-3 py-2 tabular-nums">{row.duration_s.toFixed(1)} s</TableCell>
+          <TableCell className="px-3 py-2 tabular-nums">{row.current_a.toFixed(1)} A</TableCell><TableCell className="px-3 py-2 font-medium tabular-nums">{row.temperature_rise_k.toFixed(2)} K</TableCell>
+          <TableCell className="px-3 py-2 tabular-nums">{row.peak_time_in_cycle_s.toFixed(1)} s</TableCell>
+        </TableRow>)}</TableBody>
+      </Table>
+    </div>
+    <Collapsible className="rounded-lg border border-line p-3">
+      <CollapsibleTrigger render={<Button type="button" variant="ghost" size="sm" />}>方法依据与适用限制</CollapsibleTrigger>
+      <CollapsibleContent className="px-2">
+        <p className="mt-2 text-sm text-ink-2">{result.method} · 插件 {record.run.plugin_version ?? '—'} · 方法 {record.run.method_version ?? '—'}</p>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-2">{result.limitations.map(item => <li key={item}>{item}</li>)}</ul>
+        <p className="mt-2 text-sm text-ink-2">阶跃响应来源：{record.input.response_source}；工况来源：{record.input.source}</p>
+      </CollapsibleContent>
+    </Collapsible>
+  </section>;
+}
+
+export function PeriodicRatingPage() {
+  const navigate = useNavigate();
+  const [circuitId, setCircuitId] = useState('');
+  const [referenceCurrent, setReferenceCurrent] = useState('');
+  const [initialCurrent, setInitialCurrent] = useState('');
+  const [resistanceRatio, setResistanceRatio] = useState('');
+  const [steadyRise, setSteadyRise] = useState('');
+  const [response, setResponse] = useState<ResponsePoint[]>([{ time_s: '0', rise_k: '0' }, { time_s: '', rise_k: '' }]);
+  const [segments, setSegments] = useState<LoadSegment[]>([{ duration_s: '', current_a: '' }]);
+  const [responseSource, setResponseSource] = useState('');
+  const [source, setSource] = useState('');
+  const [femArtifactText, setFemArtifactText] = useState('');
+  const [record, setRecord] = useState<PeriodicRatingRecord | null>(null);
+  const history = useQuery({ queryKey: ['periodic-rating-runs'], queryFn: () => api.op<PeriodicRatingRecord[]>('periodic-rating.list', {}) });
+  const mutation = useMutation({
+    mutationFn: () => {
+      const reference = numeric(referenceCurrent), initial = numeric(initialCurrent);
+      const ratio = numeric(resistanceRatio), rise = numeric(steadyRise);
+      if (!circuitId.trim() || reference === null || reference <= 0 || initial === null || initial < 0
+          || ratio === null || ratio <= 0 || ratio > 1 || rise === null || rise <= 0
+          || !responseSource.trim() || !source.trim()) {
+        throw new Error('请填写回路、参考电流、初始电流、电阻比、稳态焦耳温升和全部来源。');
+      }
+      const ratedResponse = response.map(row => ({ time_s: numeric(row.time_s), rise_k: numeric(row.rise_k) }));
+      if (ratedResponse.some(row => row.time_s === null || row.rise_k === null || !Number.isFinite(row.time_s) || !Number.isFinite(row.rise_k))) {
+        throw new Error('阶跃响应各节点必须填写有限的时间和温升数值。');
+      }
+      const points = ratedResponse as { time_s: number; rise_k: number }[];
+      if (points.length < 2 || points[0].time_s !== 0 || points[0].rise_k !== 0
+          || points.some((row, index) => index > 0 && (row.time_s <= points[index - 1].time_s || row.rise_k < points[index - 1].rise_k))
+          || Math.abs(points[points.length - 1].rise_k - rise) > 1e-6 * Math.max(rise, 1)) {
+        throw new Error('阶跃响应必须从(0 s, 0 K)开始，时间严格递增、温升不下降，末点等于声明稳态焦耳温升。');
+      }
+      const loadCycle = segments.map(row => ({ duration_s: numeric(row.duration_s), current_a: numeric(row.current_a) }));
+      if (!loadCycle.length || loadCycle.some(row => row.duration_s === null || row.duration_s <= 0 || row.current_a === null || row.current_a < 0
+          || !Number.isFinite(row.duration_s) || !Number.isFinite(row.current_a))) {
+        throw new Error('每个周期分段都必须填写正持续时间和非负有限电流。');
+      }
+      return api.op<PeriodicRatingRecord>('periodic-rating.run', {
+        circuit_id: circuitId.trim(), reference_current_a: reference, initial_current_a: initial,
+        initial_to_reference_resistance_ratio: ratio, steady_joule_rise_k: rise,
+        rated_response: points, load_cycle: loadCycle,
+        response_source: responseSource.trim(), source: source.trim(),
+      });
+    },
+    onSuccess: async made => { setRecord(made); await history.refetch(); },
+    onError: reportFailure,
+  });
+  const importFemArtifact = () => {
+    try {
+      const parsed = JSON.parse(femArtifactText) as Record<string, unknown>;
+      const value = (parsed['x-cablesim.emergency-input'] && typeof parsed['x-cablesim.emergency-input'] === 'object'
+        ? parsed['x-cablesim.emergency-input'] : parsed) as Record<string, unknown>;
+      if (value.schema_version !== 'cablesim.iec60853-emergency/1' || value.scope !== 'thermally_isolated_circuit') {
+        throw new Error('工件版本或热对象范围不匹配；请粘贴 cablesim.simulation 的 x-cablesim.emergency-input JSON。');
+      }
+      const points = value.rated_response;
+      if (!Array.isArray(points) || !points.length
+          || !points.every(point => point && typeof point === 'object'
+            && typeof (point as Record<string, unknown>).time_s === 'number'
+            && typeof (point as Record<string, unknown>).rise_k === 'number')) {
+        throw new Error('FEM 工件缺少有效的 rated_response 节点。');
+      }
+      const requiredNumbers = ['reference_current_a', 'initial_current_a', 'initial_to_reference_resistance_ratio', 'steady_joule_rise_k'];
+      if (requiredNumbers.some(key => typeof value[key] !== 'number')
+          || typeof value.circuit_id !== 'string' || typeof value.response_source !== 'string' || typeof value.source !== 'string') {
+        throw new Error('FEM 工件缺少参考电流、初始状态、稳态温升或来源字段。');
+      }
+      const steady = value.steady_joule_rise_k as number;
+      const rated = points as { time_s: number; rise_k: number }[];
+      if (rated.some((point, index) => point.time_s <= 0 || point.rise_k <= 0
+          || (index > 0 && (point.time_s <= rated[index - 1].time_s || point.rise_k < rated[index - 1].rise_k))
+          || point.rise_k > steady)) {
+        throw new Error('FEM 阶跃响应节点无效：时间必须递增、温升不得下降且不得超过稳态温升。');
+      }
+      if (Math.abs(rated[rated.length - 1].rise_k - steady) > 1e-6 * Math.max(steady, 1)) {
+        throw new Error('FEM 响应末点尚未达到声明稳态温升；周期响应不对未观测尾部外推，请先提供完整稳态末点。');
+      }
+      setRecord(null);
+      setCircuitId(value.circuit_id as string);
+      setReferenceCurrent(String(value.reference_current_a));
+      setInitialCurrent(String(value.initial_current_a));
+      setResistanceRatio(String(value.initial_to_reference_resistance_ratio));
+      setSteadyRise(String(steady));
+      setResponse([
+        { time_s: '0', rise_k: '0' },
+        ...rated.map(point => ({ time_s: String(point.time_s), rise_k: String(point.rise_k) })),
+      ]);
+      setResponseSource(value.response_source as string);
+      setSource(value.source as string);
+    } catch (error) {
+      reportFailure(error instanceof Error ? error : new Error(String(error)));
+    }
+  };
+  const addPoint = () => setResponse(rows => [...rows, { time_s: '', rise_k: '' }]);
+  const addSegment = () => setSegments(rows => [...rows, { duration_s: '', current_a: '' }]);
+  if (history.isPending) return <RatingFrame creating><EmptyState icon="status/pending" title="正在读取周期计算记录" description="读取本机保存的 IEC 60853 周期温升工件。" /></RatingFrame>;
+  return <RatingFrame creating>
+    <PageHeader trail={[{ label: '载流量工程', onClick: () => void navigate({ to: '/workbench', search: { list: true } }) }]}
+      title="周期负荷温升" actions={<><Badge variant="attention">IEC 60853 · 响应曲线子集</Badge><Button type="button" variant="outline" size="sm" onClick={() => void navigate({ to: '/emergency-rating' })}>应急负荷校核</Button></>} />
+    <div className="min-h-0 flex-1 overflow-auto px-4 pb-8 sm:px-6">
+      <div className="mx-auto grid w-full max-w-6xl gap-6 py-4 xl:grid-cols-2">
+        <form className="grid min-w-0 content-start gap-5" onSubmit={event => { event.preventDefault(); mutation.mutate(); }}>
+          <section className="grid gap-3 border-b border-line pb-5">
+            <div>
+              <h2 className="m-0 text-base font-semibold">导入 FEM 热响应工件</h2>
+              <p className="mt-1 text-sm text-ink-2">将 cablesim.simulation 的 x-cablesim.emergency-input 工件粘贴到这里，载入真实仿真阶跃响应；只有响应末点达到声明稳态温升时才接受。</p>
+            </div>
+            <Textarea rows={4} value={femArtifactText} onChange={event => setFemArtifactText(event.target.value)}
+              placeholder="粘贴 x-cablesim.emergency-input JSON 工件或其 artifact 对象" />
+            <div><Button type="button" variant="outline" size="sm" disabled={!femArtifactText.trim()} onClick={importFemArtifact}>导入 FEM 响应工件</Button></div>
+          </section>
+          <section className="grid gap-3 border-b border-line pb-5">
+            <div><h2 className="m-0 text-base font-semibold">参考热响应</h2><p className="mt-1 text-sm text-ink-2">输入同一回路、同一参考电流下有来源的单位阶跃温升响应。不会根据电缆结构自动猜测热网络。</p></div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-2"><Label htmlFor="periodic-circuit">回路标识</Label><Input id="periodic-circuit" placeholder="例如 circuit/c1" value={circuitId} onChange={event => setCircuitId(event.target.value)} /></div>
+              <NumberField id="periodic-reference" label="参考电流" unit="A" value={referenceCurrent} onChange={setReferenceCurrent} />
+              <NumberField id="periodic-initial" label="初始稳态电流" unit="A" value={initialCurrent} onChange={setInitialCurrent} />
+              <NumberField id="periodic-resistance" label="初始 / 参考电阻比" unit="—" value={resistanceRatio} onChange={setResistanceRatio} />
+              <NumberField id="periodic-rise" label="参考电流稳态焦耳温升" unit="K" value={steadyRise} onChange={setSteadyRise} />
+            </div>
+            <div className="flex items-center justify-between gap-2"><h3 className="m-0 text-sm font-semibold">阶跃响应节点</h3><Button type="button" variant="outline" size="sm" disabled={response.length >= 2000} onClick={addPoint}><Icon name="action/add" data-icon="inline-start" />添加节点</Button></div>
+            {response.map((row, index) => <div key={index} className="flex items-end gap-2">
+              <NumberField id={'response-time-' + index} label={index === 0 ? '时间' : '时间'} unit="s" value={row.time_s}
+                onChange={value => setResponse(rows => rows.map((item, i) => i === index ? { ...item, time_s: value } : item))} />
+              <NumberField id={'response-rise-' + index} label="温升" unit="K" value={row.rise_k}
+                onChange={value => setResponse(rows => rows.map((item, i) => i === index ? { ...item, rise_k: value } : item))} />
+              <Button type="button" variant="ghost" size="sm" disabled={response.length <= 2} onClick={() => setResponse(rows => rows.filter((_, i) => i !== index))}>移除</Button>
+            </div>)}
+            <div className="grid gap-2"><Label htmlFor="periodic-response-source">阶跃响应来源</Label><Input id="periodic-response-source" value={responseSource} onChange={event => setResponseSource(event.target.value)} placeholder="厂家暂态试验、已验证热网络、标准附录算例等" /></div>
+          </section>
+          <section className="grid gap-3 border-b border-line pb-5">
+            <div className="flex items-center justify-between gap-2"><div><h2 className="m-0 text-base font-semibold">周期负荷</h2><p className="mt-1 text-sm text-ink-2">按一个完整周期顺序填写各段有效值电流和持续时间。</p></div><Button type="button" variant="outline" size="sm" disabled={segments.length >= 100} onClick={addSegment}><Icon name="action/add" data-icon="inline-start" />添加分段</Button></div>
+            {segments.map((row, index) => <div key={index} className="flex items-end gap-2">
+              <NumberField id={'segment-duration-' + index} label={'第 ' + (index + 1) + ' 段持续时间'} unit="s" value={row.duration_s}
+                onChange={value => setSegments(rows => rows.map((item, i) => i === index ? { ...item, duration_s: value } : item))} />
+              <NumberField id={'segment-current-' + index} label="负荷电流" unit="A" value={row.current_a}
+                onChange={value => setSegments(rows => rows.map((item, i) => i === index ? { ...item, current_a: value } : item))} />
+              <Button type="button" variant="ghost" size="sm" disabled={segments.length <= 1} onClick={() => setSegments(rows => rows.filter((_, i) => i !== index))}>移除</Button>
+            </div>)}
+          </section>
+          <section className="grid gap-3">
+            <div><h2 className="m-0 text-base font-semibold">工况来源与计算</h2><p className="mt-1 text-sm text-ink-2">保存参考响应、初始状态和周期负荷的依据；结果只用于温升响应复核。</p></div>
+            <div className="grid gap-2"><Label htmlFor="periodic-source">工况及参数来源</Label><Input id="periodic-source" value={source} onChange={event => setSource(event.target.value)} placeholder="项目编号、试验报告、热模型版本、负荷曲线来源" /></div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? <><Icon name="status/pending" />正在计算</> : <><Icon name="action/play" />计算周期稳态温升</>}</Button>
+              <span className="text-xs text-ink-2">不输出周期载流量或过负荷许可。</span>
+            </div>
+          </section>
+        </form>
+        <aside className="grid min-w-0 content-start gap-5">
+          {record ? <Summary record={record} /> : <div className="rounded-xl border border-line p-5">
+            <h2 className="m-0 text-base font-semibold">方法边界</h2>
+            <p className="mt-2 text-sm text-ink-2">基于给定单位阶跃温升响应的有限记忆线性叠加，按完整周期的负荷跳变计算周期稳态温升。</p>
+            <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink-2">
+              <li>阶跃响应必须从(0 s, 0 K)开始，并以声明稳态温升结束。</li>
+              <li>只支持热独立回路，不自动推导电缆或管内热网络。</li>
+              <li>不输出周期载流量、应急过负荷许可或短路热稳定结论。</li>
+            </ul>
+            <Badge variant="attention" className="mt-4">独立公开基准复算尚未完成</Badge>
+          </div>}
+          <div className="grid gap-2">
+            <div className="flex items-center justify-between"><h2 className="m-0 text-sm font-semibold">最近周期计算</h2><Button type="button" variant="ghost" size="sm" onClick={() => void history.refetch()}>刷新</Button></div>
+            {(history.data ?? []).slice(0, 8).map(item => <Button key={item.id} type="button" onClick={() => setRecord(item)}
+              variant="outline" className="h-auto w-full justify-between gap-3 whitespace-normal rounded-lg px-3 py-2 text-left">
+              <span className="min-w-0"><span className="block truncate text-sm font-medium">{item.input.circuit_id}</span><span className="block text-xs text-ink-2">{dateText(item.created)}</span></span>
+              <span className="shrink-0 text-sm font-semibold tabular-nums">{item.result.peak_temperature_rise_k.toFixed(2)} K</span>
+            </Button>)}
+            {!history.data?.length && <p className="m-0 text-sm text-ink-2">暂无保存的周期计算记录。</p>}
+          </div>
+        </aside>
+      </div>
+    </div>
+  </RatingFrame>;
+}

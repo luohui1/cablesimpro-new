@@ -49,6 +49,9 @@ export async function verifyTypeGeometryInput({ page, expect, base, api, capture
   async function openAgent() {
     await activate(tabs().getByRole('tab', { name: 'Agent', exact: true }));
     await expect(page.locator('.type-agent-panel .agent-panel')).toBeVisible();
+    const frame = page.locator('.type-agent-panel iframe.agent-embed');
+    await expect(frame, 'Agent 导航必须打开真实融合界面').toBeVisible();
+    await expect(frame.contentFrame().getByRole('textbox', { name: '给 Agent 的消息', exact: true })).toBeVisible();
     await settlePaint();
     await expect(tabs().getByRole('tab', { name: 'Agent', exact: true })).toHaveAttribute('aria-selected', 'true');
   }

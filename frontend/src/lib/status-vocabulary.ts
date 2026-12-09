@@ -12,7 +12,7 @@ export const TASK_NAMES: Readonly<Record<string, string>> = {
   hybrid: '混合载流量', 'transient-temperature': '暂态温升', 'sheath-losses': '护套损耗',
   'electrothermal-steady': '电热耦合', 'thermal-field': '温度场',
   electrical: '电气参数', 'short-circuit': '短路容量', dimensions: '标准核对',
-  'concentric-model': '结构推导', 'iec60853-emergency': '应急载流量',
+  'concentric-model': '结构推导', 'iec60853-emergency': '应急载流量', 'iec60853-periodic': '周期负荷温升', 'air-rating': '空气敷设载流量',
 };
 export function taskName(definition: { task?: string | null; driver?: { kind?: string; cases?: unknown[] }; method?: { capability?: string } }, fallback = '计算') {
   const driver = definition.driver?.kind || '';

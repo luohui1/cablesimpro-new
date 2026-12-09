@@ -1,7 +1,7 @@
 {
   "schema": "cablesim.plugin/2",
   "id": "cablesim.simulation",
-  "version": "1.7.2",
+  "version": "1.7.3",
   "name": "电缆有限元仿真",
   "description": "多区域稳态导热与GetDP时谐涡流、Elmer稳态/瞬态热适配，使用统一问题、网格和复现工件。",
   "icon": "assets/icon.svg",
@@ -2214,8 +2214,8 @@
     },
     {
       "path": "src/host-dependencies.json",
-      "sha256": "019f612d55f1b2e80474254c8a32e45b86351509b704ca9f1509d75a5b8856f9",
-      "size_bytes": 5967
+      "sha256": "cd31373e4637920a7d3669ac02da9a4beb6a2ba5d49cb3203c0cef8158a1cbb2",
+      "size_bytes": 6152
     }
   ]
 }

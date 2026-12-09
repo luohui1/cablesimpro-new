@@ -7,6 +7,7 @@ import { fauxAssistantMessage, fauxText, fauxToolCall, type TranscriptContext } 
 import { plainText, splitAttachments } from '../host/chat-view.ts';
 import { scriptedModel, toolText } from './support.ts';
 import type { FlowState } from './fusion-scripts.ts';
+import { ImportDeclarationPages } from './import-declaration-pages.ts';
 
 type Faux = Awaited<ReturnType<typeof scriptedModel>>['faux'];
 type Reply = (context: TranscriptContext) => ReturnType<typeof fauxAssistantMessage>;
@@ -65,6 +66,7 @@ export function installStructureImport(faux: Faux, input: { workspace: string; s
   let previewDetailDigest = '';
   let firstRowPath = '';
   let detailPages = 0;
+  let declarationPages: ImportDeclarationPages;
   const finish: Reply = context => {
     const saved = data(context);
     assert.ok(saved && state.typeId, 'the imported type can be read in its own adopted scope');
@@ -150,14 +152,10 @@ export function installStructureImport(faux: Faux, input: { workspace: string; s
     return readPreviewCount();
   };
   const afterDeclaration: Reply = context => {
-    const saved = data(context);
-    assert.equal(saved.resource.kind, 'upload');
-    assert.equal(saved.resource.upload_id, state.upload!.upload_id);
-    assert.equal(saved.resource.sha256, state.upload!.sha256, 'read the declaration from the same accepted original workbook');
-    assert.match(saved.source.response_digest, /^[0-9a-f]{64}$/);
-    const declaration = saved.page.value;
+    const { next, declaration } = declarationPages.accept(data(context));
+    if (next) return advance(faux, state, afterDeclaration, next.tool, next.arguments);
     assert.equal(declaration?.table, 'three-core');
-    assert.ok(declaration.mapping && declaration.series, 'read the complete actual declaration before preparing the preview');
+    assert.ok(declaration?.mapping && declaration.series, 'read the complete actual declaration before preparing the preview');
     const { table: _table, ...request } = structuredClone(declaration);
     request.series.name = input.seriesName;
     return advance(faux, state, afterPreview, 'propose_structure_preview', { workspace_id: input.workspace,
@@ -186,6 +184,8 @@ export function installStructureImport(faux: Faux, input: { workspace: string; s
     assert.equal(args.kind, 'upload');
     assert.equal(args.id, state.upload.upload_id);
     assert.match(args.view, /^\/declarations\/\d+$/);
+    declarationPages = new ImportDeclarationPages({ workspace: input.workspace, upload: state.upload.upload_id,
+      sha256: state.upload.sha256 }, declaration.next_read);
     return advance(faux, state, afterDeclaration, declaration.next_read.tool, args);
   };
   const afterAttachment: Reply = context => {

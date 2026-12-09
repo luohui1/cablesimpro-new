@@ -11,27 +11,9 @@ import { installReadinessObserver, waitForPageReady } from './page-readiness.mjs
 // screenshot: a blob URL or a loaded iframe can still be an entirely dark shell.
 // Pillow is already pinned by the same backend environment as isolated-e2e.
 async function pdfPaperPaint(png) {
-  const source = `import io,json,sys
-from PIL import Image
-im=Image.open(io.BytesIO(sys.stdin.buffer.read())).convert('L')
-w,h=im.size
-p=im.load()
-# Exclude the native toolbar, thumbnail rail and right scrollbar. Require both
-# a substantial paper surface and text-like ink surrounded by that paper.
-x0,x1=int(w*.45),w-24
-y0,y1=64,h-12
-white=ink=rows=total=0
-for y in range(y0+4,y1-4,2):
-    line=0
-    for x in range(x0+4,x1-4,2):
-        total+=1
-        if p[x,y]>235: white+=1
-        elif p[x,y]<150 and sum(p[x+dx,y+dy]>235 for dx,dy in ((-3,0),(3,0),(0,-3),(0,3),(-3,-3),(3,-3),(-3,3),(3,3)))>=6:
-            ink+=1; line+=1
-    if line>=2: rows+=1
-print(json.dumps({'width':w,'height':h,'whiteFraction':white/max(total,1),'inkPixels':ink,'inkRows':rows,'painted':white/max(total,1)>=.3 and ink>=100 and rows>=10}))`;
   return new Promise((resolve, reject) => {
-    const child = spawn(process.env.E2E_PYTHON || process.env.PYTHON || 'python', ['-c', source], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.env.E2E_PYTHON || process.env.PYTHON || 'python',
+      [path.join(repositoryRoot, 'frontend/scripts/pdf_paper_paint.py')], { stdio: ['pipe', 'pipe', 'pipe'] });
     const output = [], errors = [];
     child.stdout.on('data', value => output.push(value));
     child.stderr.on('data', value => errors.push(value));
@@ -735,7 +717,7 @@ await walkthrough('research', async ({ page, context, expect, base, api, choose,
       try {
         await frame.scrollIntoViewIfNeeded();
         await expect.poll(async () => {
-          screenshot = await frame.screenshot({ animations: 'disabled' });
+          screenshot = await frame.screenshot({ animations: 'disabled', scale: 'css' });
           pixels = await pdfPaperPaint(screenshot);
           attempts.push({ elapsedMs: Date.now() - started, ...pixels });
           return pixels.painted;
@@ -749,7 +731,7 @@ await walkthrough('research', async ({ page, context, expect, base, api, choose,
       expect(await frame.getAttribute('src')).toBe(binding.src);
       expect(new URL(page.url()).searchParams.get('run')).toBe(second.id);
       expect(new URL(page.url()).searchParams.get('delivery') || '').toBe('');
-      const finalScreenshot = await frame.screenshot({ animations: 'disabled' });
+      const finalScreenshot = await frame.screenshot({ animations: 'disabled', scale: 'css' });
       const finalPixels = await pdfPaperPaint(finalScreenshot);
       await fs.writeFile(path.join(out, 'calculation-book-preview-' + tag + '.png'), finalScreenshot);
       Object.assign(report.pdfPreviews.at(-1), { finalPixels,

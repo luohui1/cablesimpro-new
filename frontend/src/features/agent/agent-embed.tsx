@@ -10,11 +10,16 @@ const PAGE = '/agent-app/fusion.html';
 type Theme = 'light' | 'dark';
 interface SidecarStatus { agent: { configured: boolean; model?: string; provider?: string; hint?: string } }
 
-async function sidecarStatus(signal?: AbortSignal): Promise<SidecarStatus> {
+export async function sidecarStatus(signal?: AbortSignal): Promise<SidecarStatus> {
   const response = await fetch('/agent-sidecar/api/status', { signal }).catch(() => null);
   if (!response) throw new Error('连不上本平台的服务，请确认它仍在运行，再重试。');
   const body = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(body?.error?.message || `Agent 对话服务尚未启动（${response.status}）。请启动对话服务后重试。`);
+  if (!response.ok) {
+    const code = body?.error?.code;
+    if (code === 'AGENT_SIDECAR_DISABLED') throw new Error('Agent 对话服务尚未启用，暂时无法使用。服务启用后可重试。');
+    if (code === 'SIDECAR_UNREACHABLE') throw new Error('暂时无法连接 Agent 对话服务，请稍后重试。');
+    throw new Error(body?.error?.message || `Agent 对话服务尚未启动（${response.status}）。请启动对话服务后重试。`);
+  }
   const page = await fetch(PAGE, { method: 'HEAD', signal }).catch(() => null);
   if (!page?.ok) throw new Error('Agent 对话界面尚未准备好。请重新运行启动器，完成界面构建后重试。');
   return body as SidecarStatus;

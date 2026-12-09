@@ -9,8 +9,8 @@ import type { Metadata } from 'next';
 import { Provider } from '@/components/provider';
 
 export const metadata: Metadata = {
-  title: { template: '%s | CableSimPro 文档', default: 'CableSimPro 文档' },
-  description: '电缆载流量计算、电缆设计、电缆仿真与 Agent：安装、使用、方法依据与结果解读。',
+  title: { template: '%s | Cable Studio 文档', default: 'Cable Studio 文档中心' },
+  description: '电缆型号、载流量校核与交付手册。包含 Cable Studio 日常流程、Agent 审阅、工程依据和旧平台参考。',
 };
 
 export default function Layout({ children }: LayoutProps<'/'>) {

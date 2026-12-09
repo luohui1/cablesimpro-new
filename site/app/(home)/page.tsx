@@ -1,176 +1,111 @@
-import { ArrowRight } from 'lucide-react';
+import { ArrowDownRight, ArrowRight, ArrowUpRight } from 'lucide-react';
 import Link from 'next/link';
 
-import catalog from '@/.generated/plugins.json';
-import { primaryButton, secondaryButton } from '@/components/landing/buttons';
-import { Hero } from '@/components/landing/hero';
-import { CountUp, PixelWordmark, Reveal } from '@/components/landing/motion-bits';
-import { RulerBar } from '@/components/landing/ruler-bar';
-import { ScreenshotTabs } from '@/components/landing/screenshot-tabs';
-import { AiSection, CoreLines, DeployAndDocs, PluginWall, StandardsTicker, ThermalSection } from '@/components/landing/sections';
-import { SourceChain } from '@/components/landing/source-chain';
 import { VideoShowcase } from '@/components/video-player';
-import importMapping from '@/src/assets/screenshots/factory/import-mapping.webp';
-import specPdf from '@/src/assets/screenshots/factory/spec-pdf.webp';
-import typeRating from '@/src/assets/screenshots/factory/type-rating-table.webp';
-import compare from '@/src/assets/screenshots/research/compare.webp';
-import resultBase from '@/src/assets/screenshots/research/result-base.webp';
+import { studioDocs } from '@/lib/studio-nav';
+import sheet from './studio-home.module.css';
 
-const sections = [
-  { label: '文档总览', href: '/docs/' },
-  { label: '制造企业入门', href: '/docs/quickstart/factory/' },
-  { label: '科研院所入门', href: '/docs/quickstart/research/' },
-  { label: '安装与部署', href: '/docs/install/' },
-  { label: 'Agent 实操', href: '/docs/guide/agent/' },
-  { label: '方法与依据', href: '/docs/methods/' },
-];
+const reference = [
+  ['旧版工作台', '/docs/guide/', '旧界面的操作方式与完整示例。'],
+  ['方法与依据', '/docs/methods/', '标准条款、方法适用范围和验证算例。'],
+  ['插件规范', '/docs/develop/', '插件契约、清单、声明式示例与宿主参考。'],
+] as const;
 
-const points = [
-  '结构数据导入：支持厂家结构表与 PDF 技术资料，按产品标准逐项核对结构尺寸与导体电阻。',
-  '计算与仿真对照：IEC 60287 解析计算与有限元热仿真结果相互校核。',
-  '输入完整性校验：必需数据缺失或超出方法适用范围时终止计算并列明原因，不以默认值替代。',
-];
-
-const shots = [
-  { label: '结构表导入', src: importMapping, alt: '结构表导入：列映射' },
-  { label: '载流量研究', src: resultBase, alt: '载流量研究：敷设截面、工况输入与允许电流' },
-  { label: '型号载流量表', src: typeRating, alt: '型号载流量表' },
-  { label: '规格书', src: specPdf, alt: '规格书 PDF 中的载流量表页' },
-  { label: '运行对比', src: compare, alt: '两次运行的对比' },
-];
-
-// 数字在构建时从插件清单（plugins/*/plugin.json）统计，不手写
-const pluginList = catalog.plugins as unknown as {
-  id: string;
-  name: string;
-  version: string;
-  capabilities: { validation: { cases: unknown[] } }[];
-}[];
-let capabilityCount = 0;
-let caseCount = 0;
-for (const plugin of pluginList) {
-  capabilityCount += plugin.capabilities.length;
-  for (const capability of plugin.capabilities) caseCount += capability.validation.cases.length;
+function SectionDrawing() {
+  return (
+    <figure className={sheet.drawing}>
+      <div className={sheet.drawingLabel}><span>FIG. 01</span><span>三芯电缆 · 结构示意</span></div>
+      <svg viewBox="0 0 400 290" role="img" aria-label="三芯电缆断面示意：铜色导体外是绝缘层和屏蔽层，三芯外是护套。">
+        <defs>
+          <pattern id="studio-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+            <path d="M20 0H0v20" fill="none" stroke="#31454a" strokeWidth="0.8" />
+          </pattern>
+          <g id="studio-core">
+            <circle r="35" fill="#23383c" stroke="#a1b6b1" strokeWidth="1.3" />
+            <circle r="29" fill="#7d918d" fillOpacity=".18" stroke="#a1b6b1" strokeWidth=".8" />
+            <circle r="19" fill="#553c2d" stroke="#e59a68" strokeWidth="1.2" />
+            <g fill="none" stroke="#eeb28b" strokeWidth=".75">
+              <circle r="5" />
+              <circle cx="10" r="5" /><circle cx="-10" r="5" />
+              <circle cx="5" cy="8.7" r="5" /><circle cx="-5" cy="8.7" r="5" />
+              <circle cx="5" cy="-8.7" r="5" /><circle cx="-5" cy="-8.7" r="5" />
+            </g>
+          </g>
+        </defs>
+        <path fill="url(#studio-grid)" d="M0 0h400v290H0z" />
+        <path d="M28 142h344M201 27v231" fill="none" stroke="#53676a" strokeDasharray="3 5" />
+        <circle cx="201" cy="143" r="108" fill="none" stroke="#526a6b" strokeDasharray="3 6" />
+        <circle cx="201" cy="143" r="93" fill="#172b31" stroke="#afc1bb" strokeWidth="2.2" />
+        <circle cx="201" cy="143" r="84" fill="#1d3238" stroke="#6a8280" strokeWidth="4" />
+        <circle cx="201" cy="143" r="77" fill="none" stroke="#a1b6b1" strokeWidth=".8" />
+        <use href="#studio-core" x="201" y="104" /><use href="#studio-core" x="165" y="168" /><use href="#studio-core" x="237" y="168" />
+        <path d="M201 104 285 66h48M137 161l-48 16H51M274 201l45 33h38" fill="none" stroke="#e5a275" strokeWidth="1" />
+        <g fill="#e5a275"><circle cx="201" cy="104" r="2.6" /><circle cx="137" cy="161" r="2.6" /><circle cx="274" cy="201" r="2.6" /></g>
+        <g fill="#ecdfd1" fontSize="11" fontFamily="system-ui, sans-serif">
+          <text x="293" y="60">导体</text><text x="48" y="170">屏蔽层</text><text x="324" y="228">护套</text>
+        </g>
+        <path d="M108 258h186m-186-5v10m186-10v10" stroke="#869d9b" />
+      </svg>
+      <figcaption><span>型号版次 → 工况 → 运行记录</span><span>不按比例</span></figcaption>
+    </figure>
+  );
 }
-const tiles = pluginList.map((plugin) => ({
-  id: plugin.id,
-  name: plugin.name,
-  version: plugin.version,
-  capabilities: plugin.capabilities.length,
-}));
-const stats = [
-  { value: pluginList.length, label: '第一方插件' },
-  { value: capabilityCount, label: '计算与核对能力' },
-  { value: caseCount, label: '验证算例' },
-];
 
 export default function HomePage() {
   return (
-    <main className="w-full overflow-x-clip">
-      <Hero />
-      <RulerBar sections={sections} />
-      <StandardsTicker />
-
-      {/* 是什么 */}
-      <section className="mx-auto max-w-[1400px] px-6 py-20 md:py-24">
-        <Reveal>
-          <h2 className="font-display text-[34px] leading-snug text-balance sm:text-[46px]">
-            面向<span className="whitespace-nowrap text-brand">电缆制造企业</span>与
-            <span className="whitespace-nowrap text-brand">科研院所</span>的<span className="whitespace-nowrap">工程计算平台。</span>
-          </h2>
-          <ul className="mt-8 space-y-3 text-base text-fd-foreground/85">
-            {points.map((point) => (
-              <li key={point} className="flex items-start gap-3">
-                <span className="mt-[10px] size-1.5 shrink-0 rotate-45 bg-brand" />
-                {point}
-              </li>
-            ))}
-          </ul>
-        </Reveal>
-        <Reveal className="mt-14 grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)]" delay={0.1}>
-          <ScreenshotTabs shots={shots} />
-          <SourceChain />
-        </Reveal>
-      </section>
-
-      {/* 实机操作演示视频（4 支完整走查，按需加载） */}
-      <section id="walkthroughs" className="scroll-mt-20 border-y border-fd-foreground/60 bg-fd-card">
-        <div className="mx-auto max-w-[1400px] px-6 py-20 md:py-24">
-          <Reveal>
-            <p className="inline-flex items-center gap-2 border border-fd-foreground/70 bg-fd-background px-2.5 py-0.5 font-mono text-xs">
-              <span className="size-1.5 rotate-45 bg-brand" />
-              实机操作走查 · 中文配音与字幕
-            </p>
-            <h2 className="mt-5 font-display text-[34px] leading-snug text-balance sm:text-[46px]">
-              四条实机流程，<span className="whitespace-nowrap text-brand">逐项还原工程现场</span>。
-            </h2>
-            <p className="mt-4 max-w-2xl text-lg leading-relaxed text-fd-muted-foreground">
-              全部画面录制自随安装包发布的示例工程库，数值均由真实插件当场求解；点击任意页签即可按需播放对应实操演示。
-            </p>
-          </Reveal>
-          <Reveal className="mt-12" delay={0.08}>
-            <VideoShowcase />
-          </Reveal>
-        </div>
-      </section>
-
-      <div className="pt-20 md:pt-24">
-        <CoreLines />
-      </div>
-      <AiSection />
-
-      {/* 插件与核对：反色色带 */}
-      <section className="border-y border-fd-foreground/60 bg-fd-foreground text-fd-background">
-        <div className="mx-auto grid max-w-[1400px] gap-10 px-6 py-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)] lg:items-end">
-          <Reveal>
-            <h2 className="font-display text-[34px] leading-snug sm:text-[44px]">
-              计算方法<span className="text-brand-invert">插件化</span>，
-              <br />
-              逐项封签，逐项验证。
-            </h2>
-          </Reveal>
-          <Reveal className="grid grid-cols-3 border border-fd-background/25" delay={0.1}>
-            {stats.map((item, index) => (
-              <div key={item.label} className={index > 0 ? 'border-l border-fd-background/25 px-4 py-6 sm:px-6' : 'px-4 py-6 sm:px-6'}>
-                <CountUp value={item.value} className="font-pixel text-5xl tabular-nums text-brand-invert sm:text-7xl" />
-                <p className="mt-3 text-xs text-balance text-fd-background/70 sm:text-sm">{item.label}</p>
-              </div>
-            ))}
-          </Reveal>
-        </div>
-        <div className="mx-auto max-w-[1400px] px-6 pb-16">
-          <Reveal>
-            <PluginWall plugins={tiles} />
-          </Reveal>
-        </div>
-      </section>
-
-      <ThermalSection />
-      <DeployAndDocs />
-
-      {/* 收尾 */}
-      <section className="border-t border-fd-foreground/60">
-        <div className="mx-auto max-w-[1400px] px-6 pb-6 pt-20 text-center md:pt-24">
-        <Reveal>
-          <h2 className="font-display text-[34px] leading-snug text-balance sm:text-[46px]">
-            <span className="whitespace-nowrap">从典型业务流程</span>
-            <span className="whitespace-nowrap">开始使用。</span>
-          </h2>
-          <div className="mt-9 flex flex-wrap justify-center gap-4">
-            <Link href="/docs/quickstart/factory/" className={primaryButton}>
-              电缆制造：结构表至规格书
-              <ArrowRight className="size-4" />
-            </Link>
-            <Link href="/docs/quickstart/research/" className={secondaryButton}>
-              科研计算：工程至计算书
-            </Link>
+    <main className={sheet.page}>
+      <section className={sheet.hero} aria-labelledby="studio-title">
+        <div>
+          <p className={sheet.kicker}>CABLESIMPRO <span>/</span> 工程手册</p>
+          <h1 id="studio-title">Cable Studio<span>文档中心</span></h1>
+          <p className={sheet.intro}>从电缆型号到载流量校核，再到交付文件。每一步都能回到所用的版次、工况和计算依据。</p>
+          <div className={sheet.actions}>
+            <Link href="/docs/studio/start/" className={sheet.primary}>开始使用 <ArrowRight size={17} aria-hidden /></Link>
+            <Link href="/docs/" className={sheet.textLink}>浏览全部文档 <ArrowUpRight size={15} aria-hidden /></Link>
           </div>
-        </Reveal>
         </div>
+        <SectionDrawing />
       </section>
-      <div className="mt-10 overflow-hidden pb-4">
-        <PixelWordmark text="CableSimPro" />
-      </div>
+
+      <section className={sheet.chapter} aria-labelledby="studio-paths">
+        <div className={sheet.sectionLead}>
+          <p className={sheet.kicker}>01 <span>/</span> 工作流程</p>
+          <h2 id="studio-paths">你今天要做什么？</h2>
+          <p>从实际任务进入手册。工作台和 Agent 使用同一份工程数据。</p>
+        </div>
+        <ul className={sheet.paths}>
+          {studioDocs.map((entry) => (
+            <li key={entry.id}>
+              <Link href={entry.url}>
+                <span className={sheet.routeCode}>{entry.code}</span>
+                <span><strong>{entry.title}</strong><small>{entry.note}</small></span>
+                <ArrowUpRight size={19} aria-hidden />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className={sheet.chapter} aria-labelledby="reference-library">
+        <div className={sheet.sectionLead}>
+          <p className={sheet.kicker}>02 <span>/</span> 参考资料</p>
+          <h2 id="reference-library">方法、规范和旧版资料</h2>
+          <p>旧站页面和链接路径保留；旧版画面不代表 Studio 当前的界面或能力。</p>
+        </div>
+        <div className={sheet.references}>
+          {reference.map(([label, href, description]) => (
+            <Link key={href} href={href}>
+              <strong>{label} <ArrowUpRight size={15} aria-hidden /></strong>
+              <small>{description}</small>
+            </Link>
+          ))}
+        </div>
+        <details id="walkthroughs" className={sheet.archive}>
+          <summary>观看旧平台实机演示 <ArrowDownRight size={17} aria-hidden /></summary>
+          <p>四支旧版视频仍可作流程参考。新界面的操作步骤以 Studio 手册为准。</p>
+          <VideoShowcase />
+        </details>
+      </section>
     </main>
   );
 }
