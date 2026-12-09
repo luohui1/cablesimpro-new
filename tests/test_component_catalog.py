@@ -42,7 +42,11 @@ def test_registry_rejects_duplicate_versions_and_missing_versions():
 
 def test_component_requires_explicit_material_and_valid_role_geometry():
     with pytest.raises(ValueError):
-        definition(material="").model_validate({})
+        CableComponentDefinition(
+            component_id="component/conductor-round", version="not-a-version", name="圆铜导体",
+            family="electrical", semantic_role="conductor", geometry_capability="solid_round",
+            material_ref="material/cu", source={"kind":"engineer","reference":"图纸"},
+        )
     with pytest.raises(ValueError, match="几何能力"):
         CableComponentDefinition(
             component_id="component/insulation", version="1.0.0", name="绝缘",
@@ -59,3 +63,18 @@ def test_dimensions_are_positive_si_values_and_core_target_is_explicit():
             material_ref="material/xlpe", dimensions_m={"thickness":0},
             source={"kind":"engineer","reference":"drawing"},
         )
+
+
+def test_assembly_resolves_material_and_core_references_without_mutating_snapshot():
+    registry = ComponentRegistry([definition()])
+    instance = registry.snapshot("component/conductor-round", "1.0.0",
+        instance_id="component-instance/core-1/conductor", target="core", core_id="core/1")
+    result = validate_component_assembly(registry, [instance],
+        material_ids={"material/cu"}, core_ids={"core/1"})
+    assert result[0].definition_digest == instance.definition_digest
+    with pytest.raises(ValueError, match="材料不存在"):
+        validate_component_assembly(registry, [instance],
+            material_ids=set(), core_ids={"core/1"})
+    with pytest.raises(ValueError, match="线芯不存在"):
+        validate_component_assembly(registry, [instance],
+            material_ids={"material/cu"}, core_ids=set())
