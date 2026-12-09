@@ -279,8 +279,10 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
     await capture('series-revise');
     await page.getByRole('button', { name: /^保存为第 2 版草稿/ }).click();
     await page.getByRole('button', { name: /^保存为第 2 版草稿/ }).waitFor({ state: 'detached' });
+    await tab('参数');
+    await openDetails(/^分层结构/);
     await page.getByText('已改', { exact: true }).first().waitFor();
-    await page.getByRole('button', { name: '计算与核对', exact: true }).click();
+    await page.getByRole('button', { name: '计算与核对', exact: true }).first().click();
     await tab('标准核对');
     await page.locator('dl dd').nth(1).filter({ hasText: '3' }).waitFor({ timeout: 240_000 });
     // The three cores fail the same requirement: it is listed once, says so, and names its clause.
@@ -302,6 +304,7 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
 
     // ---- History: version 1 is still there, as it was ----
     await tab('版本与文件');
+    await openDetails(/^版本记录/);
     await page.getByRole('row', { name: /^第 1 版/ }).click();
     await page.getByText('正在查看第 1 版（历史）').waitFor();
     await capture('series-history');
