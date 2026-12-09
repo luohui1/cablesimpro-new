@@ -54,6 +54,17 @@ class RoleRequest(BaseModel):
     role: str
 
 
+class ResolveUsageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: str
+
+    @model_validator(mode="after")
+    def validate_decision(self):
+        if self.decision not in ("charge_reserved", "release_reserved"):
+            raise ValueError("decision must be charge_reserved or release_reserved")
+        return self
+
+
 class ChatMessage(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: str
@@ -372,7 +383,8 @@ def create_app(settings=None, *, engine=None, start_worker=True):
                     "ai_output_tokens": ("token", Decimal(body.max_tokens))}
         task = Task(id=task_id, tenant_id=context.tenant.id, user_id=context.user.id, kind="ai",
                     status="created", idempotency_key=idempotency_key,
-                    request_metadata={"model": model, "max_tokens": body.max_tokens, "request_sha256": request_digest})
+                    request_metadata={"model": model, "max_tokens": body.max_tokens, "request_sha256": request_digest,
+                                      "quota_reservation": {resource: str(value) for resource, (unit, value) in reserves.items()}})
         session.add(task)
         try:
             session.flush()
@@ -392,11 +404,15 @@ def create_app(settings=None, *, engine=None, start_worker=True):
         try:
             response, usage = await provider.complete(model=model, messages=messages, max_tokens=body.max_tokens)
         except ProviderError as exc:
-            for resource, (unit, value) in reserves.items():
-                ledger.release(session, tenant_id=context.tenant.id, user_id=context.user.id, resource=resource, unit=unit,
-                    reserved_value=value, idempotency_key=f"{task_id}:release:{resource}", task_id=task_id, reason="provider_failed")
             task = session.get(Task, task_id)
-            task.status, task.error_code = "failed", "AI_PROVIDER_ERROR"
+            if exc.uncertain:
+                task.status, task.error_code = "reconciliation_required", "AI_USAGE_UNKNOWN"
+                task.result_metadata = {"message": exc.message, "reconciliation_required": True}
+            else:
+                for resource, (unit, value) in reserves.items():
+                    ledger.release(session, tenant_id=context.tenant.id, user_id=context.user.id, resource=resource, unit=unit,
+                        reserved_value=value, idempotency_key=f"{task_id}:release:{resource}", task_id=task_id, reason="provider_failed")
+                task.status, task.error_code = "failed", "AI_PROVIDER_ERROR"
             session.commit()
             raise HTTPException(exc.status, exc.message) from None
 
@@ -521,6 +537,40 @@ def create_app(settings=None, *, engine=None, start_worker=True):
         task.status, task.error_code = "queued", None
         session.commit()
         return {"task_id": task.id, "status": task.status}
+
+    @app.post("/v1/tasks/{task_id}/resolve-ai-usage")
+    def resolve_ai_usage(task_id: str, body: ResolveUsageRequest, context=Depends(context_dependency),
+                         session: Session = Depends(db_session)):
+        require_admin(context)
+        task = session.scalar(select(Task).where(Task.id == task_id, Task.tenant_id == context.tenant.id))
+        if task is None:
+            raise HTTPException(404, "task not found")
+        if task.kind != "ai" or task.status != "reconciliation_required":
+            raise HTTPException(409, "AI task is not waiting for usage reconciliation")
+        reservation = task.request_metadata.get("quota_reservation") or {}
+        units = {"ai_requests": "request", "ai_input_tokens": "token", "ai_output_tokens": "token"}
+        try:
+            for resource, unit in units.items():
+                value = Decimal(reservation[resource])
+                if body.decision == "charge_reserved":
+                    ledger.settle(session, tenant_id=context.tenant.id, user_id=task.user_id, resource=resource,
+                        unit=unit, reserved_value=value, actual_value=value,
+                        idempotency_key=f"{task_id}:settle:{resource}", task_id=task_id, usage_unknown=True)
+                else:
+                    ledger.release(session, tenant_id=context.tenant.id, user_id=task.user_id, resource=resource,
+                        unit=unit, reserved_value=value, idempotency_key=f"{task_id}:release:{resource}",
+                        task_id=task_id, reason="admin_resolved_provider_usage_unknown")
+            task.status = "succeeded_usage_unknown" if body.decision == "charge_reserved" else "failed"
+            task.error_code = "AI_USAGE_UNKNOWN" if body.decision == "charge_reserved" else "AI_PROVIDER_UNCONFIRMED"
+            task.result_metadata = {**task.result_metadata, "reconciliation": body.decision}
+            session.add(AuditEvent(tenant_id=context.tenant.id, actor_id=context.user.id,
+                action="ai.usage_reconciled", target_type="task", target_id=task_id,
+                event_metadata={"decision": body.decision}))
+            session.commit()
+        except Exception as exc:
+            session.rollback()
+            raise HTTPException(409, "usage reconciliation failed: " + str(exc)[:300]) from None
+        return {"task_id": task_id, "status": task.status, "decision": body.decision}
 
     @app.get("/v1/tasks")
     def tasks(limit: int = 100, context=Depends(context_dependency), session: Session = Depends(db_session)):

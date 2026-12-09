@@ -9,8 +9,8 @@ class ProviderNotConfigured(Exception):
 
 
 class ProviderError(Exception):
-    def __init__(self, status: int, message: str):
-        self.status, self.message = status, message
+    def __init__(self, status: int, message: str, *, uncertain: bool = False):
+        self.status, self.message, self.uncertain = status, message, uncertain
         super().__init__(message)
 
 
@@ -40,18 +40,19 @@ class OpenAICompatibleProvider:
                     headers={"Authorization": "Bearer " + self.settings.ai_api_key},
                     json={"model": model, "messages": messages, "max_tokens": max_tokens, "stream": False})
         except httpx.HTTPError:
-            raise ProviderError(503, "AI provider could not be reached") from None
+            raise ProviderError(503, "AI provider could not be reached; usage may require reconciliation", uncertain=True) from None
         if response.status_code != 200:
             raise ProviderError(502 if response.status_code >= 500 else response.status_code,
-                                f"AI provider returned HTTP {response.status_code}")
+                                f"AI provider returned HTTP {response.status_code}",
+                                uncertain=response.status_code >= 500)
         if len(response.content) > 8 * 1024 * 1024:
-            raise ProviderError(502, "AI provider response exceeded the 8 MiB limit")
+            raise ProviderError(502, "AI provider response exceeded the 8 MiB limit", uncertain=True)
         try:
             payload = response.json()
         except ValueError:
-            raise ProviderError(502, "AI provider returned invalid JSON") from None
+            raise ProviderError(502, "AI provider returned invalid JSON", uncertain=True) from None
         if not isinstance(payload, dict) or not isinstance(payload.get("choices"), list) or not payload["choices"]:
-            raise ProviderError(502, "AI provider response is invalid")
+            raise ProviderError(502, "AI provider response is invalid", uncertain=True)
         raw = payload.get("usage")
         usage = {}
         if isinstance(raw, dict):
