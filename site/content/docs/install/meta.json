@@ -2,6 +2,7 @@
   "title": "安装与部署",
   "pages": [
     "index",
+    "linux-trial",
     "configuration",
     "model",
     "agent",
