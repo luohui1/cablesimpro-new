@@ -1,6 +1,6 @@
 // Operations of the rating workbench that only a person's screen needs: the starting point of a new project. They have no
 // agent tool name, so the agent's tool set is the one it had.
-import { bool, num, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
+import { arr, bool, num, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,6 +33,35 @@ function saveAirRating(home: string, record: Omit<AirRatingRecord, 'id' | 'creat
   let id = '';
   do { id = 'air-' + randomBytes(4).toString('hex'); } while (existsSync(join(root, id + '.json')));
   const saved: AirRatingRecord = { ...record, id, created: new Date().toISOString() };
+  const path = join(root, id + '.json'), staging = path + '.' + randomBytes(4).toString('hex') + '.part';
+  writeFileSync(staging, JSON.stringify(saved, null, 2) + '\n', 'utf-8');
+  renameSync(staging, path);
+  return saved;
+}
+
+
+type PeriodicRatingRecord = {
+  schema: 'cablesim.studio.periodic-rating-run/1';
+  id: string; created: string;
+  run: Record<string, unknown>; case: Record<string, any>;
+  input: Record<string, unknown>; result: Record<string, any>;
+};
+const periodicRoot = (home: string) => join(home, 'periodic-ratings');
+function listPeriodicRatings(home: string): PeriodicRatingRecord[] {
+  const root = periodicRoot(home);
+  if (!existsSync(root)) return [];
+  return readdirSync(root).filter(name => /^periodic-[a-f0-9]{8}\.json$/.test(name)).flatMap(name => {
+    try {
+      const value = JSON.parse(readFileSync(join(root, name), 'utf-8')) as PeriodicRatingRecord;
+      return value.schema === 'cablesim.studio.periodic-rating-run/1' && value.id === name.slice(0, -5) ? [value] : [];
+    } catch { return []; }
+  }).sort((a, b) => b.created.localeCompare(a.created));
+}
+function savePeriodicRating(home: string, record: Omit<PeriodicRatingRecord, 'id' | 'created'>): PeriodicRatingRecord {
+  const root = periodicRoot(home); mkdirSync(root, { recursive: true });
+  let id = '';
+  do { id = 'periodic-' + randomBytes(4).toString('hex'); } while (existsSync(join(root, id + '.json')));
+  const saved: PeriodicRatingRecord = { ...record, id, created: new Date().toISOString() };
   const path = join(root, id + '.json'), staging = path + '.' + randomBytes(4).toString('hex') + '.part';
   writeFileSync(staging, JSON.stringify(saved, null, 2) + '\n', 'utf-8');
   renameSync(staging, path);
@@ -103,6 +132,55 @@ export function ratingOperations(studio: Studio): Operation[] {
           schema: 'cablesim.studio.air-rating-run/1', model: computed.model, run: computed.run,
           case: computed.case, document: computed.document, parameters: computed.parameters,
           conditions: computed.conditions, result,
+        });
+      } },
+
+    { id: 'periodic-rating.list', title: '周期负荷计算记录', kind: 'read', parameters: obj({}),
+      description: '列出本机保存的 IEC 60853 周期温升计算记录。记录保留输入阶跃响应、周期负荷、插件运行和完整工件。',
+      execute: async (): Promise<PeriodicRatingRecord[]> => listPeriodicRatings(studio.home) },
+    { id: 'periodic-rating.run', title: '运行 IEC 60853 周期负荷温升计算', kind: 'run',
+      parameters: obj({
+        circuit_id: str({ minLength: 1, maxLength: 128, description: '保存工程中的回路标识' }),
+        reference_current_a: num({ exclusiveMinimum: 0, description: '生成单位阶跃响应时的参考电流，A' }),
+        initial_current_a: num({ minimum: 0, description: '周期开始前的初始稳态电流，A' }),
+        initial_to_reference_resistance_ratio: num({ exclusiveMinimum: 0, maximum: 1, description: '初始温度电阻与参考温度电阻之比' }),
+        steady_joule_rise_k: num({ exclusiveMinimum: 0, description: '参考电流对应的稳态焦耳温升，K' }),
+        rated_response: arr(obj({
+          time_s: num({ minimum: 0, description: '响应时间，s' }),
+          rise_k: num({ minimum: 0, description: '相对初始环境的温升，K' }),
+        }), { minItems: 2, maxItems: 2000 }),
+        load_cycle: arr(obj({
+          duration_s: num({ exclusiveMinimum: 0, description: '周期内该段持续时间，s' }),
+          current_a: num({ minimum: 0, description: '该段有效值电流，A' }),
+        }), { minItems: 1, maxItems: 100 }),
+        response_source: str({ minLength: 1, maxLength: 1000, description: '阶跃响应的计算、试验或厂家资料来源' }),
+        source: str({ minLength: 1, maxLength: 1000, description: '回路、参考电流、材料电阻比和负荷周期的来源' }),
+      }),
+      description: '对用户提供且可追溯的单位阶跃温升响应进行周期线性叠加，输出周期稳态峰值和分段峰值。响应必须从(0 s, 0 K)开始并达到声明稳态温升；不自动生成热网络，不输出周期载流量或过负荷许可。',
+      execute: async (params: {
+        circuit_id: string; reference_current_a: number; initial_current_a: number;
+        initial_to_reference_resistance_ratio: number; steady_joule_rise_k: number;
+        rated_response: { time_s: number; rise_k: number }[];
+        load_cycle: { duration_s: number; current_a: number }[];
+        response_source: string; source: string;
+      }): Promise<PeriodicRatingRecord> => {
+        const input = {
+          schema_version: 'cablesim.iec60853-periodic/1', ...params,
+          rated_response: params.rated_response.map(row => ({ ...row })),
+          load_cycle: params.load_cycle.map(row => ({ ...row })),
+          response_source: params.response_source.trim(), source: params.source.trim(),
+        };
+        const computed = await studio.core.call<any>('periodic-rating.run', { input });
+        if (computed.case?.status !== 'succeeded') {
+          const error = computed.case?.error ?? { code: 'PERIODIC_RATING_FAILED', message: '周期响应计算失败；未保存结果。' };
+          throw new StudioError({ code: error.code ?? 'PERIODIC_RATING_FAILED', message: error.message ?? '周期响应计算失败。', ...(error.path ? { path: error.path } : {}) }, 422);
+        }
+        if (!computed.result || !Number.isFinite(computed.result.peak_temperature_rise_k)) {
+          throw new StudioError({ code: 'PERIODIC_ARTIFACT_MISSING', message: '插件未返回有效的周期温升工件；未保存结果。' }, 500);
+        }
+        return savePeriodicRating(studio.home, {
+          schema: 'cablesim.studio.periodic-rating-run/1',
+          run: computed.run, case: computed.case, input: computed.input, result: computed.result,
         });
       } },
   ];
