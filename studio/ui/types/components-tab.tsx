@@ -105,6 +105,7 @@ export function ComponentsTab({ view }: Props) {
     },
     onSuccess: result => {
       void queryClient.invalidateQueries({ queryKey: ['library'] });
+      void queryClient.invalidateQueries({ queryKey: ['components', 'catalog'] });
       void navigate({ to: '/library/$seriesId', params: { seriesId: view.series.id }, search: { spec, version: result.version } });
     },
   });
@@ -126,6 +127,7 @@ export function ComponentsTab({ view }: Props) {
     onSuccess: next => {
       queryClient.setQueryData(assemblyKey, next);
       void queryClient.invalidateQueries({ queryKey: geometryKey });
+      void queryClient.invalidateQueries({ queryKey: ['components', 'catalog'] });
     },
   });
   const assembly = assemblyQuery.data ?? null;
