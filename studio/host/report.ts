@@ -1,7 +1,7 @@
 // The calculation sheet: one self-contained, printable HTML file rendered from a run record.
 // It only restates what the record holds; nothing is recomputed here.
-import { BONDING_NAMES, compact, EDDY_NAMES, fixed, KIND_NAMES, LEVEL_NAMES, PHASE_NAMES, STATE_NAMES } from '../shared/format.ts';
-import { cableShape, fit, heat, sectionShape } from '../shared/geometry.ts';
+import { BONDING_NAMES, compact, EDDY_NAMES, fixed, KIND_NAMES, LEVEL_NAMES, PHASE_NAMES, ROLE_NAMES, STATE_NAMES } from '../shared/format.ts';
+import { fit, heat, sectionShape } from '../shared/geometry.ts';
 import type { CableState, DomainDocument, RunRecord, Summary } from '../shared/types.ts';
 
 const escape = (value: unknown): string => String(value ?? '').replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]!);
@@ -23,10 +23,10 @@ function cableName(id: string, document: DomainDocument): string {
   return id;
 }
 
-/** The cable group drawn to scale, with the legend beside it so no label covers a cable. */
+/** Installation envelope and temperature, not a drawing of the manufactured cross section. */
 export function sectionSvg(document: DomainDocument, states: CableState[] = [], ambient = 0, width = 720, height = 320): string {
   const section = document.sections[0];
-  const { cables, bounds, shape } = sectionShape(document);
+  const { cables, bounds } = sectionShape(document);
   const legend = 200;
   const groupTop = Math.max(...cables.map(cable => cable.z + cable.radius),
     ...(section.enclosures ?? []).map(duct => duct.z + (duct.outer_diameter ?? 0) / 2),
@@ -47,12 +47,10 @@ export function sectionSvg(document: DomainDocument, states: CableState[] = [], 
   for (const duct of section.enclosures ?? []) {
     parts.push(`<circle cx="${view.x(duct.x)}" cy="${view.y(duct.z)}" r="${((duct.outer_diameter ?? 0) + (duct.inner_diameter ?? 0)) / 4 * view.scale}" fill="#fff" stroke="#6b7280" stroke-width="${Math.max(1.5, ((duct.outer_diameter ?? 0) - (duct.inner_diameter ?? 0)) / 2 * view.scale)}"/>`);
   }
-  const conductor = shape.rings.filter(ring => ring.role === 'conductor');
   const colour = (id: string) => { const state = byId.get(id); return state ? heat(state.conductor_c, ambient, state.limit_c) : '#c8793a'; };
   for (const cable of cables) {
     const cx = view.x(cable.x), cy = view.y(cable.z);
-    parts.push(`<circle cx="${cx}" cy="${cy}" r="${cable.radius * view.scale}" fill="#d3d8de" stroke="#374151"/>`);
-    for (const ring of conductor) parts.push(`<circle cx="${cx + ring.cx * view.scale}" cy="${cy - ring.cz * view.scale}" r="${ring.outer * view.scale}" fill="${colour(cable.id)}"/>`);
+    parts.push(`<circle cx="${cx}" cy="${cy}" r="${cable.radius * view.scale}" fill="${byId.has(cable.id) ? colour(cable.id) : '#d3d8de'}" stroke="#374151"/>`);
   }
   const depth = section.layout_template?.depth;
   if (depth) parts.push(`<text x="12" y="22" class="b">中心埋深 ${compact(depth)} m${groundShown ? '' : '（地表在图的上方）'}</text>`);
@@ -70,18 +68,27 @@ export function sectionSvg(document: DomainDocument, states: CableState[] = [], 
     parts.push(`<text x="${width - legend + 34}" y="${y}" class="t">${escape(cableName(cable.id, document))}</text>`);
     if (state) parts.push(`<text x="${width - 4}" y="${y}" class="b" text-anchor="end">${fixed(state.conductor_c)} °C</text>`);
   });
-  return `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="敷设截面"><style>.t{font:13px sans-serif;fill:#111}.b{font:600 13px sans-serif;fill:#111}</style>${parts.join('')}</svg>`;
+  return `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="敷设位置与外包络示意，不含内部截面"><style>.t{font:13px sans-serif;fill:#111}.b{font:600 13px sans-serif;fill:#111}</style>${parts.join('')}</svg>`;
 }
 
 function cableTable(record: RunRecord): string {
   const cable = record.inputs.cable.payload.cable_type;
   const materials = record.inputs.cable.payload.materials;
-  const shape = cableShape(cable, materials);
-  const first = cable.cores[0].id;
-  const rows = shape.rings.filter(ring => !ring.core || ring.core === first).map(ring => [
-    String(ring.number), ring.name.replace(/^芯 1 · /, ''), materials.find(material => material.id === ring.material)?.label ?? ring.material,
-    ring.role === 'conductor' ? `直径 ${compact(ring.size * 1000)}` : compact(ring.size * 1000), compact((Math.hypot(ring.cx, ring.cz) + ring.outer) * 2000, 5)]);
-  return table(['序', '结构层', '材料', '厚度 mm', '外径 mm'], rows, [3, 4]);
+  const label = (id: string) => materials.find(material => material.id === id)?.label ?? id;
+  const rows: string[][] = [];
+  const layers = (location: string, values: typeof cable.common_layers) => {
+    for (const { role, material, thickness } of values) {
+      rows.push([location, ROLE_NAMES[role] ?? role, label(material), `厚度 ${compact(thickness * 1000)} mm`]);
+    }
+  };
+  for (const [index, { conductor, layers: coreLayers }] of cable.cores.entries()) {
+    const location = `芯 ${index + 1}`;
+    rows.push([location, "导体", label(conductor.material), `声明直径 ${compact(conductor.diameter * 1000)} mm`]);
+    layers(location, coreLayers);
+  }
+  layers("公共层", cable.common_layers);
+  return '<p>以下为型号输入声明尺寸，不是实测尺寸或精确制造截面。</p>'
+    + table(["位置", "结构层", "材料", "声明尺寸"], rows);
 }
 
 function stateTables(title: string, states: CableState[], document: DomainDocument): string {
@@ -144,7 +151,7 @@ function results(record: RunRecord): string {
     circuit.label, circuit.ampacity_a === null ? circuit.error?.message ?? '—' : fixed(circuit.ampacity_a), fixed(circuit.load_a), fixed(circuit.margin_a),
     circuit.limiting_cable ? cableName(circuit.limiting_cable, document) : '—']), [1, 2, 3]);
   return `<h2>结果</h2><h3>${multi ? '逐回路条件上限' : '各回路允许电流'}</h3>${multi ? '<p>每行只改变该回路，其余回路保持各自保存负荷。各行上限不能同时使用。</p>' : ''}${circuits}
-    <figure>${sectionSvg(document, summary.operating?.cables ?? [], summary.ambient_c ?? 0)}<figcaption>敷设截面与保存负荷下的导体温度</figcaption></figure>
+    <figure>${sectionSvg(document, summary.operating?.cables ?? [], summary.ambient_c ?? 0)}<figcaption>敷设位置与外包络示意（颜色表示保存负荷下的导体温度，不表示内部构造）</figcaption></figure>
     ${stateTables('额定工况（限制电缆到达温限）', summary.rated?.cables ?? [], document)}
     ${stateTables('保存负荷工况', summary.operating?.cables ?? [], document)}`;
 }
@@ -197,7 +204,7 @@ export function renderReport(record: RunRecord): string {
     ['护套接地', BONDING_NAMES[installation.bonding]], ['回路数', document?.circuits.length],
     ['管内径 / 外径', installation.duct ? `${compact(installation.duct.inner_diameter_m * 1000)} / ${compact(installation.duct.outer_diameter_m * 1000)} mm` : undefined],
     ['管材热阻率', installation.duct ? `${compact(installation.duct.thermal_resistivity ?? 6)} K·m/W` : undefined]])}
-  ${document && record.kind !== 'rating' ? `<figure>${sectionSvg(document)}<figcaption>敷设截面</figcaption></figure>` : ''}
+  ${document && record.kind !== 'rating' ? `<figure>${sectionSvg(document)}<figcaption>敷设位置与外包络示意，不表示内部构造。</figcaption></figure>` : ''}
   <h3>工况</h3>
   ${pairs([['土壤热阻率', `${compact(conditions.soil_thermal_resistivity)} K·m/W`], ['环境（地表）温度', `${compact(conditions.ambient_temperature_c)} °C`],
     ['负荷电流', conditions.currents_a.map(value => compact(value) + ' A').join(' / ')], ['频率', `${compact(conditions.frequency_hz)} Hz`],

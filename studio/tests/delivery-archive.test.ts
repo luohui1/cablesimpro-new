@@ -34,6 +34,9 @@ test('selected delivery zip copies persisted outputs and exact source bytes, wit
     const a = { kind: 'calculation', project, run: run.id };
     assert.equal((await archive([a])).status, 404, 'a run is not an existing HTML export');
     const report = await op<{ path: string }>('report.export', { project, run: run.id });
+    const reportHtml = await readFile(report.path, 'utf8');
+    assert.match(reportHtml, /型号输入声明尺寸，不是实测尺寸或精确制造截面/);
+    assert.match(reportHtml, /敷设位置与外包络示意/);
     const sheet = await op<SpecificationReport>('library.export', { spec, version: 1 });
     const b = { kind: 'specification', document: sheet.id };
     const before = await (await fetch(base + '/api/delivery-index')).json();
