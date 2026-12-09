@@ -1,0 +1,139 @@
+version: 2.1
+
+parameters:
+  run_windows_release:
+    type: boolean
+    default: false
+
+jobs:
+  windows-release:
+    machine:
+      image: windows-server-2022-gui:current
+      shell: powershell.exe -ExecutionPolicy Bypass
+    resource_class: windows.medium
+    environment:
+      PYTHONUTF8: "1"
+    steps:
+      - checkout
+      - run:
+          name: Build Windows x64 offline ZIP and verify with the bundled runtime
+          no_output_timeout: 25m
+          command: |
+            $ErrorActionPreference = 'Stop'
+            function Invoke-Checked {
+              param([string]$Executable, [string[]]$ArgumentList)
+              & $Executable @ArgumentList
+              if ($LASTEXITCODE -ne 0) { throw "$Executable exited with code $LASTEXITCODE" }
+            }
+
+            New-Item -ItemType Directory -Force -Path artifacts, .data/ci-node | Out-Null
+            $os = Get-CimInstance Win32_OperatingSystem
+            $os | Select-Object Caption, Version, BuildNumber, OSArchitecture |
+              ConvertTo-Json | Set-Content -Encoding UTF8 artifacts/windows-runner.json
+            if ($os.Caption -notmatch 'Windows Server 2022' -or
+                $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
+              throw 'Expected Windows Server 2022 x64'
+            }
+            $revision = git rev-parse HEAD
+            if ($LASTEXITCODE -ne 0 -or ($env:CIRCLE_SHA1 -and $revision -ne $env:CIRCLE_SHA1)) {
+              throw 'Could not verify checkout revision'
+            }
+            $revision | Set-Content -Encoding Ascii artifacts/source-commit.txt
+
+            # Provision only if the image lacks Python 3.12. Node is taken from the audited repo lock.
+            $launchers = @('py.exe', "$env:WINDIR\py.exe")
+            function Find-Python312 {
+              foreach ($launcher in $launchers) {
+                if (Get-Command $launcher -ErrorAction SilentlyContinue) {
+                  $p = & $launcher -0p | ForEach-Object {
+                    if ($_ -match '^\s*-(?:V:)?3\.12(?:-64)?\s*\*?\s+(.+?python\.exe)\s*$') { $Matches[1] }
+                  } | Select-Object -First 1
+                  if ($LASTEXITCODE -eq 0 -and $p -and (Test-Path -LiteralPath $p)) { return $p }
+                }
+              }
+              foreach ($p in @('C:\Python312\python.exe', "$env:ProgramFiles\Python312\python.exe")) {
+                if (Test-Path -LiteralPath $p) { return $p }
+              }
+            }
+            $python = Find-Python312
+            if (-not $python) {
+              Invoke-Checked choco.exe @('install','python312','--yes','--no-progress')
+              $python = Find-Python312
+            }
+            if (-not $python) { throw 'Image/Chocolatey did not supply Python 3.12' }
+
+            Invoke-Checked $python @('-c','import struct, sys; sys.exit(0 if sys.version_info[:2] == (3, 12) and struct.calcsize(chr(80)) == 8 else 1)')
+
+            # Confirm firewall mutation/cleanup and real loopback/egress behavior before the build.
+            Invoke-Checked $python @('scripts/verify_installation.py','--windows-firewall-preflight','--output','artifacts/firewall-preflight-Windows')
+
+            $nodeLock = Get-Content scripts/node_runtime.lock.json -Raw | ConvertFrom-Json
+            $nodePin = $nodeLock.targets.win32
+            if ($nodeLock.version -notmatch '^24\.' -or $nodePin.architecture -ne 'x86_64' -or
+                $nodePin.url -notmatch '^https://nodejs\.org/dist/' -or $nodePin.sha256 -notmatch '^[0-9a-f]{64}$') {
+              throw 'Expected a pinned official Node 24 Windows x64 ZIP'
+            }
+            $nodeRoot = (Resolve-Path .data/ci-node).Path
+            $nodeZip = Join-Path $nodeRoot 'node.zip'
+            Invoke-WebRequest -UseBasicParsing -Uri $nodePin.url -OutFile $nodeZip
+            if ((Get-FileHash $nodeZip -Algorithm SHA256).Hash -ine $nodePin.sha256) { throw 'Node checksum mismatch' }
+            Expand-Archive $nodeZip $nodeRoot -Force
+            $nodeBin = Join-Path $nodeRoot $nodePin.root
+            $env:Path = "$(Split-Path -Parent $python);$nodeBin;$env:Path"
+            $npm = Join-Path $nodeBin 'npm.cmd'
+            Invoke-Checked $python @('--version')
+            Invoke-Checked (Join-Path $nodeBin 'node.exe') @('--version')
+            Invoke-Checked $python @('-m','pip','install','-r','backend/requirements-dev.txt')
+            Invoke-Checked $python @('-m','pytest','-n','0','tests/test_release_installation.py','-k','restarts_immediately_after_requests or port_probe_rejects_live_listener','--junitxml=artifacts/release-restart-Windows.xml')
+            Invoke-Checked $python @('scripts/prepare_release_frontend.py','--jobs','4','--download-cache','.data/occt-downloads')
+
+            Push-Location frontend
+            try {
+              Invoke-Checked $npm @('ci','--ignore-scripts')
+              Invoke-Checked $npm @('run','build:release','--','--outDir','../.data/release/frontend','--emptyOutDir')
+            } finally { Pop-Location }
+            Push-Location studio
+            try {
+              Invoke-Checked $npm @('ci','--ignore-scripts')
+              Invoke-Checked $npm @('run','build:fusion')
+            } finally { Pop-Location }
+
+            $archive = 'artifacts/CableSimPro-Windows.zip'
+            Invoke-Checked $python @('scripts/build_release.py','--frontend-dist','.data/release/frontend','--output',$archive)
+            Invoke-Checked $python @('scripts/prepare_release_verifier.py','--archive',$archive,'--directory','.data/release-verifier')
+            $bundled = (Resolve-Path '.data/release-verifier/CableSimPro/.venv/Scripts/python.exe').Path
+            Invoke-Checked $bundled @('scripts/verify_installation.py','--archive',$archive,'--output','artifacts/installation-Windows','--require-offline','windows-firewall')
+
+            # Stage release artifacts only after the fail-closed gate succeeds.
+            New-Item -ItemType Directory -Force -Path ci-release-staging | Out-Null
+            foreach ($filename in @($archive,"${archive}.json",'artifacts/CableSimPro-Windows.source.zip')) {
+              Copy-Item -LiteralPath $filename -Destination ci-release-staging
+            }
+            Get-ChildItem -File ci-release-staging | ForEach-Object {
+              '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
+            } | Set-Content -Encoding Ascii ci-release-staging/SHA256SUMS.txt
+            Move-Item -LiteralPath ci-release-staging -Destination ci-verified-release
+      - store_artifacts:
+          path: artifacts/windows-runner.json
+      - store_artifacts:
+          path: artifacts/source-commit.txt
+      - store_artifacts:
+          path: artifacts/firewall-preflight-Windows
+          destination: firewall-preflight-Windows
+      - store_artifacts:
+          path: artifacts/installation-Windows
+          destination: installation-Windows
+      - store_artifacts:
+          path: artifacts/release-restart-Windows.xml
+      - store_artifacts:
+          path: ci-verified-release
+          destination: verified-windows-release
+
+workflows:
+  requested-windows-release:
+    when:
+      and:
+        - << pipeline.parameters.run_windows_release >>
+        - equal: [build/windows-circleci, << pipeline.git.branch >>]
+    jobs:
+      - windows-release
