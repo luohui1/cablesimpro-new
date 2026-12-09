@@ -34,11 +34,12 @@ function saveAirRating(home: string, record: Omit<AirRatingRecord, 'id' | 'creat
   do { id = 'air-' + randomBytes(4).toString('hex'); } while (existsSync(join(root, id + '.json')));
   const saved: AirRatingRecord = { ...record, id, created: new Date().toISOString() };
   const path = join(root, id + '.json'), staging = path + '.' + randomBytes(4).toString('hex') + '.part';
-  writeFileSync(staging, JSON.stringify(saved, null, 2) + '\\n', 'utf-8');
+  writeFileSync(staging, JSON.stringify(saved, null, 2) + '\n', 'utf-8');
   renameSync(staging, path);
   return saved;
 }
-\nexport function ratingOperations(studio: Studio): Operation[] {
+
+export function ratingOperations(studio: Studio): Operation[] {
   return [
     { id: 'rating.start', title: '新建工程的起点', kind: 'read', parameters: obj({ model_id: str({ description: '型号库标识' }) }),
       description: '一个型号新建工程时的起点：它的芯数允许的敷设方式，以及方法从哪组敷设和工况起步。',
