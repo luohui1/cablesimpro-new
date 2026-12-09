@@ -1,6 +1,7 @@
 // Grouped, functional links for the shadcn workspace sidebar.
 import { Link, useRouterState } from '@tanstack/react-router';
-import { FilePlus2, Files, Folder, History, House, Layers3, Lightbulb, Upload } from 'lucide-react';
+import { ChevronDown, Ellipsis, Files, Folder, History, Layers3, Lightbulb } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuLink, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/components/ui/sidebar';
@@ -16,14 +17,14 @@ function Group({ title, children, agent }: { title?: string; children: ReactNode
     <SidebarGroupContent><SidebarMenu className={agent ? 'gap-0' : 'gap-1'}>{children}</SidebarMenu></SidebarGroupContent>
   </SidebarGroup>;
 }
-function Entry({ name, icon, render, active, nested, running, agent }: {
-  name: string; icon: ReactNode; render: ReactElement; active?: boolean; nested?: boolean; running?: boolean; agent?: boolean;
+function Entry({ name, icon, render, active, nested, running, agent, workbench }: {
+  name: string; icon: ReactNode; render: ReactElement; active?: boolean; nested?: boolean; running?: boolean; agent?: boolean; workbench?: boolean;
 }) {
   const { setOpenMobile } = useSidebar();
   return <SidebarMenuItem className={nested ? 'group-data-[collapsible=icon]:hidden' : undefined}>
     <SidebarMenuButton render={render} isActive={active} aria-current={active ? 'page' : undefined} aria-label={name}
       tooltip={running ? `${name} · 正在处理` : name} onClick={() => setOpenMobile(false)}
-      className={cn('motion-reduce:transition-none', nested && 'pl-6 text-ink-2', agent &&
+      className={cn('motion-reduce:transition-none', nested && 'pl-6 text-ink-2', (agent || workbench) &&
         'h-9 rounded-nav text-ink hover:bg-hover hover:text-ink data-active:bg-activity-blue-fill data-active:text-activity-blue-ink data-active:hover:bg-activity-blue-fill data-active:hover:text-activity-blue-ink')}>
       {icon}<span className="min-w-0 flex-1 truncate group-data-[collapsible=icon]:hidden">{name}</span>
       {running && <Spinner aria-label="正在处理" className="group-data-[collapsible=icon]:hidden" />}
@@ -35,25 +36,31 @@ export function WorkbenchSide() {
   const path = useRouterState({ select: state => state.location.pathname });
   const projects = useProjects();
   const current = projects.data?.find(item => path === '/p/' + item.id);
-  const recent = [...(projects.data ?? [])].sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, 3);
-  if (current && !recent.includes(current)) recent.unshift(current);
-  return <nav aria-label="工作台导航" className="px-1">
-    <Group><Entry name="首页" icon={<House />} active={path === '/library'} render={<Link to="/library" />} /></Group>
-    <Group title="工作">
-      <Entry name="工程" icon={<Folder />} active={path === '/workbench'} render={<Link to="/workbench" search={{ list: true }} />} />
-      {recent.map(item => <Entry key={item.id} nested name={item.name} icon={<Folder />}
-        active={current?.id === item.id} render={<Link to="/p/$projectId" params={{ projectId: item.id }} search={{}} />} />)}
-      <Entry name="型号设计" icon={<FilePlus2 />} active={path === '/library/new'} render={<Link to="/library/new" />} />
-    </Group>
-    <Group title="资源">
-      <Entry name="电缆型号版本" icon={<Layers3 />} active={/^\/library\/(?!new$|import$)/.test(path)} render={<Link to="/library" />} />
-      <Entry name="导入结构表" icon={<Upload />} active={path === '/library/import'} render={<Link to="/library/import" />} />
-    </Group>
-    <Group title="记录">
-      <Entry name="运行记录" icon={<History />} active={path === '/runs'} render={<Link to="/runs" />} />
-      <Entry name="交付文件" icon={<Files />} active={path === '/deliveries'} render={<Link to="/deliveries" />} />
-    </Group>
-    <Group title="方法"><Entry name="计算方法" icon={<Lightbulb />} active={path === '/methods'} render={<Link to="/methods" />} /></Group>
+  const { setOpenMobile } = useSidebar();
+  const close = () => setOpenMobile(false);
+  const otherActive = path === '/runs' || path === '/methods';
+  return <nav aria-label="工作台导航" className="flex flex-col gap-2">
+    <SidebarMenu>
+      <Entry workbench name="型号库" icon={<Layers3 />} active={path === '/library' || /^\/library\/(?!new$|import$)/.test(path)} render={<Link to="/library" />} />
+      <Entry workbench name="工程" icon={<Folder />} active={path === '/workbench' || (path.startsWith('/p/') && !current)} render={<Link to="/workbench" search={{ list: true }} />} />
+      {current && <Entry workbench nested name={current.name} icon={<Folder />} active
+        render={<Link to="/p/$projectId" params={{ projectId: current.id }} search={{}} />} />}
+      <Entry workbench name="交付文件" icon={<Files />} active={path === '/deliveries'} render={<Link to="/deliveries" />} />
+    </SidebarMenu>
+    <SidebarMenu className="border-t border-line pt-2">
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<SidebarMenuButton aria-label="更多工具" isActive={otherActive} className="h-9 rounded-nav text-ink-2 data-active:bg-activity-blue-fill data-active:text-activity-blue-ink" />}>
+            <Ellipsis /><span className="flex-1 group-data-[collapsible=icon]:hidden">更多工具</span>
+            <ChevronDown className="group-data-[collapsible=icon]:hidden" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent className="w-44" sideOffset={6} aria-label="更多工具">
+            <DropdownMenuLink aria-current={path === '/runs' ? 'page' : undefined} render={<Link to="/runs" onClick={close} />}><History className="size-4 text-ink-2" />运行记录</DropdownMenuLink>
+            <DropdownMenuLink aria-current={path === '/methods' ? 'page' : undefined} render={<Link to="/methods" onClick={close} />}><Lightbulb className="size-4 text-ink-2" />计算方法</DropdownMenuLink>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
   </nav>;
 }
 

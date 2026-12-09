@@ -1,8 +1,9 @@
 // Shared workspace shell built with the existing shadcn Base Nova Sidebar in both modes.
 import { Link, Outlet, useRouter, useRouterState } from '@tanstack/react-router';
 import { ChevronDown, FilePlus2, FolderPlus, Moon, Plus, Settings2, Sun, Upload } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuLink, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
@@ -17,26 +18,33 @@ import { StudioBrand } from './brand';
 import { lastPlace, modeOf, remember, type Mode } from './modes';
 
 function CreateMenu({ mode }: { mode: Mode }) {
-  const [open, setOpen] = useState(false);
   const { setOpenMobile } = useSidebar();
-  const close = () => { setOpen(false); setOpenMobile(false); };
+  const close = () => setOpenMobile(false);
   if (mode === 'agent') return <Link to="/agent" search={{}}
     className={cn(buttonVariants({ variant: 'ghost' }), 'h-9 w-full justify-start rounded-nav border border-line bg-surface px-2 text-ink hover:bg-hover group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0')}
     aria-label="新建对话" onClick={close}>
     <WorkspaceIcon name="action/add" data-icon="inline-start" fallback={<Plus data-icon="inline-start" />} /><span className="group-data-[collapsible=icon]:hidden">新建对话</span>
   </Link>;
-  const itemClass = cn(buttonVariants({ variant: 'ghost' }), 'justify-start');
-  return <Popover open={open} onOpenChange={setOpen}>
-    <PopoverTrigger render={<Button variant="secondary" className="w-full rounded-full group-data-[collapsible=icon]:px-0" aria-label="新建" />}>
-      <Plus data-icon="inline-start" /><span className="group-data-[collapsible=icon]:hidden">新建</span>
-    </PopoverTrigger>
-    <PopoverContent align="start">
-      <PopoverHeader><PopoverTitle>新建</PopoverTitle></PopoverHeader>
-      <Link to="/workbench" search={{ new: true }} className={itemClass} onClick={close}><FolderPlus />新建工程</Link>
-      <Link to="/library/new" search={{}} className={itemClass} onClick={close}><FilePlus2 />新建型号</Link>
-      <Link to="/library/import" className={itemClass} onClick={close}><Upload />导入结构表</Link>
-    </PopoverContent>
-  </Popover>;
+  const tile = 'flex size-7 shrink-0 items-center justify-center rounded-field bg-subtle text-ink-2';
+  return <DropdownMenu>
+    <DropdownMenuTrigger render={<Button variant="outline" className="h-9 w-full justify-start gap-2 rounded-nav border-line bg-surface px-2 text-ink shadow-none hover:bg-hover group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0" aria-label="新建" />}>
+      <Plus className="size-4 text-activity-blue-ink" />
+      <span className="group-data-[collapsible=icon]:hidden">新建</span>
+      <ChevronDown className="ml-auto size-4 text-ink-2 group-data-[collapsible=icon]:hidden" />
+    </DropdownMenuTrigger>
+    <DropdownMenuContent className="w-52" sideOffset={8} aria-label="新建操作">
+      <DropdownMenuLink render={<Link to="/workbench" search={{ new: true }} onClick={close} />}>
+        <span className={tile}><FolderPlus className="size-4" /></span>新建工程
+      </DropdownMenuLink>
+      <DropdownMenuLink render={<Link to="/library/new" search={{}} onClick={close} />}>
+        <span className={tile}><FilePlus2 className="size-4" /></span>新建型号
+      </DropdownMenuLink>
+      <DropdownMenuSeparator />
+      <DropdownMenuLink render={<Link to="/library/import" search={{}} onClick={close} />}>
+        <span className={tile}><Upload className="size-4" /></span>导入结构表
+      </DropdownMenuLink>
+    </DropdownMenuContent>
+  </DropdownMenu>;
 }
 
 function LocalSettings({ agent }: { agent: boolean }) {
@@ -62,7 +70,7 @@ function WorkspaceFrame({ mode, path, onModeChange }: { mode: Mode; path: string
   useEffect(() => { setOpenMobile(false); }, [mode, setOpenMobile]);
   const agent = mode === 'agent';
   return <div className="flex h-full min-h-0 w-full">
-    <Sidebar variant="inset" collapsible="icon" aria-label="工程侧栏" className="w-70 border-0 data-[collapsible=icon]:w-14">
+    <Sidebar variant="inset" collapsible="icon" aria-label="工程侧栏" className={cn(agent ? 'w-70' : 'w-60', 'border-0 data-[collapsible=icon]:w-14')}>
       <SidebarHeader className={cn('gap-3 px-3 pt-4 group-data-[collapsible=icon]:px-2', agent && 'gap-2 pb-2')}>
         <div className="flex min-h-11 items-center justify-between gap-2 group-data-[collapsible=icon]:justify-center">
           <Link to="/library" aria-label="CableSimPro 首页" onClick={() => setOpenMobile(false)}
@@ -80,7 +88,7 @@ function WorkspaceFrame({ mode, path, onModeChange }: { mode: Mode; path: string
         </ToggleGroup>
         <CreateMenu mode={mode} />
       </SidebarHeader>
-      <SidebarContent className={cn('px-2 group-data-[collapsible=icon]:px-1', agent && 'px-3 group-data-[collapsible=icon]:px-2')}>
+      <SidebarContent className={cn('px-3 group-data-[collapsible=icon]:px-2')}>
         {mode === 'workbench' ? <WorkbenchSide /> : <AgentSide />}
       </SidebarContent>
       <SidebarFooter className={cn('gap-2 px-3 group-data-[collapsible=icon]:px-1', agent && 'group-data-[collapsible=icon]:px-2')}>
