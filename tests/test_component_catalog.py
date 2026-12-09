@@ -78,3 +78,26 @@ def test_assembly_resolves_material_and_core_references_without_mutating_snapsho
     with pytest.raises(ValueError, match="线芯不存在"):
         validate_component_assembly(registry, [instance],
             material_ids={"material/cu"}, core_ids=set())
+
+
+def test_stranded_conductor_geometry_capability_is_explicitly_supported_by_contract():
+    item = CableComponentDefinition(
+        component_id="component/conductor-stranded", version="1.0.0", name="圆绞铜导体",
+        family="electrical", semantic_role="conductor", geometry_capability="helical_wire",
+        material_ref="material/cu", source={"kind":"engineer","reference":"图纸 DWG-02"},
+    )
+    assert item.geometry_capability == "helical_wire"
+
+
+def test_definition_digest_is_canonical_and_instance_source_is_pinned():
+    from cablesim_sdk.components import component_definition_digest
+    item = definition()
+    reordered = item.model_copy(update={"dimensions_m": {"diameter": .018, "thickness": .001}})
+    reordered2 = item.model_copy(update={"dimensions_m": {"thickness": .001, "diameter": .018}})
+    assert component_definition_digest(reordered) == component_definition_digest(reordered2)
+    registry = ComponentRegistry([item])
+    instance = registry.snapshot("component/conductor-round", "1.0.0",
+        instance_id="component-instance/core-1/conductor", target="core", core_id="core/1")
+    tampered = instance.model_copy(update={"source": {"kind":"engineer","reference":"另一个来源"}})
+    with pytest.raises(ValueError, match="来源"):
+        validate_component_assembly(registry, [tampered], material_ids={"material/cu"}, core_ids={"core/1"})
