@@ -129,12 +129,79 @@ function SegmentPeakChart({ rows }: { rows: PeriodicRatingRecord['result']['segm
   </section>;
 }
 
+function escapePeriodicReportHtml(value: unknown): string {
+  const escaped: Record<string, string> = {
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  };
+  return String(value ?? '').replace(/[&<>"']/g, character => escaped[character] ?? character);
+}
+
+function downloadPeriodicReport(record: PeriodicRatingRecord) {
+  const input = record.input, result = record.result;
+  const responseRows = input.rated_response.map(point =>
+    `<tr><td>${point.time_s.toFixed(3)} s</td><td>${point.rise_k.toFixed(4)} K</td></tr>`).join('');
+  const loadRows = input.load_cycle.map((row, index) =>
+    `<tr><td>${index + 1}</td><td>${row.duration_s.toFixed(3)} s</td><td>${row.current_a.toFixed(3)} A</td></tr>`).join('');
+  const peakRows = result.segment_peaks.map(row =>
+    `<tr><td>${row.segment}</td><td>${row.current_a.toFixed(2)} A</td><td>${row.temperature_rise_k.toFixed(3)} K</td><td>${row.peak_time_in_cycle_s.toFixed(3)} s</td></tr>`).join('');
+  const limitations = result.limitations.map(item => `<li>${escapePeriodicReportHtml(item)}</li>`).join('');
+  const html = `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IEC 60853 周期负荷温升计算书 · ${escapePeriodicReportHtml(input.circuit_id)}</title>
+<style>
+:root{color-scheme:light;font-family:Arial,"Microsoft YaHei",sans-serif;color:#24343a;background:#f4f6f5}
+body{margin:0;padding:32px}.sheet{max-width:980px;margin:auto;background:#fff;padding:42px 48px;box-shadow:0 8px 32px #18353b12}
+h1{font-size:26px;margin:0 0 8px}h2{font-size:16px;margin:30px 0 10px;border-bottom:1px solid #dce5e1;padding-bottom:8px}
+.muted{color:#66777a;font-size:12px}.notice{padding:12px 14px;background:#fff5df;border-left:4px solid #d79b39;margin:18px 0;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0 18px}th,td{text-align:left;padding:9px 11px;border-bottom:1px solid #e8eeeb}th{font-weight:600;color:#53686b;background:#f7f9f8}
+li{margin:7px 0;font-size:13px;line-height:1.55}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f8f7;padding:14px;font-size:11px;line-height:1.5}
+button{border:0;background:#2d7f80;color:#fff;padding:10px 16px;border-radius:7px;cursor:pointer;margin-bottom:18px}
+@media print{body{padding:0;background:#fff}.sheet{box-shadow:none;padding:12mm;max-width:none}button{display:none}h2{break-after:avoid}table,pre{break-inside:avoid}}
+</style></head><body><main class="sheet">
+<button onclick="window.print()">打印 / 另存为 PDF</button>
+<h1>IEC 60853 周期负荷温升计算书</h1>
+<p class="muted">响应方法：给定额定阶跃响应的有限记忆线性叠加 · 记录：${escapePeriodicReportHtml(record.id)} · ${escapePeriodicReportHtml(record.created)}</p>
+<div class="notice"><strong>方法边界：</strong>本工件只计算给定阶跃响应下的周期稳态温升，不生成电缆热网络、不输出周期载流量或过负荷许可，也不构成工程审批。</div>
+<h2>一、周期稳态结果</h2>
+<table><tbody>
+<tr><th>回路</th><td>${escapePeriodicReportHtml(input.circuit_id)}</td></tr>
+<tr><th>周期长度</th><td>${result.period_s.toFixed(3)} s</td></tr>
+<tr><th>峰值温升</th><td><strong>${result.peak_temperature_rise_k.toFixed(3)} K</strong></td></tr>
+<tr><th>峰值时刻</th><td>${result.peak_time_in_cycle_s.toFixed(3)} s</td></tr>
+<tr><th>收敛周期数</th><td>${result.converged_cycles}</td></tr>
+<tr><th>参考电流 / 初始电流</th><td>${input.reference_current_a.toFixed(3)} A / ${input.initial_current_a.toFixed(3)} A</td></tr>
+<tr><th>参考稳态焦耳温升</th><td>${input.steady_joule_rise_k.toFixed(3)} K</td></tr>
+<tr><th>插件 / 方法版本</th><td>${escapePeriodicReportHtml(record.run.plugin_version ?? '未记录')} / ${escapePeriodicReportHtml(record.run.method_version ?? '未记录')}</td></tr>
+</tbody></table>
+<h2>二、周期负荷分段</h2>
+<table><thead><tr><th>分段</th><th>持续时间</th><th>电流</th></tr></thead><tbody>${loadRows}</tbody></table>
+<h2>三、分段峰值温升</h2>
+<table><thead><tr><th>分段</th><th>电流</th><th>峰值温升</th><th>周期内时刻</th></tr></thead><tbody>${peakRows}</tbody></table>
+<h2>四、额定阶跃响应</h2>
+<table><thead><tr><th>时间</th><th>温升</th></tr></thead><tbody>${responseRows}</tbody></table>
+<p class="muted">阶跃响应来源：${escapePeriodicReportHtml(input.response_source)}；工况来源：${escapePeriodicReportHtml(input.source)}</p>
+<h2>五、适用限制</h2><ul>${limitations}</ul>
+<h2>六、完整输入快照</h2><pre>${escapePeriodicReportHtml(JSON.stringify(input, null, 2))}</pre>
+<p class="muted">本报告由 CableSimPro Studio 根据不可变运行记录生成。输入响应必须与参考电流、热对象和损耗口径一致，并由工程师独立复核。</p>
+</main></body></html>`;
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `periodic-rating-${record.id}.html`;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function Summary({ record }: { record: PeriodicRatingRecord }) {
   const result = record.result;
   return <section className="grid min-w-0 gap-4">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div><h2 className="m-0 text-base font-semibold">周期稳态结果</h2><p className="mt-1 text-sm text-ink-2">{record.input.circuit_id} · {dateText(record.created)}</p></div>
-      <Badge variant="attention">未完成独立基准验证</Badge>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="attention">未完成独立基准验证</Badge>
+        <Button type="button" variant="outline" size="sm" onClick={() => downloadPeriodicReport(record)}>导出计算书</Button>
+      </div>
     </div>
     <div className="rounded-xl border border-line bg-surface p-4">
       <div className="text-sm text-ink-2">周期稳态峰值温升</div>
