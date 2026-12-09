@@ -26,15 +26,26 @@ test('component assembly revisions are immutable and pinned to a product version
     item.payload.cable_type.cores.some(core => core.layers.some(layer => layer.role === 'insulation' && layer.thickness > 0)));
   assert.ok(entry, 'bundled product library should contain an insulated cable');
   const version = Number(entry.version);
+  const registerOperation = app.studio.operations.get('components.definition.register');
   const catalogOperation = app.studio.operations.get('components.catalog');
   const importOperation = app.studio.operations.get('components.assembly.import');
   const updateOperation = app.studio.operations.get('components.assembly.update');
   const publishOperation = app.studio.operations.get('components.assembly.publish');
   const geometryOperation = app.studio.operations.get('components.geometry');
-  assert.ok(catalogOperation && importOperation && updateOperation && publishOperation && geometryOperation,
+  assert.ok(registerOperation && catalogOperation && importOperation && updateOperation && publishOperation && geometryOperation,
     'component operations must be registered by the production Studio host');
   const catalog = await catalogOperation.execute({}, { by: 'human' });
   assert.ok(catalog.roles.length >= 15, 'component role templates should be exposed to the UI');
+  const material = entry.payload.materials[0];
+  const registered = await registerOperation.execute({ component_id: 'component/test-engineer-defined', version: '1.0.0',
+    name: '工程师自定义绝缘组件', family: 'polymer', semantic_role: 'insulation', geometry_capability: 'concentric_layer',
+    material_ref: material.id, dimensions_m: { thickness: .002 }, manufacturing: { form: 'smooth' },
+    source: { kind: 'engineer', reference: '工程图 TEST-001', document_revision: 'A' }, verification: 'unverified' }, { by: 'human' });
+  assert.equal((registered as { component_id: string }).component_id, 'component/test-engineer-defined');
+  await assert.rejects(() => registerOperation.execute({ component_id: 'component/test-engineer-defined', version: '1.0.0',
+    name: '不可覆盖版本', family: 'polymer', semantic_role: 'insulation', geometry_capability: 'concentric_layer',
+    material_ref: material.id, source: { kind: 'engineer', reference: '工程图 TEST-002' }, verification: 'unverified' }, { by: 'human' }),
+    error => (error as { code?: string }).code === 'COMPONENT_VERSION_CONFLICT');
 
   const original = await importOperation.execute({ spec: entry.id, version }, { by: 'human' }) as ComponentAssembly;
   const insulation = original.instances.find(item => item.semantic_role === 'insulation' && item.dimensions_m.thickness);

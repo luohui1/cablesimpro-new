@@ -281,6 +281,11 @@ function registerDefinition(studio: Studio, params: {
   if (['insulation', 'conductor_screen', 'insulation_screen', 'bedding', 'separator', 'oversheath'].includes(role) && !['concentric_layer', 'profile_offset', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '聚合物连续层几何能力与角色不匹配。');
   if (role === 'filler' && !['profile_offset', 'explicit_profile', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '填充层必须声明轮廓偏置、显式轮廓或未实现能力。');
   if (role === 'metallic_sheath' && !['concentric_layer', 'helical_tape', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '金属护套几何能力与角色不匹配。');
+  if (role === 'metallic_screen' && !['concentric_layer', 'helical_wire', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '金属屏蔽几何能力与角色不匹配。');
+  if (role === 'armour' && !['helical_wire', 'two_tape', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '铠装几何能力与角色不匹配。');
+  if (role === 'binder' && !['concentric_layer', 'helical_tape', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '包带几何能力与角色不匹配。');
+  if (role === 'tape' && !['helical_tape', 'two_tape', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '带材几何能力与角色不匹配。');
+  if (role === 'water_blocking' && !['profile_offset', 'helical_tape', 'not_implemented'].includes(cap)) fail('COMPONENT_GEOMETRY_ROLE_MISMATCH', '阻水层几何能力与角色不匹配。');
   const definition: ComponentDefinition = {
     schema_version: 'cablesim.component-definition/1', component_id: params.component_id, version: params.version,
     name: params.name, family: params.family as ComponentDefinition['family'], semantic_role: role as ComponentRole,
@@ -293,6 +298,14 @@ function registerDefinition(studio: Studio, params: {
   };
   const definitionSha = digest(definition);
   const db = studio.library.db;
+  const prior = db.prepare('SELECT body FROM component_definition WHERE component_id = ? ORDER BY version LIMIT 1')
+    .get(definition.component_id) as { body: string } | undefined;
+  if (prior) {
+    const previous = JSON.parse(prior.body) as ComponentDefinition;
+    if (previous.semantic_role !== definition.semantic_role || previous.family !== definition.family) {
+      fail('COMPONENT_IDENTITY_CHANGED', '同一 component_id 的语义角色和组件族不可变；请使用新的 component_id。', 409);
+    }
+  }
   const existing = db.prepare('SELECT definition_sha256 FROM component_definition WHERE component_id = ? AND version = ?')
     .get(definition.component_id, definition.version) as { definition_sha256: string } | undefined;
   if (existing) fail('COMPONENT_VERSION_CONFLICT', '组件版本已经存在且不可覆盖：' + definition.component_id + '@' + definition.version, 409);
