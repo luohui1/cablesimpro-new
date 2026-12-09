@@ -11,7 +11,7 @@ from . import methods, runner, scene
 
 
 def run(cable, ambient_temperature_c, current_a, frequency_hz, bonding, ks, kp, eddy,
-        air_support, direct_solar, source, solar_surface_material=None,
+        air_support, wall_clearance_m, direct_solar, source, solar_surface_material=None,
         solar_absorption_coefficient=None, solar_absorption_source=None,
         solar_irradiance_w_m2=1030.0):
     if not isinstance(cable, dict) or cable.get('payload', {}).get('cable_type', {}).get('construction') != 'single_core':
@@ -21,7 +21,7 @@ def run(cable, ambient_temperature_c, current_a, frequency_hz, bonding, ks, kp, 
     if not isinstance(source, str) or not source.strip():
         raise CoreError('AIR_SOURCE_REQUIRED', '请填写电气参数与敷设工况来源。', '/source')
     params = {
-        'ks': ks, 'kp': kp, 'eddy': eddy, 'air_support': air_support,
+        'ks': ks, 'kp': kp, 'eddy': eddy, 'air_support': air_support, 'wall_clearance_m': wall_clearance_m,
         'direct_solar': direct_solar, 'solar_surface_material': solar_surface_material,
         'solar_absorption_coefficient': solar_absorption_coefficient,
         'solar_absorption_source': solar_absorption_source,
