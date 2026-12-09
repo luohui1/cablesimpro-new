@@ -310,6 +310,10 @@ function TasksPage({ tasks, onRefresh }: { tasks: Task[]; onRefresh: () => void 
     onError: e => { setNotice(""); setError(String(e)); },
   });
   const resume = useMutation({ mutationFn: (id: string) => api("/v1/tasks/" + id + "/resume", { method: "POST" }), onSuccess: onRefresh, onError: e => setError(String(e)) });
+  const cancelTask = useMutation({
+    mutationFn: (id: string) => api("/v1/tasks/" + id + "/cancel", { method: "POST" }),
+    onSuccess: onRefresh, onError: e => setError(String(e)),
+  });
   const resolveAi = useMutation({
     mutationFn: ({ id, decision }: { id: string; decision: "charge_reserved" | "release_reserved" }) =>
       api("/v1/tasks/" + id + "/resolve-ai-usage", { method: "POST", body: JSON.stringify({ decision }) }),
@@ -335,9 +339,13 @@ function TasksPage({ tasks, onRefresh }: { tasks: Task[]; onRefresh: () => void 
     <Card>
       <CardHeader className="flex-row items-center justify-between"><div><CardTitle>任务执行记录</CardTitle><CardDescription>运行状态、外部作业编号及失败恢复</CardDescription></div><Button variant="outline" size="sm" onClick={onRefresh}><RefreshCw /> 刷新</Button></CardHeader>
       <CardContent>
-        {tasks.length ? <Table><THead><Tr><Th>任务</Th><Th>类型</Th><Th>状态</Th><Th>外部 ID</Th><Th>创建时间</Th><Th>操作</Th></Tr></THead><TBody>{tasks.map(task => <Tr key={task.id}><Td><span className="font-mono text-xs">{task.id.slice(0, 12)}</span>{task.error_code && <p className="text-xs text-destructive">{task.error_code}</p>}</Td><Td>{task.kind.toUpperCase()}</Td><Td><Status value={task.status} /></Td><Td className="font-mono text-xs">{task.external_id || "—"}</Td><Td className="text-muted-foreground">{formatDate(task.created_at)}</Td><Td>{task.status === "reconciliation_required" ? task.kind === "hpc" ?
-            <Button size="sm" variant="outline" onClick={() => resume.mutate(task.id)} disabled={resume.isPending}>恢复超算对账</Button> :
-            <div className="flex flex-wrap gap-1"><Button size="sm" variant="outline" onClick={() => resolveAi.mutate({ id: task.id, decision: "charge_reserved" })} disabled={resolveAi.isPending}>按预留结算</Button><Button size="sm" variant="ghost" onClick={() => resolveAi.mutate({ id: task.id, decision: "release_reserved" })} disabled={resolveAi.isPending}>释放额度</Button></div> : "—"}</Td></Tr>)}</TBody></Table> : <Empty title="没有任务记录" description="通过 AI 代理或超算作业入口提交的任务会显示在这里。" />}
+        {tasks.length ? <Table><THead><Tr><Th>任务</Th><Th>类型</Th><Th>状态</Th><Th>外部 ID</Th><Th>创建时间</Th><Th>操作</Th></Tr></THead><TBody>{tasks.map(task => <Tr key={task.id}><Td><span className="font-mono text-xs">{task.id.slice(0, 12)}</span>{task.error_code && <p className="text-xs text-destructive">{task.error_code}</p>}</Td><Td>{task.kind.toUpperCase()}</Td><Td><Status value={task.status} /></Td><Td className="font-mono text-xs">{task.external_id || "—"}</Td><Td className="text-muted-foreground">{formatDate(task.created_at)}</Td><Td><div className="flex flex-wrap gap-1">
+            {task.kind === "hpc" && ["queued", "running", "reconciliation_required"].includes(task.status) &&
+              <Button size="sm" variant="ghost" onClick={() => cancelTask.mutate(task.id)} disabled={cancelTask.isPending}>取消作业</Button>}
+            {task.status === "reconciliation_required" ? task.kind === "hpc" ?
+              <Button size="sm" variant="outline" onClick={() => resume.mutate(task.id)} disabled={resume.isPending}>恢复超算对账</Button> :
+              <><Button size="sm" variant="outline" onClick={() => resolveAi.mutate({ id: task.id, decision: "charge_reserved" })} disabled={resolveAi.isPending}>按预留结算</Button><Button size="sm" variant="ghost" onClick={() => resolveAi.mutate({ id: task.id, decision: "release_reserved" })} disabled={resolveAi.isPending}>释放额度</Button></> : null}
+          </div></Td></Tr>)}</TBody></Table> : <Empty title="没有任务记录" description="通过 AI 代理或超算作业入口提交的任务会显示在这里。" />}
       </CardContent>
     </Card>
   </div>;
