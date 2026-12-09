@@ -225,6 +225,7 @@ function AirComparison({ records, onRemove, onClear }: {
     && record.parameters.wall_clearance_m === base.parameters.wall_clearance_m
     && record.parameters.direct_solar === base.parameters.direct_solar
     && record.parameters.solar_surface_material === base.parameters.solar_surface_material
+    && record.parameters.solar_absorption_coefficient === base.parameters.solar_absorption_coefficient
     && record.parameters.solar_irradiance_w_m2 === base.parameters.solar_irradiance_w_m2
     && record.document.circuits?.[0]?.bonding?.kind === base.document.circuits?.[0]?.bonding?.kind);
   const maximum = Math.max(...records.map(record => record.result.rating.ampacity_a), 1e-9);
@@ -256,7 +257,9 @@ function AirComparison({ records, onRemove, onClear }: {
               <td className="px-3 py-2">
                 <div className="font-medium">{record.model.name}</div>
                 <div className="text-xs text-ink-2">{record.model.version} · {bonding === 'single_point' ? '单点接地' : bonding === 'both_ends' ? '两端接地' : '接地未知'}</div>
-                <div className="text-xs text-ink-2">{record.parameters.direct_solar ? '直射日照' : '遮阳'} · {record.parameters.air_support === 'ladder_cleats' ? '非连续梯架/夹具' : record.parameters.air_support}</div>
+                <div className="text-xs text-ink-2">{record.parameters.direct_solar
+                  ? `日照 σ=${record.parameters.solar_surface_material === 'other' ? record.parameters.solar_absorption_coefficient?.toFixed(2) ?? '—' : record.parameters.solar_surface_material} · ${record.parameters.solar_irradiance_w_m2?.toFixed(0) ?? '—'} W/m²`
+                  : '遮阳'} · {record.parameters.air_support === 'ladder_cleats' ? '非连续梯架/夹具' : record.parameters.air_support}</div>
               </td>
               <td className="px-3 py-2">
                 <div className="font-semibold tabular-nums">{rating.ampacity_a.toFixed(1)} A</div>
