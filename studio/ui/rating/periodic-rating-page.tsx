@@ -90,6 +90,38 @@ function LoadCycleChart({ rows }: { rows: PeriodicRatingRecord['input']['load_cy
   </section>;
 }
 
+function StepResponseChart({ rows }: { rows: PeriodicRatingRecord['input']['rated_response'] }) {
+  if (!rows.length) return null;
+  const maxTime = Math.max(...rows.map(row => row.time_s), 1);
+  const maxRise = Math.max(...rows.map(row => row.rise_k), 1e-9);
+  const points = rows.map(row => ({
+    x: 42 + (row.time_s / maxTime) * 536,
+    y: 118 - (row.rise_k / maxRise) * 84,
+  }));
+  const path = points.map((point, index) => (index ? 'L' : 'M') + point.x.toFixed(1) + ' ' + point.y.toFixed(1)).join(' ');
+  return <section className="grid gap-2" aria-label="参考阶跃响应温升时间曲线">
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="m-0 text-sm font-semibold">参考阶跃温升响应</h3>
+      <span className="text-xs text-ink-2">输入热响应 · K / s</span>
+    </div>
+    <div className="rounded-lg border border-line bg-subtle/30 p-3">
+      <svg viewBox="0 0 620 150" role="img" aria-label="输入阶跃响应节点的温升随时间变化" className="h-36 w-full">
+        <path d="M42 34 H578 M42 76 H578 M42 118 H578" stroke="currentColor" opacity=".12" fill="none" />
+        {rows.length > 1 && <path d={path} stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />}
+        {points.map((point, index) => <g key={rows[index].time_s}>
+          <circle cx={point.x} cy={point.y} r="4" fill="currentColor">
+            <title>{rows[index].time_s.toFixed(1)} s · {rows[index].rise_k.toFixed(2)} K</title>
+          </circle>
+        </g>)}
+        <text x="42" y="143" fontSize="10" fill="currentColor" opacity=".65">0 s</text>
+        <text x="578" y="143" fontSize="10" textAnchor="end" fill="currentColor" opacity=".65">{maxTime.toFixed(1)} s</text>
+        <text x="42" y="25" fontSize="10" fill="currentColor" opacity=".65">{maxRise.toFixed(2)} K</text>
+      </svg>
+      <p className="m-0 text-xs text-ink-2">此曲线是输入的额定阶跃响应；周期稳态计算结果另以分段峰值显示，不把输入响应误标为周期温度曲线。</p>
+    </div>
+  </section>;
+}
+
 function SegmentPeakChart({ rows }: { rows: PeriodicRatingRecord['result']['segment_peaks'] }) {
   if (!rows.length) return null;
   const width = Math.max(600, rows.length * 42 + 72);
@@ -214,6 +246,7 @@ function Summary({ record }: { record: PeriodicRatingRecord }) {
       <div className="border-b border-line py-2"><div className="text-xs text-ink-2">负荷分段</div><div className="mt-1 text-lg font-semibold tabular-nums">{result.segment_peaks.length}</div></div>
     </div>
     <LoadCycleChart rows={record.input.load_cycle} />
+    <StepResponseChart rows={record.input.rated_response} />
     <SegmentPeakChart rows={result.segment_peaks} />
     <div className="overflow-x-auto rounded-lg border border-line">
       <table className="w-full min-w-[520px] text-sm">
