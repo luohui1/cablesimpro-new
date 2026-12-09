@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group';
 import { Icon } from '@/kit/icon';
-import copperOrbit from '@/assets/copper-orbit.webp';
+import copperOrbit from '../../../../design/brand/copper-orbit.webp';
 
 export function EntryHero({ title, search, actions, illustrated = false }: { title: string; search: ReactNode; actions: ReactNode; illustrated?: boolean }) {
   return <section aria-label={title} className="mx-auto flex w-full max-w-2xl flex-col items-center gap-4 px-1 pb-6 pt-8 text-center motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200 sm:gap-5 sm:pb-8 sm:pt-12">
