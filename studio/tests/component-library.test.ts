@@ -69,6 +69,13 @@ test('component assembly revisions are immutable and pinned to a product version
   assert.equal(insulation.source_key, 'layer:' + insulationLayerIndex, 'component instances must point to the exact source layer');
   const originalThickness = insulation.dimensions_m.thickness;
   const alternateMaterial = entry.payload.materials.find(material => material.id !== insulation.material_ref);
+  const attachParams = { spec: entry.id, version, expected_assembly_sha256: original.assembly_sha256,
+    updates: [{ instance_id: insulation.instance_id, component_id: 'component/test-engineer-defined', component_version: '1.0.0',
+      dimensions_m: { thickness: originalThickness * 1.05 } }] };
+  const attachReview = await app.studio.reviewFor(updateOperation, attachParams);
+  assert.ok(attachReview.changes.some(change => change.field === 'definition'), 'human review should show the selected component definition');
+  assert.ok(attachReview.changes.some(change => change.field === 'thickness'), 'human review should show physical dimension changes');
+
   const attached = await updateOperation.execute({
     spec: entry.id, version, expected_assembly_sha256: original.assembly_sha256,
     updates: [{ instance_id: insulation.instance_id, component_id: 'component/test-engineer-defined', component_version: '1.0.0',
