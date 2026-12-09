@@ -474,6 +474,12 @@
           "type": "quantity",
           "per": "circuit",
           "required": true
+        },
+        {
+          "key": "x-cablesim.periodic-converged-cycles",
+          "type": "quantity",
+          "per": "circuit",
+          "required": true
         }
       ],
       "artifacts": [
@@ -3187,10 +3193,46 @@
           "required": true
         },
         {
+          "key": "x-cablesim.iec60287.heat_transfer.air",
+          "type": "quantity",
+          "per": "circuit",
+          "required": true
+        },
+        {
+          "key": "x-cablesim.iec60287.losses.conductor",
+          "type": "quantity",
+          "per": "circuit",
+          "required": true
+        },
+        {
+          "key": "x-cablesim.iec60287.losses.sheath",
+          "type": "quantity",
+          "per": "circuit",
+          "required": true
+        },
+        {
+          "key": "x-cablesim.iec60287.losses.dielectric",
+          "type": "quantity",
+          "per": "circuit",
+          "required": true
+        },
+        {
           "key": "x-cablesim.iec60287.temperature.surface",
           "type": "quantity",
           "per": "circuit",
           "required": true
+        },
+        {
+          "key": "x-cablesim.iec60287.temperature.operating",
+          "type": "quantity",
+          "per": "circuit",
+          "required": false
+        },
+        {
+          "key": "x-cablesim.iec60287.temperature.margin",
+          "type": "quantity",
+          "per": "circuit",
+          "required": false
         }
       ],
       "artifacts": [
