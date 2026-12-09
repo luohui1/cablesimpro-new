@@ -60,6 +60,9 @@ test('component assembly revisions are immutable and pinned to a product version
   const original = await importOperation.execute({ spec: entry.id, version }, { by: 'human' }) as ComponentAssembly;
   const insulation = original.instances.find(item => item.semantic_role === 'insulation' && item.dimensions_m.thickness);
   assert.ok(insulation, 'assembly should include a dimensioned insulation component');
+  const insulationCore = entry.payload.cable_type.cores.find(core => core.id === insulation.core_id)!;
+  const insulationLayerIndex = insulationCore.layers.findIndex(layer => layer.role === 'insulation' && layer.thickness > 0);
+  assert.equal(insulation.source_key, 'layer:' + insulationLayerIndex, 'component instances must point to the exact source layer');
   const originalThickness = insulation.dimensions_m.thickness;
   const alternateMaterial = entry.payload.materials.find(material => material.id !== insulation.material_ref);
   const attached = await updateOperation.execute({

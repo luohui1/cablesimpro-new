@@ -23,10 +23,11 @@ def test_role_catalog_is_vocabulary_not_fake_physical_data():
 def test_registry_pins_definition_version_and_snapshot_digest():
     registry = ComponentRegistry([definition()])
     snapshot = registry.snapshot("component/conductor-round", "1.0.0",
-        instance_id="component-instance/core-1/conductor", target="core", core_id="core/1",
+        instance_id="component-instance/core-1/conductor", target="core", core_id="core/1", source_key="layer:2",
         dimensions_m={"diameter": .018})
     registry.register(definition("1.1.0", "material/cu"))
     assert snapshot.component_version == "1.0.0"
+    assert snapshot.source_key == "layer:2"
     assert snapshot.dimensions_m["diameter"] == .018
     assert registry.resolve("component/conductor-round", "1.0.0").version == "1.0.0"
     assert len(snapshot.definition_digest) == 64
