@@ -406,7 +406,7 @@ export function productOperations(studio: Studio): Operation[] {
         const items = chosen.map(spec => ({ key: spec.version_id, cable: library.entry(spec.id, spec.version), standards: current.declaration.standards }));
         job = { id: 'job-' + randomBytes(4).toString('hex'), series_id: params.series, title: '准备计算', done: 0, total: items.length * kinds.length, state: 'running', started_by: context.by };
         const started = job;
-        running = run(started, items, kinds, params.force === true, actor(context));
+        running = studio.trackBackground(run(started, items, kinds, params.force === true, actor(context)));
         // The workbench follows a batch through events and returns at once; the agent has nothing to look at, so it waits.
         if (context.by === 'agent') {
           context.signal?.addEventListener('abort', () => { if (started.state === 'running') { started.cancel_requested = true; emitJob(started); } }, { once: true });

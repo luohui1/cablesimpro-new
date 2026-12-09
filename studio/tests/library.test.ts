@@ -82,7 +82,8 @@ test('the library starts with the structures that come with the software, issued
 
 test('a workbook is uploaded as it is and its header is read', async () => {
   const sample = await op<{ upload: string; file: string; declarations: { sheet: string; series: SeriesDeclaration }[] }>('library.import.sample', {});
-  for (const item of sample.declarations) declarations.set(item.sheet, item.series);
+  // This import remains independent of the catalogue drafts seeded by current Studio.
+  for (const item of sample.declarations) declarations.set(item.sheet, { ...item.series, name: `导入核验：${item.series.name}` });
   // The same bytes go through the upload a browser would make.
   const bytes = readFileSync(join(home, 'uploads', sample.upload, readdirSync(join(home, 'uploads', sample.upload))[0]));
   const response = await fetch(`${base}/api/uploads?name=${encodeURIComponent('人民电缆结构表.xlsx')}`, { method: 'POST', body: bytes });

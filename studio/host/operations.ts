@@ -12,6 +12,7 @@ import { userInfo } from 'node:os';
 import { type Core, StudioError } from './core.ts';
 import { MAINSTREAM_PACKS, type Library, type MainstreamSeriesSeed } from './library.ts';
 import { productOperations } from './products.ts';
+import { componentOperations } from './component-library.ts';
 import { renderReport } from './report.ts';
 import { inputsDigest, type Store } from './store.ts';
 import { attachTypeCards } from './type-cards.ts';
@@ -109,6 +110,18 @@ export class Studio {
   #drafts = new Map<string, Map<string, { parts: Parts; record: any; shown: RunRecord }>>();
   #seeding?: Promise<void>;
   #checkedRatings = new Map<string, Promise<RunRecord>>();
+  #background = new Set<Promise<unknown>>();
+
+  /** A batch may outlive the HTTP request that started it, but never workspace ownership. */
+  trackBackground<T>(task: Promise<T>): Promise<T> {
+    this.#background.add(task);
+    void task.then(() => this.#background.delete(task), () => this.#background.delete(task));
+    return task;
+  }
+
+  async idle(): Promise<void> {
+    while (this.#background.size) await Promise.allSettled([...this.#background]);
+  }
 
   constructor(core: Core, store: Store, library: Library, user = process.env.CABLE_STUDIO_USER || userInfo().username) {
     this.core = core;
@@ -117,7 +130,7 @@ export class Studio {
     this.home = store.home;
     this.user = user;
     this.events.setMaxListeners(100);
-    for (const operation of [...this.#define(), ...productOperations(this), ...typeOperations(this), ...visualizationOperations(this)]) this.operations.set(operation.id, operation);
+    for (const operation of [...this.#define(), ...productOperations(this), ...componentOperations(this), ...typeOperations(this), ...visualizationOperations(this)]) this.operations.set(operation.id, operation);
     attachTypeCards(this);
     // The agent's writes wait for a person; one that cannot be described must never reach it.
     for (const operation of this.agentOperations()) {

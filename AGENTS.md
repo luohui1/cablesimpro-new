@@ -23,7 +23,7 @@
 | `plugins/` | 每个第一方插件一个 `plugins/<id>/src/` 与 v2 清单；IEC 标准子集、热网络交叉校核参考、原生算法及仿真插件；清单封签含静态引用的公共源码 |
 | `cablesim_sdk/` | 插件与宿主共用的领域和仿真工件契约 |
 | `plugin-spec/` | v2 插件清单与仍在使用的物理工件 JSON Schema；schema 数字版本不代表已删除的 v1 执行器 |
-| `studio/` | 本分支的产品，电缆专业软件 Cable Studio：Agent 模式 + 工作台模式，直接引用 `plugins/` 与 `cablesim_sdk/`，不依赖 `backend/kernel`；方向见 `studio/ROADMAP.md`，说明见 `studio/README.md`；`studio/skills/` 是 Agent 的技能文件 |
+| `studio/` | 本分支的产品，电缆专业软件 Cable Studio：Agent 模式 + 工作台模式，引用 `plugins/`、`cablesim_sdk/` 及 `backend/kernel/catalogue_core/` 的共享核心；方向见 `studio/ROADMAP.md`，说明见 `studio/README.md`；`studio/skills/` 是 Agent 的技能文件 |
 | `tests/` | 默认 pytest；`plugin-tests/` 需要原生环境 |
 | `scripts/` | 仍在使用的工具脚本（每个都必须被 CI、代码或本文件引用） |
 | `docs/` | `product/` 需求，`design/` 架构，`architecture/` 已实现的契约，`plugins/` 插件说明，`METHOD.md` 计算方法 |
@@ -37,6 +37,9 @@ cd frontend; node scripts/isolated-e2e.mjs verify-crossing-real-use.mjs # E2E_DA
 python -m pytest                                # 后端 + 仓库卫生检查；默认 3 worker，python -m pytest -n 0 串行；临时目录与默认交付输出按本次运行隔离
 python scripts/run_plugin_tests_hpc.py          # 原生仿真回归提交 Slurm，自动回收结果与核时
 cd studio; npm install; npm run build; npm start # Cable Studio：http://127.0.0.1:8200/ ；npm test 走工程师与 Agent 真实流程，npm run walk 在两种分辨率下走查界面
+python scripts/build_studio_release.py --studio-dist studio/dist --wheelhouse .data/studio-wheels --output artifacts/CableStudio.zip # 独立 Studio 发行；先按 studio/README.md 准备目标平台依赖
+python scripts/run_studio_release.py --help     # 仅在解压后的独立 Studio 发行目录运行；通常使用 start.sh / start.cmd
+cd studio; npm run workspace -- --help         # 完整工作区快照、校验、恢复及异常退出恢复；先停服
 python scripts/check_hygiene.py                 # 仓库卫生检查
 python scripts/clean.py [--dry-run]             # 清理本地中间文件
 python scripts/workspace_db.py backup --database .data/cablesim.sqlite --output .data/snapshots/library.sqlite

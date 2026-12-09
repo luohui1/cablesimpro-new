@@ -18,6 +18,8 @@ import { saveUpload } from './products.ts';
 import { ProductCadStore, validateCadSelection } from './product-cad-store.ts';
 import { inputsDigest, Store } from './store.ts';
 import { specificationFile, specificationReports } from './specification.ts';
+import { readValidationEvidence } from './validation-evidence.ts';
+import { acquireWorkspaceLock, type WorkspaceLock } from './workspace-lock.ts';
 
 const STUDIO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = resolve(STUDIO, '..');
@@ -27,6 +29,7 @@ const TYPES: Record<string, string> = {
 };
 
 export interface App { studio: Studio; agent: AgentService; server: Server; close(): Promise<void> }
+interface AppOptions { home?: string; runtime?: ModelConfig | null; dist?: string }
 
 async function bytes(request: IncomingMessage, limit: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -55,14 +58,35 @@ function send(response: ServerResponse, status: number, value: unknown): void {
   response.end(text);
 }
 
-export function createApp(options: { home?: string; runtime?: ModelConfig | null; dist?: string } = {}): App {
+export function createApp(options: AppOptions = {}): App {
+  const lock = acquireWorkspaceLock(options.home ?? process.env.CABLE_STUDIO_HOME ?? join(REPO, '.data', 'studio'));
+  try {
+    return createLockedApp(options, lock);
+  } catch (error) {
+    lock.release();
+    throw error;
+  }
+}
+
+function createLockedApp(options: AppOptions, lock: WorkspaceLock): App {
   const core = new Core(REPO);
-  const store = new Store(options.home ?? process.env.CABLE_STUDIO_HOME ?? join(REPO, '.data', 'studio'));
+  const store = new Store(lock.home);
   const library = new Library(store.home);
-  const studio = new Studio(core, store, library);
-  const cadStore = new ProductCadStore(store.home);
-  const agent = new AgentService(studio, options.runtime);
+  let studio: Studio;
+  let cadStore: ProductCadStore;
+  let agent: AgentService;
+  try {
+    studio = new Studio(core, store, library);
+    cadStore = new ProductCadStore(store.home);
+    agent = new AgentService(studio, options.runtime);
+  } catch (error) {
+    library.close();
+    throw error;
+  }
   const dist = options.dist ?? join(STUDIO, 'dist');
+  const requests = new Set<Promise<void>>();
+  let stopping = false;
+  let closing: Promise<void> | undefined;
 
   async function api(request: IncomingMessage, response: ServerResponse, path: string[]): Promise<void> {
     const method = request.method ?? 'GET';
@@ -75,6 +99,7 @@ export function createApp(options: { home?: string; runtime?: ModelConfig | null
     }
     const [head, id, section, item, action] = path;
     if (method === 'GET' && head === 'status') return send(response, 200, { agent: agent.status(), home: store.home, user: studio.user });
+    if (method === 'GET' && head === 'validation-evidence' && !id) return send(response, 200, readValidationEvidence(REPO));
     if (method === 'GET' && head === 'specifications' && id) {
       const snapshot = section === 'snapshot';
       if (section && !snapshot) throw new StudioError({ code: 'NOT_FOUND', message: '没有这个文件。' }, 404);
@@ -203,26 +228,35 @@ export function createApp(options: { home?: string; runtime?: ModelConfig | null
   }
 
   const server = createServer((request, response) => {
+    if (stopping) return send(response, 503, { error: { code: 'HOST_STOPPING', message: 'Studio 正在停止，请稍后重新启动。' } });
     const url = new URL(request.url ?? '/', 'http://local');
     if (!url.pathname.startsWith('/api/')) return asset(response, url.pathname);
-    api(request, response, url.pathname.slice(5).split('/').filter(Boolean)).catch(error => {
-      if (response.headersSent) return response.end();
+    const task = api(request, response, url.pathname.slice(5).split('/').filter(Boolean)).catch(error => {
+      if (response.headersSent) { response.end(); return; }
       if (error instanceof StudioError) return send(response, error.status, { error: error.issue() });
       console.error(error);
       send(response, 500, { error: { code: 'INTERNAL', message: error instanceof Error ? error.message : String(error) } });
     });
+    requests.add(task);
+    void task.then(() => requests.delete(task), () => requests.delete(task));
   });
 
   return {
     studio, agent, server,
-    close: async () => {
-      server.closeAllConnections();
+    close: () => closing ??= (async () => {
+      stopping = true;
       const stopped = new Promise<void>(done => server.close(() => done()));
+      server.closeAllConnections();
+      // An HTTP disconnect does not cancel an operation or a product batch. Keep ownership
+      // until their final records are written so maintenance sees a genuinely stopped home.
+      await Promise.allSettled([...requests]);
       await agent.close();
+      await studio.idle();
       await core.stop();
       library.close();
       await stopped;
-    },
+      lock.release();
+    })(),
   };
 }
 
@@ -235,7 +269,12 @@ if (import.meta.main) {
     console.log(`工程目录      ${app.studio.store.home}`);
     console.log(`Agent 模型    ${status.configured ? `${status.provider} · ${status.model}` : '未配置（其余功能照常可用）'}`);
   });
-  const shutdown = () => { app.close().then(() => process.exit(0)); };
+  const shutdown = () => { void app.close().then(() => process.exit(0), error => { console.error(error); process.exit(1); }); };
+  app.server.on('error', error => {
+    console.error(error);
+    void app.close().then(() => process.exit(1), closeError => { console.error(closeError); process.exit(1); });
+  });
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  if (process.platform === 'win32') process.on('SIGBREAK', shutdown);
 }

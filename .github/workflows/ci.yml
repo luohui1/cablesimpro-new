@@ -321,10 +321,22 @@ jobs:
       - name: Cable Studio types, build and real-flow tests
         if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' && matrix.task == 'walks' }}
         working-directory: studio
+        env:
+          CABLE_STUDIO_PYTHON: ${{ github.workspace }}/.venv/bin/python
         run: |
           npm ci --ignore-scripts
           npm run build
           npm test
+          if [ -x /usr/bin/google-chrome ]; then export PLAYWRIGHT_EXECUTABLE_PATH=/usr/bin/google-chrome; fi
+          npm run walk
+      - name: Upload Studio browser walkthrough evidence
+        if: ${{ always() && matrix.os == 'ubuntu-latest' && matrix.task == 'walks' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-browser-walk
+          retention-days: 14
+          include-hidden-files: true
+          path: .tmp/studio-walk/
   native-plugins:
     name: Native plugins / Slurm dg83
     runs-on: [self-hosted, linux, cablesim-hpc]
@@ -429,28 +441,61 @@ jobs:
           cache-dependency-path: |
             backend/requirements*.txt
             plugins/cablesim.cable-geometry/src/requirements.txt
-      - name: Verify Windows firewall and loopback before expensive builds
-        if: runner.os == 'Windows'
-        run: python scripts/verify_installation.py --windows-firewall-preflight --output artifacts/firewall-preflight-Windows
+      - name: Read the pinned standalone Studio Node runtime
+        id: studio-node
+        run: python -c "import json,os; p=json.load(open('scripts/node_runtime.lock.json')); open(os.environ['GITHUB_OUTPUT'],'a').write('version='+p['version']+'\n')"
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: ${{ steps.studio-node.outputs.version }}
           cache: npm
           cache-dependency-path: |
             frontend/package-lock.json
             studio/package-lock.json
       - name: Install build and evidence inspection dependencies
         run: python -m pip install -r backend/requirements-dev.txt
-      - name: Real HTTP requests, graceful stop and immediate same-port restart
-        run: >-
-          python -m pytest -n 0 tests/test_release_installation.py
-          -k "restarts_immediately_after_requests or port_probe_rejects_live_listener"
-          --junitxml=artifacts/release-restart-${{ runner.os }}.xml
       - name: Install Linux runtime system libraries
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libgl1 libxrender1
+      - name: Check standalone Studio contracts and build its workbench
+        run: |
+          python -m pytest -n 0 tests/test_studio_release.py tests/test_studio_installation.py --junitxml=artifacts/studio-release-${{ runner.os }}.xml
+          npm --prefix studio ci --ignore-scripts
+          npm --prefix studio run build
+      - name: Resolve the standalone Studio platform wheelhouse
+        run: >-
+          python -m pip download --only-binary=:all: --dest .data/studio-wheels
+          -r backend/requirements.txt -r plugins/cablesim.cable-geometry/src/requirements.txt
+      - name: Build the standalone Studio archive before legacy workflows
+        run: >-
+          python scripts/build_studio_release.py --studio-dist studio/dist
+          --wheelhouse .data/studio-wheels --output artifacts/CableStudio-${{ runner.os }}.zip
+      - name: Verify standalone Studio public launchers and workspace recovery
+        timeout-minutes: 20
+        run: >-
+          python scripts/verify_studio_installation.py --archive artifacts/CableStudio-${{ runner.os }}.zip
+          --expected-commit ${{ github.sha }} --output artifacts/studio-installation-${{ runner.os }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CableStudio-release-${{ runner.os }}
+          retention-days: 14
+          path: |
+            artifacts/CableStudio-${{ runner.os }}.zip
+            artifacts/CableStudio-${{ runner.os }}.zip.json
+            artifacts/CableStudio-${{ runner.os }}.source.zip
+            artifacts/studio-release-${{ runner.os }}.xml
+            artifacts/studio-installation-${{ runner.os }}/
+          if-no-files-found: warn
+      - name: Verify Windows firewall and loopback before legacy builds
+        if: runner.os == 'Windows'
+        run: python scripts/verify_installation.py --windows-firewall-preflight --output artifacts/firewall-preflight-Windows
+      - name: Real HTTP requests, graceful stop and immediate same-port restart
+        run: >-
+          python -m pytest -n 0 tests/test_release_installation.py
+          -k "restarts_immediately_after_requests or port_probe_rejects_live_listener"
+          --junitxml=artifacts/release-restart-${{ runner.os }}.xml
       - name: Prepare real host, geometry and browser dependencies
         if: runner.os == 'Linux'
         shell: bash
@@ -589,7 +634,7 @@ jobs:
           npm ci --ignore-scripts
           npm run build:fusion
       - name: Build a platform-specific offline release archive
-        run: python scripts/build_release.py --frontend-dist .data/release/frontend --output artifacts/CableSimPro-${{ runner.os }}.zip
+        run: python scripts/build_release.py --frontend-dist .data/release/frontend --wheelhouse .data/studio-wheels --output artifacts/CableSimPro-${{ runner.os }}.zip
       - name: Prepare evidence tools using the actual bundled Python and shipped wheels
         run: python scripts/prepare_release_verifier.py --archive artifacts/CableSimPro-${{ runner.os }}.zip --directory .data/release-verifier
       - name: Public shell launcher with no system Python or Node and only loopback (Linux)

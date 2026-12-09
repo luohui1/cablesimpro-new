@@ -11,7 +11,8 @@ import { type App, createApp } from '../host/server.ts';
 import type { DeliveryIndexEntry, Proposal, ProjectView, RunRecord } from '../shared/types.ts';
 import { lastText, next, scriptedModel, steps, toolResult } from './support.ts';
 
-const home = mkdtempSync(join(tmpdir(), 'cable-studio-'));
+const directory = mkdtempSync(join(tmpdir(), 'cable-studio-'));
+const home = join(directory, 'agent');
 let faux: Awaited<ReturnType<typeof scriptedModel>>['faux'];
 let offline: App;
 let staffed: App;
@@ -20,7 +21,7 @@ let base: string;
 before(async () => {
   const model = await scriptedModel();
   faux = model.faux;
-  offline = createApp({ home, runtime: null });
+  offline = createApp({ home: join(directory, 'workbench'), runtime: null });
   staffed = createApp({ home, runtime: model.runtime });
   await new Promise<void>(done => offline.server.listen(0, '127.0.0.1', done));
   base = `http://127.0.0.1:${(offline.server.address() as AddressInfo).port}`;
@@ -29,7 +30,7 @@ before(async () => {
 after(async () => {
   await offline.close();
   await staffed.close();
-  rmSync(home, { recursive: true, force: true });
+  rmSync(directory, { recursive: true, force: true });
 });
 
 async function post<T>(path: string, body: unknown): Promise<{ status: number; body: T }> {
@@ -196,7 +197,7 @@ test('a draft answers right after a change and becomes a record only when it is 
   const kept = await op<RunRecord>('draft.keep', { project });
   assert.equal(kept.sequence, 1);
   assert.equal(kept.summary!.ampacity!.value_a, deeper.summary!.ampacity!.value_a, 'keeping writes the draft itself, not a new computation');
-  assert.ok(existsSync(join(home, 'projects', project, 'runs', kept.id, 'record.json')));
+  assert.ok(existsSync(join(offline.studio.home, 'projects', project, 'runs', kept.id, 'record.json')));
 
   const again = await post<{ error: { code: string } }>('/api/ops/draft.keep', { project });
   assert.equal(again.status, 409);

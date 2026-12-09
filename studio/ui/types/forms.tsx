@@ -82,6 +82,8 @@ export function DeclarationForm({ value, onChange, vocabulary, taken, lead }: {
       <Labelled label="型号" htmlFor="declare-designation"><Input id="declare-designation" aria-label="型号" required maxLength={40} value={value.designation} onChange={event => set({ designation: event.target.value })} /></Labelled>
       <Labelled label="额定相电压 U0 / kV" htmlFor="declare-u0"><Input id="declare-u0" aria-label="额定相电压 kV" required type="number" min="0.001" step="any" value={value.u0_v ? value.u0_v / 1000 : ''} onChange={event => set({ u0_v: (numberOf(event.target.value) ?? 0) * 1000 })} /></Labelled>
       <Labelled label="额定线电压 U / kV" htmlFor="declare-u"><Input id="declare-u" aria-label="额定线电压 kV" required type="number" min="0.001" step="any" value={value.u_v ? value.u_v / 1000 : ''} onChange={event => set({ u_v: (numberOf(event.target.value) ?? 0) * 1000 })} /></Labelled>
+      <Labelled label="系统最高电压 Um / kV（可选）" htmlFor="declare-um"><Input id="declare-um" aria-label="系统最高电压 kV" type="number" min="0.001" step="any" placeholder="未声明" value={value.um_v == null ? '' : value.um_v / 1000}
+        onChange={event => { const voltage = numberOf(event.target.value); set({ um_v: voltage === undefined ? undefined : voltage * 1000 }); }} /></Labelled>
       <Labelled label="芯数"><Pick label="芯数" value={String(value.cores)} onValueChange={next => set({ cores: Number(next) as 1 | 3 })} options={[{ value: '1', label: '单芯' }, { value: '3', label: '三芯' }]} /></Labelled>
       <Labelled label="数据身份"><Pick label="数据身份" value={value.origin ?? 'factory'} onValueChange={next => set({ origin: next as 'factory' | 'public' })}
         options={[{ value: 'factory', label: '本厂结构表' }, { value: 'public', label: '公开厂家资料' }]} /></Labelled>

@@ -89,6 +89,7 @@ function CadDimensions({ model, view, selected, isolated, single, cutaway }: {
 // Match the chosen CSS viewport at rest, not the device's entire 2× or 3× backing buffer
 // during camera motion. A fixed budget also protects the software WebGL fallback.
 const INTERACTION_END_MS = 160;
+const EMPTY_ENTITIES: string[] = [];
 const REST_PIXEL_BUDGET = 3_000_000;
 const MOTION_PIXEL_BUDGET = 480_000;
 function renderRatio(width: number, height: number, moving: boolean, software: boolean) {
@@ -101,9 +102,9 @@ function renderRatio(width: number, height: number, moving: boolean, software: b
 /** `background` is the colour the view is cleared to; without it the view is transparent and the surface behind it shows.
  *  `className` replaces the default frame (`cad-viewport`, a fixed-height box) when the caller sizes the view itself. */
 export function CadViewport({ data, cutaway, selected, background, navigation = false,
-  isolatedEntity, singleWire = false, detail = false, className = 'cad-viewport' }: {
+  isolatedEntity, singleWire = false, detail = false, hiddenEntities = EMPTY_ENTITIES, className = 'cad-viewport' }: {
   data: Pick<ProductCad, 'model'> & { presentation_meshes?: Record<string, CadLayer['display_mesh']> }; cutaway: boolean; selected: string; background?: string; navigation?: boolean;
-  isolatedEntity?: string; singleWire?: boolean; detail?: boolean; className?: string;
+  isolatedEntity?: string; singleWire?: boolean; detail?: boolean; hiddenEntities?: string[]; className?: string;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
@@ -116,7 +117,7 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
   const relight = useRef<(() => void) | null>(null);
   const zoom = useRef<((factor: number) => void) | null>(null);
   const fit = useRef<((view: CadView) => void) | null>(null);
-  const display = useRef<((cut: boolean, role: string, entity: string | undefined, single: boolean, close: boolean) => void) | null>(null);
+  const display = useRef<((cut: boolean, role: string, entity: string | undefined, single: boolean, close: boolean, hidden: string[]) => void) | null>(null);
   useEffect(() => {
     if (!container.current) return;
     const element = container.current;
@@ -332,7 +333,8 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       };
       const orbitChange = () => { moving = true; settleMotion(); draw(); };
       // A reversible display-only peel: animate the plugin's own offsets, never edit source meshes or the STEP.
-      display.current = (cut, role, entity, single, close) => {
+      display.current = (cut, role, entity, single, close, hiddenEntities) => {
+        const hidden = new Set(hiddenEntities);
         const matching = entity ? renderedLayers.find(layer => layer.entity === entity) : undefined;
         const inspect = matching?.entity;
         const strand = single ? matching?.batches.at(-1)?.mesh : undefined;
@@ -352,12 +354,12 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
           if (close) focusBounds.min.z = Math.max(focusBounds.min.z, focusBounds.max.z - Math.max(12, (focusBounds.max.z - focusBounds.min.z) * .35));
         }
         for (const layer of renderedLayers) {
-          layer.assembly.visible = !inspect || layer.entity === inspect;
+          layer.assembly.visible = !hidden.has(layer.entity) && (!inspect || layer.entity === inspect);
           // Only reuse one existing instanced outer strand. Never generate lines or change STEP.
           const chosen = layer.entity === inspect ? strand : undefined;
           for (const child of layer.assembly.children) child.visible = !chosen || child === chosen;
           for (const batch of layer.batches) batch.mesh.count = batch.mesh === chosen ? 1 : batch.count;
-          const muted = Boolean(!inspect && role && layer.role !== role);
+          const muted = Boolean(hidden.has(layer.entity) || (!inspect && role && layer.role !== role));
           // The isolated wire has no neighbouring coplanar shell, so inspect both sides of its original tessellation.
           const side = layer.entity === inspect ? THREE.DoubleSide : THREE.FrontSide;
           if (layer.material.transparent !== muted || layer.material.side !== side) layer.material.needsUpdate = true;
@@ -486,7 +488,7 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       renderer?.dispose(); renderer?.domElement.remove();
     };
   }, [data, background, navigation]);
-  useEffect(() => { display.current?.(cutaway, selected, isolatedEntity, singleWire, detail); }, [data, background, navigation, cutaway, selected, isolatedEntity, singleWire, detail]);
+  useEffect(() => { display.current?.(cutaway, selected, isolatedEntity, singleWire, detail, hiddenEntities); }, [data, background, navigation, cutaway, selected, isolatedEntity, singleWire, detail, hiddenEntities]);
   const setPreset = (next: CadView) => {
     currentView.current = next;
     setView(next);
