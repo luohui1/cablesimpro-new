@@ -1,3 +1,5 @@
+import pytest
+
 from cablesim_iec60287.periodic import calculate
 
 
