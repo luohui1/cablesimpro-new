@@ -1,7 +1,8 @@
 // What is given, in one line above the drawing: the cable, the laying and the conditions, the way the method states them.
 // Each given opens the editor of that value under it; a value that is not what the shown result was computed from carries a
 // dot. The cable, which is chosen from a table, opens a dialog.
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { inputDomId, type GivenKey } from '@/agent/preflight-input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Given } from '@/kit/workbench/premise';
@@ -13,7 +14,7 @@ import { same, type Edit, type WriteOp } from './edit';
 import { ChoiceField, FormDialog, NumberField, parseNumber, PopoverForm, textOf, useApply, useTexts } from './fields';
 import { ModelTable } from './models';
 
-export type GivenKey = 'cable' | 'layout' | 'depth' | 'soil' | 'ambient' | 'load' | 'system' | 'sheath' | 'method';
+export type { GivenKey } from '@/agent/preflight-input';
 
 /** The method's parameters as they were in force: the ones the engineer set, and the library's declared values for the rest. */
 const inForce = (resolved: Record<string, unknown> | null | undefined, kept: Record<string, unknown>) => {
@@ -262,32 +263,47 @@ function MethodEditor({ view, onEdit, onClose }: EditorProps) {
 
 // ---- The strip ----
 
-export function Premise({ view, asked, changed, onEdit }: { view: ProjectView; asked: ReactNode; changed: ReadonlySet<GivenKey>; onEdit: Edit }) {
+export function Premise({ view, asked, changed, onEdit, focus, inputLink, staleInput }: {
+  view: ProjectView; asked: ReactNode; changed: ReadonlySet<GivenKey>; onEdit: Edit; focus?: GivenKey; inputLink?: boolean; staleInput?: boolean;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!inputLink) return;
+    const frame = requestAnimationFrame(() => {
+      const target = (focus && document.getElementById(inputDomId(focus))) || heading.current;
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focus, inputLink]);
+
   const [open, setOpen] = useState<GivenKey | null>(null);
   const { cable, installation, conditions, method } = view.parts;
   const close = () => setOpen(null);
   const layout = view.layouts.find(option => option.kind === installation.layout)?.label ?? installation.layout;
   const circuits = view.preview?.circuit_count ?? conditions.currents_a.length;
   const alike = conditions.currents_a.every(value => value === conditions.currents_a[0]);
-  const load = alike ? `${compact(conditions.currents_a[0])} A${circuits > 1 ? ` × ${circuits} 回` : ''}` : `${conditions.currents_a.map(value => compact(value)).join(' / ')} A`;
+  const load = conditions.currents_a.length === 0 ? '未填写' : alike ? `${compact(conditions.currents_a[0])} A${circuits > 1 ? ` × ${circuits} 回` : ''}` : `${conditions.currents_a.map(value => compact(value)).join(' / ')} A`;
   const editor = { view, onEdit, onClose: close };
   /** A given and the editor that opens under it. */
   const givenClass = 'h-auto min-h-10 w-full gap-2 rounded-none px-4 py-2 whitespace-normal text-left [&>span:nth-child(2)]:order-last [&>span:nth-child(2)]:ml-auto [&>span:nth-child(2)]:text-right';
+  const styleFor = (key: GivenKey) => focus === key ? `${givenClass} focus:bg-canvas focus:ring-2 focus:ring-ring focus:ring-inset` : givenClass;
   const name = (key: GivenKey, label: string, value: string) => `${label} ${value}${changed.has(key) ? '，已改' : ''}`;
   const given = (key: GivenKey, label: string, value: string, form: ReactNode) => <Popover open={open === key} onOpenChange={next => setOpen(next ? key : null)}>
-    <PopoverTrigger render={<Given className={givenClass} label={label} value={value} changed={changed.has(key)} aria-label={name(key, label, value)} />} />
+    <PopoverTrigger render={<Given id={inputDomId(key)} className={styleFor(key)} label={label} value={value} changed={changed.has(key)} aria-label={name(key, label, value)} />} />
     <PopoverContent align="end" className="w-72 gap-4 p-4 sm:w-80">{form}</PopoverContent>
   </Popover>;
   return <>
     <header className="grid gap-1 border-b border-line px-4 py-4">
-      <h2 className="m-0 text-h3 text-ink">当前输入</h2>
+      <h2 ref={heading} tabIndex={-1} className="m-0 text-h3 text-ink focus-visible:outline-ring">当前输入</h2>
       <p className="m-0 text-sm text-ink-2">计算目标：{asked}。点击任一参数可编辑。</p>
+      {staleInput && <p role="status" className="m-0 text-sm text-attention-ink">工程修订已更新，显示当前参数。请重新预检确认问题是否还存在。</p>}
       {changed.size > 0 && <p className="m-0 flex items-center gap-2 text-sm text-attention-ink">
         <Icon name="status/warning" /> 带标记的参数已不同于当前查看的运行记录。
       </p>}
     </header>
     <div className="flex flex-col divide-y divide-line">
-      <Given className={givenClass} label="型号" value={cable.name} changed={changed.has('cable')} aria-label={name('cable', '型号', cable.name)} onClick={() => setOpen('cable')} />
+      <Given id={inputDomId('cable')} className={styleFor('cable')} label="型号" value={cable.name} changed={changed.has('cable')} aria-label={name('cable', '型号', cable.name)} onClick={() => setOpen('cable')} />
       {given('layout', '敷设', layout, <LayoutEditor {...editor} />)}
       {given('depth', '埋深', `${compact(installation.depth_m)} m`, <DepthEditor {...editor} />)}
       {given('soil', '土壤热阻率', `${compact(conditions.soil_thermal_resistivity)} K·m/W`, <NumberEditor title="土壤热阻率" description="埋设处土壤的热阻率，越大散热越差。" label="土壤热阻率" unit="K·m/W"

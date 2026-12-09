@@ -66,6 +66,7 @@ HANDLERS = {
     'catalogue.sample': _sample,
     'product.compute': lambda items, kinds: product.compute(items, kinds),
     'product.geometry': geometry.build,
+    'cad.example.geometry': geometry.build_design_example,
     'specification.render': specification.render,
     'layouts.list': _layouts,
     'methods.list': methods.catalogue,

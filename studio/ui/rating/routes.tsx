@@ -1,6 +1,7 @@
 // The routes of the rating workbench, written here and handed to the router under its root. The address holds what a link
 // should reopen: the cable a new project starts with (/workbench?model=<library id>), the project and the run record shown
 // (/p/<project>?run=<record>).
+import { validateProjectSearch } from '@/agent/preflight-input';
 import { createRoute, lazyRouteComponent, type AnyRoute } from '@tanstack/react-router';
 
 export function ratingRoutes<Parent extends AnyRoute>(parent: Parent) {
@@ -17,7 +18,7 @@ export function ratingRoutes<Parent extends AnyRoute>(parent: Parent) {
   const project = createRoute({
     getParentRoute: () => parent,
     path: '/p/$projectId',
-    validateSearch: (search: Record<string, unknown>): { run?: string } => (typeof search.run === 'string' ? { run: search.run } : {}),
+    validateSearch: validateProjectSearch,
     component: lazyRouteComponent(() => import('./project-page'), 'ProjectPage'),
   });
   return [entry, project] as const;

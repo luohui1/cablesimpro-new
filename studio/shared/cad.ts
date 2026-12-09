@@ -14,3 +14,22 @@ export interface ProductCad {
     layers: CadLayer[]; step_text: string; display_approximation: string; geometry_approximation: string; input_sha256: string;
     mass_kg_per_km: number | null; quantity_missing_layers: string[] };
 }
+
+
+/** Deliberately not a library model, rating input or published specification. */
+export interface CadDesignExample {
+  id: string;
+  title: string;
+  kind: 'design-example';
+  subtitle: string;
+  source: string;
+  limitations: string[];
+}
+
+export interface DesignCad extends Omit<ProductCad, 'spec' | 'version'> {
+  example: CadDesignExample;
+  provenance: Record<string, { kind: string; reference: string; reviewed: boolean }>;
+  solid_count: number;
+  counts: { conductor_strands: number; screen_wires: number; armour_wires: number };
+  step_sha256: string;
+}

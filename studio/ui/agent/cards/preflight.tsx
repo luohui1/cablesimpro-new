@@ -1,14 +1,15 @@
 import { useAui, useAuiState } from '@assistant-ui/react';
+import { Link } from '@tanstack/react-router';
 import type { CardRef } from '@shared/types';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item';
 import { Disclosure } from '@/kit/disclosure';
 import { Icon } from '@/kit/icon';
 import { useProject } from '@/state/queries';
 import { PROJECT_TASKS } from '../project-draft';
-import { useOpen } from './open';
+import { inputForPreflightPath, inputLabel } from '../preflight-input';
 
 type Preflight = Extract<CardRef, { kind: 'rating_preflight' }>;
 type Check = Preflight['checks'][number];
@@ -27,7 +28,6 @@ const SOURCE: Record<string, string> = { demo: '演示型号', public: '公开�
 const REVIEW: Record<string, string> = { draft: '草稿', submitted: '已送审', reviewed: '已复核', published: '已发布' };
 
 export function RatingPreflightResult({ card }: { card: Preflight }) {
-  const open = useOpen();
   const aui = useAui();
   const canDraft = useAuiState(state => !state.composer.text.trim() && !state.thread.isRunning);
   const liveProject = useProject(card.project).data;
@@ -48,7 +48,7 @@ export function RatingPreflightResult({ card }: { card: Preflight }) {
     </CardHeader>
     <CardContent className="flex min-w-0 flex-col gap-2">
       {concerns.length > 0 && <div className="flex flex-col gap-1" aria-label="需要留意的检查项">
-        {concerns.map((check, index) => <CheckRow key={index} check={check} />)}
+        {concerns.map((check, index) => <CheckRow key={index} check={check} card={card} current={current} />)}
       </div>}
       {passed.length > 0 && <Disclosure title={`${passed.length} 项已通过`} className="rounded-xl border border-line">
         <div className="flex flex-col gap-1 p-2">{passed.map((check, index) => <CheckRow key={index} check={check} />)}</div>
@@ -67,20 +67,28 @@ export function RatingPreflightResult({ card }: { card: Preflight }) {
       <Item variant="muted" size="sm"><ItemContent><ItemDescription className="line-clamp-none">只检查已保存输入。未运行求解器、未修改工程，也不代表设计认证。</ItemDescription></ItemContent></Item>
     </CardContent>
     <CardFooter className="flex flex-wrap justify-end gap-2 border-line bg-surface">
-      <Button variant="ghost" size="sm" onClick={() => open(card.href)}><Icon name="action/external" data-icon="inline-start" />打开工程输入</Button>
+      <Link to="/p/$projectId" params={{ projectId: card.project }} search={{ input: 'all', revision: card.expectedRevision }}
+        className={buttonVariants({ variant: 'ghost', size: 'sm' })}><Icon name="action/external" data-icon="inline-start" />打开工程输入</Link>
       {card.status === 'ready' && current && <Button size="sm" disabled={!canDraft} onClick={() => aui.composer().setText(PROJECT_TASKS.rate.prompt)}>填入校核任务</Button>}
     </CardFooter>
   </Card>;
 }
 
-function CheckRow({ check }: { check: Check }) {
+function CheckRow({ check, card, current }: { check: Check; card?: Preflight; current?: boolean }) {
   const status = CHECK[check.status];
+  const field = inputForPreflightPath(check.path);
+  const target = current && field ? field : 'all';
   return <Item size="sm" variant="muted" className="min-w-0 flex-nowrap items-start">
     <ItemMedia variant="icon" className={status.className}><Icon name={status.icon} /></ItemMedia>
     <ItemContent>
       <ItemTitle className="line-clamp-none flex-wrap">{check.label}<Badge variant={check.status === 'blocked' ? 'attention' : 'outline'}>{status.title}</Badge></ItemTitle>
       <ItemDescription className="line-clamp-none wrap-anywhere">{check.detail}</ItemDescription>
       {check.path && <ItemDescription className="line-clamp-none wrap-anywhere font-mono text-xs">{check.path}</ItemDescription>}
+      {check.status === 'blocked' && card && check.path && <div className="mt-1 flex flex-wrap items-center gap-1">
+        <Link to="/p/$projectId" params={{ projectId: card.project }} search={{ input: target, revision: card.expectedRevision }}
+          className={buttonVariants({ variant: 'outline', size: 'xs' })}><Icon name="action/external" data-icon="inline-start" />{target === 'all' ? '查看工程参数' : `定位${inputLabel(target)}`}</Link>
+        {!field && <ItemDescription className="line-clamp-none">该项没有对应的编辑控件。</ItemDescription>}
+      </div>}
     </ItemContent>
   </Item>;
 }

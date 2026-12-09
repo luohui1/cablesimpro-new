@@ -13,6 +13,11 @@
 
 参考：[ChatGPT 界面更新](https://help.openai.com/en/articles/6825453-chatgpt-release-notes)、[assistant-ui 组件与主题](https://www.assistant-ui.com/docs/guides/styling)、[shadcn Card](https://ui.shadcn.com/docs/components/card)。
 
+### 三维及预检的交互门槛
+
+- 三维显示的封面从现有显示网格的平面交线闭环生成，孔洞保留；闭不上的轮廓明示，不猜填。只改变观察视图，尺寸、源 STEP、校核工况不变。交互时先画轻量几何，停手后恢复清晰与封面；静置不持续绘制。参考 [Onshape 剖面操作](https://cad.onshape.com/help/Content/View/section_view.htm)、[Three.js 按需渲染](https://threejs.org/manual/pages/rendering-on-demand.html)。
+- 真实工程数据区与几何样例分开；没有实际运行时不显示热场。预检错误只对已有参数控件提供精确定位，否则回到参数清单说明缺项；定位不提交更改。参考 [COMSOL 数据集](https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/comsol_ref_results.37.042.html)、[assistant-ui Base UI](https://www.assistant-ui.com/docs/guides/base-ui)。
+
 ## 主题（`ui/styles/theme.css`，由 `design/tokens.css` 补全）
 
 | 项 | 取值 |

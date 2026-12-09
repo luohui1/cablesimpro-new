@@ -6,6 +6,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Button } from '@/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { CadPrototype, ProductCad } from '@shared/cad';
+import { cadSection } from './cad-section';
 
 function unpack(text: string, kind: 'positions' | 'triangles') {
   const bytes = Uint8Array.from(atob(text), char => char.charCodeAt(0));
@@ -41,10 +42,11 @@ function renderRatio(width: number, height: number, moving: boolean, software: b
 
 /** `background` is the colour the view is cleared to; without it the view is transparent and the surface behind it shows.
  *  `className` replaces the default frame (`cad-viewport`, a fixed-height box) when the caller sizes the view itself. */
-export function CadViewport({ data, cutaway, selected, background, navigation = false, className = 'cad-viewport' }: { data: ProductCad; cutaway: boolean; selected: string; background?: string; navigation?: boolean; className?: string }) {
+export function CadViewport({ data, cutaway, selected, background, navigation = false, className = 'cad-viewport' }: { data: Pick<ProductCad, 'model'>; cutaway: boolean; selected: string; background?: string; navigation?: boolean; className?: string }) {
   const container = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
   const [view, setView] = useState<CadView>('iso');
+  const [sectionStatus, setSectionStatus] = useState<'none' | 'ready' | 'partial'>('none');
   const currentView = useRef<CadView>('iso');
   const fit = useRef<((view: CadView) => void) | null>(null);
   const display = useRef<((cut: boolean, role: string) => void) | null>(null);
@@ -57,6 +59,7 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
     let transition: { stop: () => void } | undefined;
     let frame: number | undefined;
     let settle: number | undefined;
+    let sectionTimer: number | undefined;
     let width = 0;
     let height = 0;
     let activeDrag = false;
@@ -66,6 +69,7 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
     const geometries: THREE.BufferGeometry[] = [];
     const materials: THREE.Material[] = [];
     try {
+      setSectionStatus('none');
       if (data.model.schema !== 'cablesim.cad-model/1' || data.model.axis !== '+Z' || !data.model.layers.length) throw new Error('几何工件版本或坐标轴不受支持。');
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: background === undefined, powerPreference: 'high-performance' });
       const gl = renderer.getContext();
@@ -79,9 +83,11 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       scene.add(new THREE.HemisphereLight('#ffffff', '#8a99ab', 2.5));
       const light = new THREE.DirectionalLight('#ffffff', 3); light.position.set(250, 250, 400); scene.add(light);
       const object = new THREE.Group(); scene.add(object);
+      const sectionFaces = new THREE.Group(); scene.add(sectionFaces);
       const visibleBounds = new THREE.Box3();
       const length = data.model.length_m * 1000;
-      const renderedLayers: { role: string; fraction: number; plane: THREE.Plane; material: THREE.MeshStandardMaterial }[] = [];
+      const renderedLayers: { role: string; fraction: number; plane: THREE.Plane; material: THREE.MeshStandardMaterial; section?: THREE.MeshBasicMaterial }[] = [];
+      const sectionJobs: { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4; z: number; material: THREE.MeshBasicMaterial }[] = [];
       for (const layer of data.model.layers) {
         const mesh = layer.display_mesh;
         if (mesh?.schema !== 'cablesim.display-mesh/1' || mesh.unit !== 'mm' || mesh.byte_order !== 'little') throw new Error('此层未提供可用的 OCCT 显示网格；未生成替代形状。');
@@ -90,8 +96,12 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
         const material = new THREE.MeshStandardMaterial({ color: MATERIAL_COLORS[layer.role] ?? '#8a9bb0', roughness: layer.role === 'conductor' || layer.role === 'armour' ? .38 : .72,
           metalness: ['conductor', 'metallic_screen', 'armour'].includes(layer.role) ? .4 : 0,
           side: THREE.FrontSide, clippingPlanes: [plane] });
-        renderedLayers.push({ role: layer.role, fraction, plane, material });
+        // Desktop-sized interactive CAD only: keep previews cheap and do not change the CAD artifact.
+        const section = navigation && fraction > 0 && fraction < 1
+          ? new THREE.MeshBasicMaterial({ color: material.color.clone() }) : undefined;
+        renderedLayers.push({ role: layer.role, fraction, plane, material, section });
         materials.push(material);
+        if (section) materials.push(section);
         for (const prototype of mesh.prototypes) {
           const geometry = meshGeometry(prototype); geometries.push(geometry);
           const list = prototype.instances.map(transform => {
@@ -99,6 +109,7 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
             // Plugin transforms are a row-major 3x4 affine matrix in mm.
             return new THREE.Matrix4().set(transform[0], transform[1], transform[2], transform[3], transform[4], transform[5], transform[6], transform[7], transform[8], transform[9], transform[10], transform[11], 0, 0, 0, 1);
           });
+          if (section) for (const matrix of list) sectionJobs.push({ geometry, matrix, z: length * fraction, material: section });
           if (list.length > 1 && list.every(matrix => matrix.determinant() > 0)) {
             const batch = new THREE.InstancedMesh(geometry, material, list.length);
             list.forEach((matrix, i) => batch.setMatrixAt(i, matrix));
@@ -124,6 +135,8 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       const orthographic = new THREE.OrthographicCamera(-1, 1, 1, -1, span / 1000, span * 20);
       let camera: THREE.PerspectiveCamera | THREE.OrthographicCamera = perspective;
       let orbit: OrbitControls<THREE.PerspectiveCamera | THREE.OrthographicCamera> | undefined;
+      let previousCut: boolean | undefined;
+      let sectionCursor = 0, ambiguous = 0;
       let drawnWidth = 0, drawnHeight = 0;
       const draw = () => {
         if (frame !== undefined || !width || !height) return;
@@ -137,8 +150,32 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
             renderer.setDrawingBufferSize(width, height, ratio);
             drawnWidth = nextWidth; drawnHeight = nextHeight;
           }
+          sectionFaces.visible = Boolean(previousCut && !moving && !transitionActive && sectionCursor === sectionJobs.length);
           renderer.render(scene, camera);
         });
+      };
+      const queueSection = () => {
+        if (sectionTimer !== undefined || !previousCut || moving || transitionActive || sectionCursor >= sectionJobs.length) return;
+        sectionTimer = window.setTimeout(() => {
+          sectionTimer = undefined;
+          if (!previousCut || moving || transitionActive) return;
+          const deadline = performance.now() + 4;
+          do {
+            const job = sectionJobs[sectionCursor++];
+            try {
+              const cap = cadSection(job.geometry, job.matrix, job.z);
+              if (cap.geometry) { geometries.push(cap.geometry); sectionFaces.add(new THREE.Mesh(cap.geometry, job.material)); }
+              if (cap.open) ambiguous++;
+            } catch { ambiguous++; }
+          } while (sectionCursor < sectionJobs.length && performance.now() < deadline);
+          if (sectionCursor === sectionJobs.length) {
+            const result = ambiguous ? 'partial' : sectionFaces.children.length ? 'ready' : 'none';
+            element.dataset.cadSection = result;
+            setSectionStatus(result);
+            element.dataset.cadSectionFaces = String(sectionFaces.children.length);
+            draw();
+          } else queueSection();
+        }, 20);
       };
       const settleMotion = () => {
         if (settle !== undefined) window.clearTimeout(settle);
@@ -146,12 +183,12 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
         settle = window.setTimeout(() => {
           settle = undefined;
           moving = false;
+          queueSection();
           draw();
         }, INTERACTION_END_MS);
       };
       const orbitChange = () => { moving = true; settleMotion(); draw(); };
       // A reversible display-only peel: animate the plugin's own offsets, never edit source meshes or the STEP.
-      let previousCut: boolean | undefined;
       display.current = (cut, role) => {
         for (const layer of renderedLayers) {
           const muted = Boolean(role && layer.role !== role);
@@ -159,6 +196,7 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
           layer.material.transparent = muted;
           layer.material.depthWrite = !muted;
           layer.material.opacity = muted ? .20 : 1;
+          if (layer.section) layer.section.visible = !muted;
         }
         if (previousCut === cut) { draw(); return; }
         const snap = previousCut === undefined || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -173,10 +211,10 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
           });
           draw();
         };
-        if (snap) update(1);
+        if (snap) { update(1); queueSection(); }
         else transition = animate(0, 1, {
           duration: 0.22, ease: 'easeOut', onUpdate: update,
-          onComplete: () => { transitionActive = false; draw(); },
+          onComplete: () => { transitionActive = false; queueSection(); draw(); },
         });
       };
       const resize = (requested?: CadView) => {
@@ -239,13 +277,15 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       transition?.stop();
       if (frame !== undefined) cancelAnimationFrame(frame);
       if (settle !== undefined) window.clearTimeout(settle);
+      if (sectionTimer !== undefined) window.clearTimeout(sectionTimer);
+      delete element.dataset.cadSection; delete element.dataset.cadSectionFaces;
       fit.current = null; display.current = null;
       observer?.disconnect(); controls?.dispose();
       instances.forEach(item => item.dispose());
       geometries.forEach(item => item.dispose()); materials.forEach(item => item.dispose());
       renderer?.dispose(); renderer?.domElement.remove();
     };
-  }, [data, background]);
+  }, [data, background, navigation]);
   useEffect(() => { display.current?.(cutaway, selected); }, [data, background, cutaway, selected]);
   const setPreset = (next: CadView) => {
     currentView.current = next;
@@ -260,6 +300,10 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       </ToggleGroup>
       <Button variant="ghost" size="sm" onClick={() => setPreset(view)}>复位视角</Button>
       <span className="px-2 text-xs text-ink-2">{view === 'iso' ? '透视' : '正交'} · mm · 只读</span>
+      {cutaway && sectionStatus !== 'none' && <span className="px-2 text-xs text-ink-2" title={sectionStatus === 'partial'
+        ? '开放或无法验证的轮廓不补面；下载 STEP 不受影响。' : '封面从显示网格闭环生成；下载 STEP 不受影响。'}>
+        {sectionStatus === 'partial' ? '部分轮廓未封面' : '网格剖切封面'}
+      </span>}
     </div>}
     {error && <p role="alert" className="absolute inset-x-3 top-3 z-10 m-0 rounded-nav bg-error-fill px-3 py-2 text-sm text-error">三维显示不可用：{error}仍可下载原始 STEP 文件。</p>}
   </>;

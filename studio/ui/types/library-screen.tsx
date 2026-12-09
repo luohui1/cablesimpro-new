@@ -19,6 +19,7 @@ import { EmptyState } from '@/kit/workbench/premise';
 import { api } from '@/state/api';
 import { useProductLibrary } from '@/state/queries';
 import { TypeFrame } from './frame';
+import { CadSampleEntry } from './cad-sample';
 import { Pick } from './forms';
 import { lastOpened, ORIGIN_NAMES, originOf, rememberOpened } from './model';
 
@@ -156,6 +157,7 @@ export function LibraryScreen() {
           <Button onClick={() => void navigate({ to: '/library/import' })}><Icon name="action/import" data-icon="inline-start" />导入结构表</Button>
           <Button variant="outline" onClick={() => void navigate({ to: '/library/new', search: {} })}><Icon name="action/add" data-icon="inline-start" />新建型号</Button>
         </>} />
+      <CadSampleEntry />
       {recent && <section className="mx-auto mb-5 max-w-2xl" aria-label="上次打开的规格">
         <Item size="sm" className="flex-nowrap rounded-lg p-2"
           render={<Link to="/library/$seriesId" params={{ seriesId: recent.row.series }} search={{ spec: recent.row.id }} />}

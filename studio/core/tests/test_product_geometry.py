@@ -42,3 +42,30 @@ def test_stranded_conductor_requires_manufacturing_parameters():
     conductor.pop('wire_count', None)
     with pytest.raises(CoreError, match='单丝'):
         geometry.build(entry)
+
+
+def test_yjv72_design_recipe_round_trips_as_separate_native_solids(tmp_path):
+    from hashlib import sha256
+
+    result = geometry.build_design_example()
+    model = result['model']
+    assert result['method']['plugin_id'] == 'cablesim.cable-geometry'
+    assert result['content_sha256'] == 'cbc7fa5465a9c0fcb0cb2e585c09a9ddf9271121b68657348d844e2b5866ef45'
+    assert result['counts'] == {'conductor_strands': 37, 'screen_wires': 24, 'armour_wires': 47}
+    assert result['provenance']['/name']['kind'] == 'demo'
+    assert all(not row['reviewed'] for row in result['provenance'].values())
+    assert model['geometry_unit'] == 'm' and model['step_unit'] == 'mm'
+    assert model['outer_diameter_m'] == pytest.approx(.0385) and model['length_m'] == pytest.approx(.18)
+    assert all(layer['display_mesh']['prototypes'] for layer in model['layers'])
+    target = tmp_path / 'design-example.step'
+    target.write_bytes(model['step_text'].encode('utf-8'))
+    assert sha256(target.read_bytes()).hexdigest() == result['step_sha256']
+    solids = cq.importers.importStep(str(target)).solids().vals()
+    assert len(solids) == result['solid_count'] == 114
+    assert all(s.isValid() and s.Volume() > 0 for s in solids)
+    bounds = cq.Compound.makeCompound(solids).BoundingBox()
+    assert (bounds.xlen, bounds.ylen) == pytest.approx((38.5, 38.5), abs=.01)
+    # The specified length is the outer jacket length; the helical wires have a
+    # slightly longer compound bounding box after STEP/B-spline conversion.
+    jacket_bounds = max((solid.BoundingBox() for solid in solids), key=lambda box: box.xlen)
+    assert jacket_bounds.zlen == pytest.approx(180, abs=.01)

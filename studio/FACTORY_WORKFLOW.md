@@ -86,3 +86,13 @@
 首批可核查来源：
 - [泰开 6–35 kV 产品目录](https://www.taikaidianlan.com/index.php?c=show&id=218) 和 [江南电缆 3.6/6–26/35 kV](https://www.jncable.com.cn/cn/prodetails/37/4.html) 可核对中压型号树、铜/铝和铠装类别、生产规格区间。它们没有提供每款可运行热模型所需的所有数据，不批量打包厂表，不照范围自动生成可算型号。
 - [pandapower v3.3.3 标准线路类型](https://pandapower.readthedocs.io/en/v3.3.3/std_types/basic.html) 可用于 50 Hz 电气参数样例（NA2XS2Y、NAYY 等）；只含标称截面、R/X/C、参考电流等，不含完整断面剖层和敷设热工依据。先用于未来线路电气参数对照，不转成 IEC 60287 厂内设计模型，固定版本并保留适用条件。
+
+## 公开资料与中压 P0 的三条独立验证线
+
+| 验证线 | 证据与用法 | 放行条件 |
+| --- | --- | --- |
+| 厂表与结构 | [人民电器 8.7/15 kV 三芯钢带铠装表](https://www.chinapeople.com/dzs/shanghaidxdl/files/basic-html/page48.html) 用于同系列 3×240、3×300 的层厚、外径和结构来源核对；[载流量表](https://www.chinapeople.com/dzs/shanghaidxdl/files/basic-html/page49.html) 合列多个型号，仅作目录参考。 | 每个采用的数值带厂名、型号、版页、单位和来源类别。公开目录没给出的工艺参数留缺，不能从一个外径反推丝径、根数和节距。 |
+| 制造字段与三维 | 仓库 YJV72 8.7/15 kV 1×120 为工程设定的 CAD 样例：37 股导体、24 根铜屏蔽丝、47 根铝铠装丝。对照 [Nexans 2XSY](https://www.nexans.gr/en/products/Medium-Voltage-Underground-Unarmored-cables/2XSY-12-204817/product~13000105~.html) 有圆形 Class 2 绞铜和铜丝屏蔽说明，但未给完整逐丝工艺；[Enel GSC001 §5.7](https://openinnovability.enel.com/content/dam/open-innovability/documenti/challenge/2020/innovation-by-vendors/gsc001-rev-05-mv-underground-cables.pdf#page=14) 给采购限值，不是厂内设定。 | 同一结构可追到实物参数和图纸；样例与真实厂内型号分开，不默认进入可热算库。缺字段就拒绝精确建模，不画假丝股。 |
+| 方法与计算 | [IEC 60287-1-1](https://webstore.iec.ch/en/publication/68118)、[IEC 60287-2-1](https://webstore.iec.ch/en/publication/68134) 给稳态框架；使用 [CIGRE TB 880](https://www.e-cigre.org/publications/detail/880-power-cable-rating-examples-for-calculation-tool-verification.html) 的同构造、敷设、接地与温限对照。 | 逐项核对交流电阻、各种损耗、热阻和允许电流；厂表、STEP 外径或单条工作台实跑不能当成独立求解基准。 |
+
+[IEC 60287-2-2](https://webstore.iec.ch/en/publication/1275) 针对特定自由空气群组，[60287-2-3](https://webstore.iec.ch/en/publication/80333) 针对通风隧道，[60287-3-3](https://webstore.iec.ch/en/publication/1280) 针对外部热源交叉。不能把空气或交叉规则套成任意短管/过渡段；需另外核验区段长度、相邻边界和轴向换热，见 [CIGRE TB 963](https://www.e-cigre.org/publications/detail/963-finite-element-analysis-for-cable-rating-calculations.html)。不随软件打包公开可访问但未确认再分发的厂表和标准。

@@ -4,6 +4,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { type InputSection } from '@/agent/preflight-input';
 import { fieldModel } from '@/canvas/field-model';
 import { buildScene } from '@/canvas/scene';
 import { SectionCanvas } from '@/canvas/section-canvas';
@@ -35,7 +36,9 @@ function IconAction({ label, icon, ...props }: { label: string; icon: string } &
   </Tooltip>;
 }
 
-export function ProjectScreen({ projectId, runId }: { projectId: string; runId: string | undefined }) {
+export function ProjectScreen({ projectId, runId, input, expectedRevision }: {
+  projectId: string; runId: string | undefined; input?: InputSection; expectedRevision?: number;
+}) {
   const navigate = useNavigate();
   const project = useProject(projectId);
   const view = project.data;
@@ -55,7 +58,11 @@ export function ProjectScreen({ projectId, runId }: { projectId: string; runId: 
 
   const selected = useView(state => state.selected);
   const history = useHistory();
-  const [inspection, setInspection] = useState<InspectorTab>('result');
+  const [inspection, setInspection] = useState<InspectorTab>(input ? 'inputs' : 'result');
+  // A preflight is tied to its checked revision. Changed or unverified context still opens the real parameters, without alleging a current fault.
+  const staleInput = Boolean(input && view && expectedRevision !== undefined && view.meta.revision !== expectedRevision);
+  const inputFocus = input && input !== 'all' && expectedRevision === view?.meta.revision ? input : undefined;
+  useEffect(() => { if (input) setInspection('inputs'); }, [input, expectedRevision]);
   const [tools, setTools] = useState(false);
   const showInputs = () => {
     setInspection('inputs');
@@ -189,7 +196,7 @@ export function ProjectScreen({ projectId, runId }: { projectId: string; runId: 
             action={<Button variant="outline" onClick={showInputs}>检查参数</Button>} />}
       </div>
       <ProjectInspector active={inspection} onChange={setInspection} changed={changed.size} historical={Boolean(opened && stale)}
-        inputs={<Premise view={view} asked={rating?.summary.ampacity?.basis_name ? `允许电流 · ${rating.summary.ampacity.basis_name}` : '允许电流'} changed={changed} onEdit={applyEdit} />}
+        inputs={<Premise view={view} asked={rating?.summary.ampacity?.basis_name ? `允许电流 · ${rating.summary.ampacity.basis_name}` : '允许电流'} changed={changed} onEdit={applyEdit} focus={inputFocus} inputLink={Boolean(input)} staleInput={staleInput} />}
         result={<Conclusion state={conclusion} onInspect={showInputs} />}
         agent={<ProjectAgent view={view} shown={shown} record={record} names={names} />} />
     </div>;

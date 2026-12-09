@@ -8,7 +8,7 @@ const route = getRouteApi('/p/$projectId');
 
 export function ProjectPage() {
   const { projectId } = route.useParams();
-  const { run } = route.useSearch();
+  const { run, input, revision } = route.useSearch();
   try { localStorage.setItem(LAST_PROJECT, projectId); } catch { /* private browsing: the workbench opens the newest project instead */ }
-  return <RatingFrame active={projectId}><ProjectScreen key={projectId} projectId={projectId} runId={run} /></RatingFrame>;
+  return <RatingFrame active={projectId}><ProjectScreen key={projectId} projectId={projectId} runId={run} input={input} expectedRevision={revision} /></RatingFrame>;
 }

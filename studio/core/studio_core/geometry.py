@@ -1,4 +1,5 @@
 """CAD orchestration only. The sealed CadQuery plugin owns all geometry."""
+from hashlib import sha256
 from threading import Lock
 
 from . import CoreError, runner
@@ -11,8 +12,30 @@ def build(entry):
     cable = payload['cable_type']
     document = {'schema_version': 'cablesim.domain/1', 'materials': payload['materials'],
                 'cable_types': [cable], 'circuits': [], 'sections': []}
-    case = {'case_id': 'product', 'input': document,
-            'parameters': {'cable_type_id': cable['id'], 'length_m': .18, 'include_exact': True}}
+    return _build(document, 'product')
+
+
+def build_design_example():
+    # Lazy by design: Studio and its product geometry do not require the old scenario adapter to start.
+    from backend.kernel.cable_example import example
+
+    document = example()['document']
+    geometry = _build(document, 'design_example')
+    model = geometry['model']
+    layer_counts = [layer.get('solid_count') for layer in model['layers']]
+    if not layer_counts or any(type(count) is not int or count < 1 for count in layer_counts):
+        raise CoreError('CAD_ARTIFACT_INVALID', '设计样例未交付有效的实体计数，不显示替代模型。')
+    counts = {name: sum(layer['solid_count'] for layer in model['layers'] if layer['role'] == role)
+              for name, role in [('conductor_strands', 'conductor'), ('screen_wires', 'metallic_screen'), ('armour_wires', 'armour')]}
+    if not all(counts.values()):
+        raise CoreError('CAD_ARTIFACT_INVALID', '设计样例缺少导体、铜丝屏蔽或铠装实体，不显示替代模型。')
+    return {**geometry, 'provenance': document['provenance'], 'solid_count': sum(layer_counts), 'counts': counts,
+            'content_sha256': runner.digest(document), 'step_sha256': sha256(model['step_text'].encode('utf-8')).hexdigest()}
+
+
+def _build(document, case_id):
+    case = {'case_id': case_id, 'input': document,
+            'parameters': {'cable_type_id': document['cable_types'][0]['id'], 'length_m': .18, 'include_exact': True}}
     # Native CAD work is serialized; nothing substitutes for a refused model.
     with _building:
         result = runner.run('cablesim.cable-geometry', 'concentric-model', [case])

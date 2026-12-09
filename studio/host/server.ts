@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import type { ChatAttachment, StudioEvent } from '../shared/types.ts';
 import { AgentService, type ModelConfig } from './agent.ts';
 import { parseProjectScope } from './agent-scope.ts';
+import { designCadExamples } from './cad-examples.ts';
 import { Core, StudioError } from './core.ts';
 import { Library } from './library.ts';
 import { Studio } from './operations.ts';
@@ -94,6 +95,7 @@ export function createApp(options: { home?: string; runtime?: ModelConfig | null
       return;
     }
     if (method === 'GET' && head === 'projects' && !id) return send(response, 200, await studio.invoke('project.list', {}, { by: 'human' }));
+    if (method === 'GET' && head === 'cad-examples' && !id) return send(response, 200, designCadExamples());
     if (method === 'GET' && head === 'library') return send(response, 200, await studio.invoke('library.list', {}, { by: 'human' }));
     if (method === 'GET' && head === 'methods') return send(response, 200, await studio.invoke('methods.list', {}, { by: 'human' }));
     if (method === 'POST' && head === 'ops' && id) return send(response, 200, await studio.invoke(id, await body(request), { by: 'human' }));
