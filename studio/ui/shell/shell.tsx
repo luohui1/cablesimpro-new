@@ -21,7 +21,7 @@ function CreateMenu({ mode }: { mode: Mode }) {
   const { setOpenMobile } = useSidebar();
   const close = () => { setOpen(false); setOpenMobile(false); };
   if (mode === 'agent') return <Link to="/agent" search={{}}
-    className={cn(buttonVariants({ variant: 'secondary' }), 'w-full rounded-full group-data-[collapsible=icon]:px-0')}
+    className={cn(buttonVariants({ variant: 'ghost' }), 'h-9 w-full justify-start rounded-nav border border-line bg-surface px-2 text-ink hover:bg-hover group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0')}
     aria-label="新建对话" onClick={close}>
     <WorkspaceIcon name="action/add" data-icon="inline-start" fallback={<Plus data-icon="inline-start" />} /><span className="group-data-[collapsible=icon]:hidden">新建对话</span>
   </Link>;
@@ -39,13 +39,13 @@ function CreateMenu({ mode }: { mode: Mode }) {
   </Popover>;
 }
 
-function LocalSettings() {
+function LocalSettings({ agent }: { agent: boolean }) {
   const { theme, toggle } = useTheme();
   const status = useStatus();
   return <Popover>
-    <PopoverTrigger render={<Button variant="ghost" className="w-full justify-start group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0" aria-label="本机用户" />}>
+    <PopoverTrigger render={<Button variant="ghost" className={cn('w-full justify-start group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0', agent && 'h-9 rounded-nav px-2 text-ink-2 hover:bg-hover hover:text-ink')} aria-label="本机用户" />}>
       <WorkspaceIcon name="nav/settings" fallback={<Settings2 size={16} />} /><span className="group-data-[collapsible=icon]:hidden">本机用户</span>
-      <WorkspaceIcon name="action/chevron-down" className="ml-auto size-3.5 group-data-[collapsible=icon]:hidden" fallback={<ChevronDown className="ml-auto group-data-[collapsible=icon]:hidden" size={14} />} />
+      <WorkspaceIcon name="action/chevron-down" className={cn('ml-auto group-data-[collapsible=icon]:hidden', !agent && 'size-3.5')} fallback={<ChevronDown className="ml-auto group-data-[collapsible=icon]:hidden" size={14} />} />
     </PopoverTrigger>
     <PopoverContent side="top" align="start">
       <PopoverHeader><PopoverTitle>工作区设置</PopoverTitle></PopoverHeader>
@@ -60,9 +60,10 @@ function LocalSettings() {
 function WorkspaceFrame({ mode, path, onModeChange }: { mode: Mode; path: string; onModeChange: (mode: Mode) => void }) {
   const { setOpenMobile } = useSidebar();
   useEffect(() => { setOpenMobile(false); }, [mode, setOpenMobile]);
+  const agent = mode === 'agent';
   return <div className="flex h-full min-h-0 w-full">
     <Sidebar variant="inset" collapsible="icon" aria-label="工程侧栏" className="w-70 border-0 data-[collapsible=icon]:w-14">
-      <SidebarHeader className="gap-3 px-3 pt-4 group-data-[collapsible=icon]:px-2">
+      <SidebarHeader className={cn('gap-3 px-3 pt-4 group-data-[collapsible=icon]:px-2', agent && 'gap-2 pb-2')}>
         <div className="flex min-h-11 items-center justify-between gap-2 group-data-[collapsible=icon]:justify-center">
           <Link to="/library" aria-label="CableSimPro 首页" onClick={() => setOpenMobile(false)}
             className="flex min-w-0 items-center gap-2 rounded-nav focus-visible:outline-2 focus-visible:outline-ring group-data-[collapsible=icon]:hidden">
@@ -73,18 +74,18 @@ function WorkspaceFrame({ mode, path, onModeChange }: { mode: Mode; path: string
         <ToggleGroup aria-label="工作台与 Agent" value={[mode]} onValueChange={value => {
           const next = value[0];
           if (next === 'agent' || next === 'workbench') onModeChange(next);
-        }} className="grid w-full grid-cols-2 gap-1 rounded-full bg-subtle p-1 group-data-[collapsible=icon]:hidden">
-          <ToggleGroupItem value="workbench" className="h-8 min-w-0 rounded-full border-0 bg-transparent text-sm font-medium data-pressed:bg-surface">工作台</ToggleGroupItem>
-          <ToggleGroupItem value="agent" className="h-8 min-w-0 rounded-full border-0 bg-transparent text-sm font-medium data-pressed:bg-surface">Agent</ToggleGroupItem>
+        }} className={cn('grid w-full grid-cols-2 gap-1 rounded-full bg-subtle p-1 group-data-[collapsible=icon]:hidden', agent && 'rounded-nav')}>
+          <ToggleGroupItem value="workbench" className={cn('h-8 min-w-0 rounded-full border-0 bg-transparent text-sm font-medium data-pressed:bg-surface', agent && 'rounded-nav text-ink-2 data-pressed:text-ink')}>工作台</ToggleGroupItem>
+          <ToggleGroupItem value="agent" className={cn('h-8 min-w-0 rounded-full border-0 bg-transparent text-sm font-medium data-pressed:bg-surface', agent && 'rounded-nav text-ink-2 data-pressed:text-ink')}>Agent</ToggleGroupItem>
         </ToggleGroup>
         <CreateMenu mode={mode} />
       </SidebarHeader>
-      <SidebarContent className="px-2 group-data-[collapsible=icon]:px-1">
+      <SidebarContent className={cn('px-2 group-data-[collapsible=icon]:px-1', agent && 'px-3 group-data-[collapsible=icon]:px-2')}>
         {mode === 'workbench' ? <WorkbenchSide /> : <AgentSide />}
       </SidebarContent>
-      <SidebarFooter className="gap-2 px-3 group-data-[collapsible=icon]:px-1">
+      <SidebarFooter className={cn('gap-2 px-3 group-data-[collapsible=icon]:px-1', agent && 'group-data-[collapsible=icon]:px-2')}>
         <Separator />
-        <LocalSettings />
+        <LocalSettings agent={agent} />
       </SidebarFooter>
     </Sidebar>
     <SidebarInset aria-label={mode === 'agent' ? 'Agent' : '工作台'} className="md:my-2 md:mr-2 md:rounded-sheet">

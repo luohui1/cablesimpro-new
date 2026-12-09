@@ -35,7 +35,7 @@ export function ThinkingIndicator({
   label, elapsed, className, ...props
 }: Omit<ComponentProps<'div'>, 'children' | 'label' | 'elapsed'> & { label: string; elapsed?: string }) {
   return <div data-slot="thinking-indicator" className={cn('flex min-w-0 items-center gap-2 text-sm text-ink-2', className)} {...props}>
-    <span aria-hidden="true" className="size-1 shrink-0 rounded-full bg-agent motion-safe:animate-pulse" />
+    <span aria-hidden="true" className="size-1 shrink-0 rounded-full bg-activity-blue-strong motion-safe:animate-pulse" />
     <span key={label} className="min-w-0 truncate motion-safe:shimmer">{label}</span>
     {elapsed !== undefined && <span className="shrink-0 font-mono text-xs tabular-nums">{elapsed}</span>}
   </div>;

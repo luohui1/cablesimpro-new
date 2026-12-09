@@ -5,24 +5,26 @@ import { useState, type ReactElement, type ReactNode } from 'react';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/components/ui/sidebar';
 import { Icon, Spinner } from '@/kit/icon';
+import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useChats, useProjects } from '@/state/queries';
 export type SideAt = { kind: 'library' } | { kind: 'series'; id: string } | { kind: 'project'; id?: string; creating?: boolean } | { kind: 'none' };
 
-function Group({ title, children }: { title?: string; children: ReactNode }) {
-  return <SidebarGroup className="px-0 py-1">
-    {title && <SidebarGroupLabel>{title}</SidebarGroupLabel>}
-    <SidebarGroupContent><SidebarMenu className="gap-1">{children}</SidebarMenu></SidebarGroupContent>
+function Group({ title, children, agent }: { title?: string; children: ReactNode; agent?: boolean }) {
+  return <SidebarGroup className={cn('px-0 py-1', agent && 'py-0')}>
+    {title && <SidebarGroupLabel className={agent ? 'h-8 px-2 text-ink-2' : undefined}>{title}</SidebarGroupLabel>}
+    <SidebarGroupContent><SidebarMenu className={agent ? 'gap-0' : 'gap-1'}>{children}</SidebarMenu></SidebarGroupContent>
   </SidebarGroup>;
 }
-function Entry({ name, icon, render, active, nested, running }: {
-  name: string; icon: ReactNode; render: ReactElement; active?: boolean; nested?: boolean; running?: boolean;
+function Entry({ name, icon, render, active, nested, running, agent }: {
+  name: string; icon: ReactNode; render: ReactElement; active?: boolean; nested?: boolean; running?: boolean; agent?: boolean;
 }) {
   const { setOpenMobile } = useSidebar();
   return <SidebarMenuItem className={nested ? 'group-data-[collapsible=icon]:hidden' : undefined}>
     <SidebarMenuButton render={render} isActive={active} aria-current={active ? 'page' : undefined} aria-label={name}
       tooltip={running ? `${name} · 正在处理` : name} onClick={() => setOpenMobile(false)}
-      className={nested ? 'pl-6 text-ink-2 motion-reduce:transition-none' : 'motion-reduce:transition-none'}>
+      className={cn('motion-reduce:transition-none', nested && 'pl-6 text-ink-2', agent &&
+        'h-9 rounded-nav text-ink hover:bg-hover hover:text-ink data-active:bg-activity-blue-fill data-active:text-activity-blue-ink data-active:hover:bg-activity-blue-fill data-active:hover:text-activity-blue-ink')}>
       {icon}<span className="min-w-0 flex-1 truncate group-data-[collapsible=icon]:hidden">{name}</span>
       {running && <Spinner aria-label="正在处理" className="group-data-[collapsible=icon]:hidden" />}
     </SidebarMenuButton>
@@ -69,22 +71,24 @@ export function AgentSide() {
   const filtered = (chats.data ?? []).filter(chat => chat.title.toLowerCase().includes(search.trim().toLowerCase()));
   const now = new Date();
   const groups = chatGroups.map((name, index) => ({ name, chats: filtered.filter(chat => chatGroup(chat.updated, now) === index) }));
-  return <nav aria-label="Agent 对话导航" className="px-1">
-    <div className="p-2 pt-0 group-data-[collapsible=icon]:hidden">
-      <InputGroup>
-        <InputGroupAddon><Icon name="action/search" /></InputGroupAddon>
+  return <nav aria-label="Agent 对话导航" className="flex min-w-0 flex-col gap-3 pt-1">
+    <div className="group-data-[collapsible=icon]:hidden">
+      <InputGroup className="h-9 rounded-nav border-line bg-surface">
+        <InputGroupAddon className="text-ink-2"><Icon name="action/search" /></InputGroupAddon>
         <InputGroupInput aria-label="搜索对话" placeholder="搜索对话" value={search} onChange={event => setSearch(event.target.value)} />
       </InputGroup>
     </div>
-    {chats.isPending || !filtered.length ? <Group title="对话历史">
+    {chats.isPending || !filtered.length ? <Group agent title="对话历史">
       {chats.isPending ? <SidebarMenuItem><Skeleton className="h-8 w-full" /></SidebarMenuItem>
         : <SidebarMenuItem className="px-2 py-2 text-sm text-ink-2 group-data-[collapsible=icon]:hidden">
           {chats.isError ? '无法读取对话' : search ? '没有匹配的对话' : '还没有保存的对话'}
         </SidebarMenuItem>}
-    </Group> : groups.map(group => group.chats.length > 0 && <Group key={group.name} title={group.name}>
-      {group.chats.map(chat => <Entry key={chat.id} name={chat.title || '新对话'} icon={<Icon name="agent/message" />} running={chat.running}
+    </Group> : groups.map(group => group.chats.length > 0 && <Group agent key={group.name} title={group.name}>
+      {group.chats.map(chat => <Entry agent key={chat.id} name={chat.title || '新对话'} icon={<Icon name="agent/message" />} running={chat.running}
         active={path === `/chat/${chat.id}`} render={<Link to="/chat/$sessionId" params={{ sessionId: chat.id }} />} />)}
     </Group>)}
-    <Group title="工程"><Entry name="运行记录" icon={<Icon name="nav/recent" />} render={<Link to="/runs" />} /></Group>
+    <div className="border-t border-line pt-2 group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:pt-0">
+      <Group agent title="工程"><Entry agent name="运行记录" icon={<Icon name="nav/recent" />} render={<Link to="/runs" />} /></Group>
+    </div>
   </nav>;
 }

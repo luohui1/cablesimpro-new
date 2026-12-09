@@ -1,26 +1,12 @@
 import type { ReactNode } from 'react';
 import type { CardRef } from '@shared/types';
-import { Badge } from '@/components/ui/badge';
 import { Icon } from '@/kit/icon';
-import { cn } from '@/lib/utils';
 
 const CATEGORIES = {
-  calculation: {
-    label: '工程计算', icon: 'calc/electrical-params',
-    rail: 'border-activity-blue-line', badge: 'border-activity-blue-line bg-activity-blue-fill text-activity-blue-ink',
-  },
-  visualization: {
-    label: '工程视图', icon: 'result/field',
-    rail: 'border-activity-violet-line', badge: 'border-activity-violet-line bg-activity-violet-fill text-activity-violet-ink',
-  },
-  reference: {
-    label: '依据与核对', icon: 'result/evidence',
-    rail: 'border-agent-fill', badge: 'bg-agent-fill text-agent-ink',
-  },
-  delivery: {
-    label: '已生成文件', icon: 'object/delivery',
-    rail: 'border-success/30', badge: 'bg-success-fill text-success',
-  },
+  calculation: { label: '工程计算', icon: 'calc/electrical-params' },
+  visualization: { label: '工程视图', icon: 'result/field' },
+  reference: { label: '依据与核对', icon: 'result/evidence' },
+  delivery: { label: '已生成文件', icon: 'object/delivery' },
 } as const;
 
 type Category = keyof typeof CATEGORIES;
@@ -45,8 +31,10 @@ export function CardPresentation({ card, children }: { card: CardRef; children: 
   const kind = categoryFor(card);
   if (!kind) return children;
   const category = CATEGORIES[kind];
-  return <div data-agent-result-category={kind} className={cn('flex min-w-0 flex-col gap-2 border-s-2 ps-3', category.rail)}>
-    <Badge variant="secondary" className={category.badge}><Icon name={category.icon} data-icon="inline-start" />{category.label}</Badge>
+  return <div data-agent-result-category={kind} className="flex min-w-0 flex-col gap-2 border-s-2 border-line ps-3">
+    <div className="flex w-fit items-center gap-2 text-xs font-medium text-ink-2">
+      <Icon name={category.icon} className="size-3.5" />{category.label}
+    </div>
     {children}
   </div>;
 }

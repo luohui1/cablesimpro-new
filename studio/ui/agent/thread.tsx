@@ -149,9 +149,7 @@ function CompactStarter({ featured, disabled }: { featured?: boolean; disabled?:
   if (!task) return null;
   return <SuggestionPrimitive.Trigger disabled={disabled} send render={<Button
     variant={featured ? 'outline' : 'ghost'} size="sm"
-    className={featured ? (task === STARTERS[0].tasks[0]
-      ? 'border-transparent bg-agent-fill text-agent-ink hover:bg-agent-fill hover:text-agent-ink motion-reduce:transition-none'
-      : 'border-transparent bg-activity-blue-fill text-activity-blue-ink hover:bg-activity-blue-fill hover:text-activity-blue-ink motion-reduce:transition-none')
+    className={featured ? 'border-line bg-subtle text-ink-2 hover:bg-activity-blue-fill hover:text-activity-blue-ink motion-reduce:transition-none'
       : 'h-auto w-full justify-start whitespace-normal py-2 text-left motion-reduce:transition-none'} />}>
     <Icon name={task.icon} data-icon="inline-start" />{featured ? featuredStarters.get(task) : task.title}
   </SuggestionPrimitive.Trigger>;
@@ -163,7 +161,7 @@ function Composer({ placeholder, blocked, scoped }: { placeholder?: string; bloc
   const hint = placeholder ?? (scoped ? '输入当前工程的问题或任务' : '交办一件事，或拖入 Excel / CSV 结构表');
   return <ComposerPrimitive.Root>
     <ComposerPrimitive.AttachmentDropzone disabled={blocked || scoped} render={<InputGroup aria-label="Agent 消息编辑器" data-disabled={blocked || undefined}
-      className="cursor-text gap-1 rounded-composer bg-surface has-disabled:bg-surface has-disabled:opacity-100 data-[disabled=true]:bg-subtle shadow-composer transition-shadow duration-fast focus-within:border-activity-blue-line focus-within:shadow-menu hover:shadow-menu data-[dragging=true]:border-dashed data-[dragging=true]:border-copper data-[dragging=true]:bg-copper-fill motion-reduce:transition-none" />}>
+      className="cursor-text gap-1 rounded-composer bg-surface has-disabled:bg-surface has-disabled:opacity-100 data-[disabled=true]:bg-subtle shadow-composer transition-shadow duration-fast focus-within:border-activity-blue-line focus-within:shadow-menu hover:shadow-menu data-[dragging=true]:border-dashed data-[dragging=true]:border-activity-blue-line data-[dragging=true]:bg-activity-blue-fill motion-reduce:transition-none" />}>
       <InputGroupAddon align="block-start" className="flex-wrap gap-2 px-3 pt-3 empty:hidden">
         <ComposerPrimitive.Attachments>{() => <ComposerChip />}</ComposerPrimitive.Attachments>
       </InputGroupAddon>

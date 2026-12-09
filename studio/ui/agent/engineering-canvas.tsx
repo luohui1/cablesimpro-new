@@ -105,11 +105,11 @@ export function EngineeringCanvasLayout({ sessionKey, children }: { sessionKey: 
             event.stopPropagation();
             close();
           }}>
-          <header className="flex shrink-0 items-start justify-between gap-3 border-b border-activity-violet-line bg-activity-violet-fill px-4 py-3">
+          <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line bg-surface px-4 py-3">
             <div className="flex min-w-0 items-start gap-3">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-field bg-surface text-activity-violet-ink"><Icon name="tool/view-3d" /></span>
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-field bg-activity-blue-fill text-activity-blue-ink"><Icon name="tool/view-3d" /></span>
               <div className="min-w-0 space-y-1">
-                <span className="block text-xs font-medium text-activity-violet-ink">工程画布</span>
+                <span className="block text-xs font-medium text-ink-2">工程画布</span>
                 <h2 id={titleId} ref={heading} tabIndex={-1} className="break-words text-sm font-semibold outline-none">{active.title}</h2>
                 {active.description && <p className="text-xs text-ink-2">{active.description}</p>}
               </div>
@@ -118,7 +118,7 @@ export function EngineeringCanvasLayout({ sessionKey, children }: { sessionKey: 
               <Icon name="action/close" />
             </Button>
           </header>
-          <div key={active.id} className="flex min-h-0 flex-1 flex-col overflow-hidden [&_[data-slot=tabs-trigger][data-active]]:bg-activity-violet-fill [&_[data-slot=tabs-trigger][data-active]]:text-activity-violet-ink [&_[data-slot=tabs-trigger][data-active]]:ring-activity-violet-line">{active.content}</div>
+          <div key={active.id} className="flex min-h-0 flex-1 flex-col overflow-hidden [&_[data-slot=tabs-trigger][data-active]]:bg-activity-blue-fill [&_[data-slot=tabs-trigger][data-active]]:text-activity-blue-ink [&_[data-slot=tabs-trigger][data-active]]:ring-activity-blue-line">{active.content}</div>
         </aside>}
       </ResizablePanel>
     </ResizablePanelGroup>

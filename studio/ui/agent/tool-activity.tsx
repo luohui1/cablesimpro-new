@@ -20,18 +20,13 @@ const states = {
 }>;
 
 const families = {
-  read: { label: '读取', tone: 'bg-agent-fill text-agent-ink' },
-  compute: { label: '计算', tone: 'bg-activity-blue-fill text-activity-blue-ink' },
-  visualize: { label: '查看与对比', tone: 'bg-activity-violet-fill text-activity-violet-ink' },
-  change: { label: '变更', tone: 'bg-copper-fill text-copper-strong' },
-  deliver: { label: '交付', tone: 'bg-success-fill text-success' },
-  other: { label: '工具', tone: 'bg-subtle text-ink-2' },
-} satisfies Record<ToolActionFamily, { label: string; tone: string }>;
+  read: '读取', compute: '计算', visualize: '查看与对比', change: '变更', deliver: '交付', other: '工具',
+} satisfies Record<ToolActionFamily, string>;
 
-function ToolActionChip({ tool }: { tool: string }) {
+function ToolActionChip({ tool, active = false }: { tool: string; active?: boolean }) {
   const { icon, family } = toolAction(tool);
-  const { label, tone } = families[family];
-  return <TraceIcon title={label} data-tool-family={family} className={`size-6 rounded-md ${tone}`}>
+  return <TraceIcon title={families[family]} data-tool-family={family}
+    className={`size-6 rounded-md ${active ? 'bg-activity-blue-fill text-activity-blue-ink' : 'bg-subtle text-ink-2'}`}>
     <Icon name={icon} className="size-3.5" data-tool-action-icon />
   </TraceIcon>;
 }
@@ -53,10 +48,10 @@ function ToolCall({ step }: { step: ChatStep }) {
   const notes = step.notes ?? [];
   const family = families[toolAction(step.tool).family];
   const head = <TraceLine status={state.trace} className="min-h-7 max-w-full flex-wrap gap-y-0">
-    <ToolActionChip tool={step.tool} />
+    <ToolActionChip tool={step.tool} active={step.status === 'running'} />
     <TraceTitle title={[step.label, step.target].filter(Boolean).join(' · ')} className="flex-1 text-ink">
       <span className="font-medium">{step.label}</span>{step.target && <span className="ms-2 text-ink-2">{step.target}</span>}
-      <span className="ms-2 text-xs text-ink-2">{family.label}</span>
+      <span className="ms-2 text-xs text-ink-2">{family}</span>
     </TraceTitle>
     <TraceDescription className="inline-flex items-center gap-1 text-xs">
       <Icon name={state.icon} className="size-3" />
@@ -97,7 +92,7 @@ export function ToolActivity({ steps }: { steps: readonly ChatStep[] }) {
   const [first, ...rest] = steps;
   if (!first) return null;
   const line = activitySummary([first, ...rest]);
-  // Grouped summaries prioritize different action families over multiple icons of the same color.
+  // Grouped summaries prioritize different action families instead of repeating equivalent glyphs.
   const tools = [line.step.tool];
   if (line.grouped) {
     const seen = new Set([toolAction(line.step.tool).family]);
@@ -112,7 +107,7 @@ export function ToolActivity({ steps }: { steps: readonly ChatStep[] }) {
   }
   return <section aria-label="工具执行" data-steps={steps.length} className="min-w-0">
     <RunActivity status={states[line.step.status].activity} statusLabel={line.title} durationLabel={line.detail || undefined}
-      leading={<span className="flex shrink-0 items-center gap-1">{tools.map(tool => <ToolActionChip key={tool} tool={tool} />)}</span>} open={open} onOpenChange={setOpen}
+      leading={<span className="flex shrink-0 items-center gap-1">{tools.map(tool => <ToolActionChip key={tool} tool={tool} active={line.step.status === 'running'} />)}</span>} open={open} onOpenChange={setOpen}
       entries={steps.map(step => ({ id: step.id, kind: 'tool', content: <ToolCall step={step} /> }))}
       attention={!open && line.reason && <p className="m-0 mt-1 ps-8 text-sm text-error">{line.reason}</p>} />
   </section>;
