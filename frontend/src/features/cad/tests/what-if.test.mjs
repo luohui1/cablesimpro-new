@@ -37,13 +37,18 @@ test('Timed-out and unmounted replies cannot publish results', async () => {
   queue.schedule(shifted(.11)); await pause(30); assert.match(states.at(-1).error, /超时/);
   queue.dispose(); const count = states.length; finish({}); await pause(5); assert.equal(states.length, count);
 });
-test('Retrying a hung callback keeps an explicit timeout until the old request finishes', async () => {
+test('Retrying a hung callback keeps an explicit timeout until the old request finishes', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const states = [], finish = [];
   const queue = new PreviewQueue(() => new Promise(resolve => finish.push(resolve)), () => 'checked', s => states.push(s), 1, 10);
   try {
-    queue.schedule(shifted(.11)); await pause(25); queue.retry(shifted(.12)); await pause(5);
+    // Start the request, then expire its own deadline before the explicit retry.
+    queue.schedule(shifted(.11)); t.mock.timers.tick(1);
+    assert.equal(finish.length, 1); assert.equal(states.at(-1).status, 'pending');
+    t.mock.timers.tick(10); assert.match(states.at(-1).error, /^试算超时/);
+    queue.retry(shifted(.12)); t.mock.timers.tick(1);
     assert.equal(finish.length, 1); assert.match(states.at(-1).error, /上一试算超时/);
-    finish[0]({}); await pause(5); assert.equal(finish.length, 2); assert.equal(states.at(-1).status, 'pending');
-    finish[1]({}); await pause(3); assert.equal(states.at(-1).result, 'checked');
+    finish[0]({}); await Promise.resolve(); assert.equal(finish.length, 2); assert.equal(states.at(-1).status, 'pending');
+    finish[1]({}); await Promise.resolve(); assert.equal(states.at(-1).result, 'checked');
   } finally { queue.dispose(); }
 });
