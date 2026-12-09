@@ -21,6 +21,6 @@ def run(input):
     result = case.get('artifacts', {}).get('x-cablesim.iec60853-emergency')
     curve = result.get('current_curve') if isinstance(result, dict) else None
     if (not isinstance(curve, list) or not curve or not isinstance(curve[0], dict)
-            or not isinstance(curve[0].get('permissible_current_a'), (int, float)):
+            or not isinstance(curve[0].get('permissible_current_a'), (int, float))):
         raise CoreError('EMERGENCY_ARTIFACT_MISSING', '插件未返回有效的应急电流曲线工件；未保存结果。', '/artifacts')
     return {'run': run_record, 'case': case, 'input': input, 'result': result}
