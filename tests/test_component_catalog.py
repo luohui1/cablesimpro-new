@@ -124,3 +124,10 @@ def test_component_assembly_snapshot_digest_and_version_binding():
     tampered = dict(payload, source_reference="未经版本化的来源改写")
     with pytest.raises(ValueError, match="摘要不匹配"):
         CableComponentAssembly.model_validate(tampered)
+
+
+def test_component_contracts_are_exported_from_sdk_root():
+    from cablesim_sdk import ComponentRegistry as PublicRegistry
+    from cablesim_sdk import CableComponentDefinition as PublicDefinition
+    assert PublicRegistry is ComponentRegistry
+    assert PublicDefinition is CableComponentDefinition

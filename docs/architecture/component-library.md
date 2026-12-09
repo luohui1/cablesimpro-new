@@ -4,7 +4,7 @@
 
 组件库已接入 Studio 型号工作区，采用独立的 SQLite 扩展表保存组件定义、装配修订和 CAD 工件索引，不修改既有型号库表结构。
 
-- `cablesim_sdk/components.py`：版本化组件定义、实例、装配快照、来源/核验状态和规范化 SHA-256。
+- `cablesim_sdk/components.py`：版本化组件定义、实例、装配快照、来源/核验状态和规范化 SHA-256；`cablesim_sdk/__init__.py` 从 SDK 根包导出公共契约。
 - `studio/host/component-library.ts`：组件目录、型号版本导入、不可变装配修订、CAD 生成和工件校验操作。
 - `studio/shared/component-types.ts`：前后端组件契约；`studio/ui/types/components-tab.tsx`：型号工作区组件树、材料/尺寸/制造参数编辑、修订联动二维断面、三维 CAD 及逐层显隐。
 - `studio/shared/geometry.ts`：二维断面严格拒绝绞线、扇形、绕包带、波纹等未实现轮廓，不再以圆环包络冒充真实截面。
@@ -33,13 +33,14 @@ Studio 复用 `cablesim.cable-geometry` 的 CadQuery/OpenCASCADE 实体和同源
 - `components.catalog`：读取角色目录和已注册组件定义。
 - `components.assembly.import`：从型号的精确版本建立初始组件快照。
 - `components.assembly.get`：读取该型号版本最新装配修订。
-- `components.assembly.update`：以 expected SHA-256 乐观锁创建新修订，修改白名单 SI 尺寸、制造参数和当前型号已有材料引用。
+- `components.definition.register`：人工审阅后注册带材料、SI 尺寸、制造参数、来源、文件修订、页码/条款及核验状态的不可覆盖组件定义版本。
+- `components.assembly.update`：以 expected SHA-256 乐观锁创建新修订，修改白名单 SI 尺寸、制造参数和材料引用；也可将同角色的已注册组件定义版本绑定到指定实例，绑定时校验定义摘要和目标型号材料可用性。
 - `components.assembly.publish`：把可映射到原结构表的修订交给既有型号修订流程；成功后创建新的草稿型号版本和对应组件快照。材料变更、逐芯不一致和结构表未覆盖的制造参数明确拒绝发布。
 - `components.geometry` / `components.geometry.get`：使用组件修订物化后的型号输入生成或读取绑定装配摘要的 CAD/STEP 工件。
 
 ## 尚未完成
 
-- 组件定义的人工创建/完整版本发布工作流；材料变更目前可保存在组件装配修订中，但产品型号版本发布仍要求材料引用与原型号一致。
+- 独立材料数据库及跨型号材料包发布工作流；组件定义材料必须同时存在于目标型号材料表，才能绑定到该型号实例。
 - 波纹护套真实参数化 BRep、中空导体、紧压/分割导体真实丝股模型。
 - DXF 对扇形/复杂多芯/真实螺旋截面及制造标注的支持。
 - 只有结构表明确覆盖的字段可以从组件装配发布为产品型号新版本；波纹参数、成缆扭转、逐芯不同的结构和结构表未覆盖的制造参数暂不能发布。

@@ -122,7 +122,7 @@ export function ComponentsTab({ view }: Props) {
       return api.op<ComponentCatalog['definitions'][number]>('components.definition.register', {
         component_id: newComponentId, version: newComponentVersion, name: newComponentName, family,
         semantic_role: newComponentRole, geometry_capability: newComponentCapability, material_ref: newComponentMaterial,
-        dimensions_m: parseDefinitionObject(newComponentDimensions, '尺寸'),
+        dimensions_m: parseDefinitionObject(newComponentDimensions, '尺寸') as Record<string, number>,
         manufacturing: parseDefinitionObject(newComponentManufacturing, '制造参数'),
         source: { kind: newComponentSourceKind, reference: newComponentSource,
           ...(newComponentDocumentRevision.trim() ? { document_revision: newComponentDocumentRevision.trim() } : {}),
