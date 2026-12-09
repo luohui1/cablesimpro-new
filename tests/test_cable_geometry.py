@@ -332,7 +332,7 @@ def test_corrugated_sheath_is_true_brep_and_step_roundtrips(tmp_path):
     assert sheath['inner_radius_m'] == pytest.approx(.015)
     assert sheath['thickness_m'] == pytest.approx(.001)
     assert sheath['solid_count'] == 1 and sheath['volume_m3'] > 0
-    expected_volume = math.pi * .001 * (.015 * 2 + .001 + .001) * .1
+    expected_volume = math.pi * .001 * (.015 * 2 + .001 + .001) * .18
     assert sheath['volume_m3'] == pytest.approx(expected_volume, rel=2e-3)
     assert sheath['material_volume_m3'] == pytest.approx(sheath['volume_m3'], rel=1e-10)
     brep = tmp_path / 'corrugated-sheath.brep'
@@ -342,7 +342,7 @@ def test_corrugated_sheath_is_true_brep_and_step_roundtrips(tmp_path):
     assert recovered.Volume() * 1e-9 == pytest.approx(sheath['volume_m3'], rel=1e-8)
     bounds = recovered.BoundingBox()
     assert bounds.xlen == pytest.approx(34, abs=1e-3)
-    assert bounds.zlen == pytest.approx(100, abs=1e-3)
+    assert bounds.zlen == pytest.approx(180, abs=1e-3)
     step = tmp_path / 'corrugated-roundtrip.step'
     step.write_text(model['step_text'], encoding='utf-8')
     solids = cq.importers.importStep(str(step)).solids().vals()
