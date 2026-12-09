@@ -123,6 +123,7 @@
   --color-sidebar-primary: var(--copper);
   --color-sidebar-primary-foreground: var(--on-copper);
   --color-sidebar-ring: var(--focus);
+  --color-studio-brand: var(--brand-primary);
 
   /* The tokens' interface face: Inter for Latin letters and figures, Noto Sans SC for Chinese. */
   --font-sans: var(--font-ui);

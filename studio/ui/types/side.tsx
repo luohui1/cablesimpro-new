@@ -1,51 +1,75 @@
-// Project navigation adapted from the official shadcn sidebar-07 block (MIT).
+// Grouped, functional links for the shadcn workspace sidebar.
 import { Link, useRouterState } from '@tanstack/react-router';
+import { Archive, FilePlus2, Folder, History, House, Layers3, Lightbulb, MessageCircle, Search, Upload } from 'lucide-react';
+import { useState, type ReactElement, type ReactNode } from 'react';
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/components/ui/sidebar';
-import { Icon } from '@/kit/icon';
-import { useProductLibrary, useProjects } from '@/state/queries';
-import type { ReactElement, ReactNode } from 'react';
-
+import { Skeleton } from '@/components/ui/skeleton';
+import { useChats, useProjects } from '@/state/queries';
 export type SideAt = { kind: 'library' } | { kind: 'series'; id: string } | { kind: 'project'; id?: string; creating?: boolean } | { kind: 'none' };
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  return <SidebarGroup>
-    <SidebarGroupLabel>{title}</SidebarGroupLabel>
-    <SidebarGroupContent><SidebarMenu>{children}</SidebarMenu></SidebarGroupContent>
+function Group({ title, children }: { title?: string; children: ReactNode }) {
+  return <SidebarGroup className="px-0 py-1">
+    {title && <SidebarGroupLabel>{title}</SidebarGroupLabel>}
+    <SidebarGroupContent><SidebarMenu className="gap-1">{children}</SidebarMenu></SidebarGroupContent>
   </SidebarGroup>;
 }
-
-function Entry({ name, icon, render, active, secondary, primary, count }: { name: string; icon: string; render: ReactElement; active?: boolean; secondary?: boolean; primary?: boolean; count?: number }) {
-  const { isMobile, setOpenMobile } = useSidebar();
-  return <SidebarMenuItem className={secondary ? 'group-data-[collapsible=icon]:hidden' : undefined}>
-    <SidebarMenuButton render={render} variant={primary ? 'outline' : 'default'} isActive={active} aria-current={active ? 'page' : undefined}
-      aria-label={name} title={secondary ? name : undefined} tooltip={secondary ? undefined : name}
-      onClick={() => { if (isMobile) setOpenMobile(false); }}
-      className={secondary ? 'text-ink-2 motion-reduce:transition-none' : 'motion-reduce:transition-none'}>
-      <Icon name={icon} /><span className="min-w-0 flex-1 truncate group-data-[collapsible=icon]:hidden">{name}</span>
-      {count !== undefined && <span className="text-xs tabular-nums text-ink-2 group-data-[collapsible=icon]:hidden">{count}</span>}
+function Entry({ name, icon, render, active, nested }: {
+  name: string; icon: ReactNode; render: ReactElement; active?: boolean; nested?: boolean;
+}) {
+  const { setOpenMobile } = useSidebar();
+  return <SidebarMenuItem className={nested ? 'group-data-[collapsible=icon]:hidden' : undefined}>
+    <SidebarMenuButton render={render} isActive={active} aria-current={active ? 'page' : undefined} aria-label={name}
+      tooltip={name} onClick={() => setOpenMobile(false)}
+      className={nested ? 'pl-6 text-ink-2 motion-reduce:transition-none' : 'motion-reduce:transition-none'}>
+      {icon}<span className="min-w-0 truncate group-data-[collapsible=icon]:hidden">{name}</span>
     </SidebarMenuButton>
   </SidebarMenuItem>;
 }
 
-export function WorkbenchSide({ at }: { at: SideAt }) {
-  const library = useProductLibrary();
+export function WorkbenchSide() {
+  const path = useRouterState({ select: state => state.location.pathname });
   const projects = useProjects();
-  const pathname = useRouterState({ select: state => state.location.pathname });
-  const openSeries = at.kind === 'series' ? library.data?.find(item => item.id === at.id) : undefined;
-  const latestProjects = [...(projects.data ?? [])].sort((a, b) => b.updated.localeCompare(a.updated));
-  const openProject = at.kind === 'project' ? latestProjects.find(item => item.id === at.id) : undefined;
-  const projectsShown = latestProjects.slice(0, 6);
-  if (openProject && !projectsShown.includes(openProject)) projectsShown.push(openProject);
-  return <nav aria-label="工作台">
-    <Group title="工作台">
-      <Entry primary name="新建工程" icon="action/add" active={at.kind === 'project' && Boolean(at.creating)} render={<Link to="/workbench" search={{ new: true }} />} />
-      <Entry name="型号库" icon="nav/library" active={at.kind === 'library'} render={<Link to="/library" />} />
-      {openSeries && <Entry secondary name={openSeries.name} icon="nav/cable-type" active render={<Link to="/library/$seriesId" params={{ seriesId: openSeries.id }} search={{}} />} />}
-      <Entry name="全部工程" icon="object/study" active={pathname === '/workbench' && !(at.kind === 'project' && at.creating)} count={projects.data?.length} render={<Link to="/workbench" search={{ list: true }} />} />
+  const current = projects.data?.find(item => path === '/p/' + item.id);
+  const recent = [...(projects.data ?? [])].sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, 3);
+  if (current && !recent.includes(current)) recent.unshift(current);
+  return <nav aria-label="工作台导航" className="px-1">
+    <Group><Entry name="首页" icon={<House />} active={path === '/library'} render={<Link to="/library" />} /></Group>
+    <Group title="工作">
+      <Entry name="工程" icon={<Folder />} active={path === '/workbench'} render={<Link to="/workbench" search={{ list: true }} />} />
+      {recent.map(item => <Entry key={item.id} nested name={item.name} icon={<Folder />}
+        active={current?.id === item.id} render={<Link to="/p/$projectId" params={{ projectId: item.id }} search={{}} />} />)}
+      <Entry name="型号设计" icon={<FilePlus2 />} active={path === '/library/new'} render={<Link to="/library/new" />} />
     </Group>
-    {projectsShown.length > 0 && <Group title="最近修改的工程">
-      {projectsShown.map(item => <Entry key={item.id} secondary name={item.name} icon="calc/ampacity" active={at.kind === 'project' && at.id === item.id}
-        render={<Link to="/p/$projectId" params={{ projectId: item.id }} search={{}} />} />)}
-    </Group>}
+    <Group title="资源">
+      <Entry name="电缆型号版本" icon={<Layers3 />} active={/^\/library\/(?!new$|import$)/.test(path)} render={<Link to="/library" />} />
+      <Entry name="导入结构表" icon={<Upload />} active={path === '/library/import'} render={<Link to="/library/import" />} />
+    </Group>
+    <Group title="记录"><Entry name="运行记录" icon={<History />} active={path === '/runs'} render={<Link to="/runs" />} /></Group>
+    <Group title="方法"><Entry name="计算方法" icon={<Lightbulb />} active={path === '/methods'} render={<Link to="/methods" />} /></Group>
+  </nav>;
+}
+
+export function AgentSide() {
+  const path = useRouterState({ select: state => state.location.pathname });
+  const [search, setSearch] = useState('');
+  const chats = useChats();
+  const filtered = (chats.data ?? []).filter(chat => chat.title.toLowerCase().includes(search.trim().toLowerCase()));
+  return <nav aria-label="Agent 对话导航" className="px-1">
+    <div className="p-2 pt-0 group-data-[collapsible=icon]:hidden">
+      <InputGroup>
+        <InputGroupAddon><Search /></InputGroupAddon>
+        <InputGroupInput aria-label="搜索对话" placeholder="搜索对话" value={search} onChange={event => setSearch(event.target.value)} />
+      </InputGroup>
+    </div>
+    <Group title="对话历史">
+      {chats.isPending && <SidebarMenuItem><Skeleton className="h-8 w-full" /></SidebarMenuItem>}
+      {!chats.isPending && !filtered.length && <SidebarMenuItem className="px-2 py-2 text-sm text-ink-2 group-data-[collapsible=icon]:hidden">
+        {chats.isError ? '无法读取对话' : search ? '没有匹配的对话' : '还没有保存的对话'}
+      </SidebarMenuItem>}
+      {filtered.map(chat => <Entry key={chat.id} name={chat.title || '新对话'} icon={<MessageCircle />}
+        active={path === `/chat/${chat.id}`} render={<Link to="/chat/$sessionId" params={{ sessionId: chat.id }} />} />)}
+    </Group>
+    <Group title="工程"><Entry name="运行记录" icon={<Archive />} render={<Link to="/runs" />} /></Group>
   </nav>;
 }

@@ -96,6 +96,7 @@ export function useHostEvents() {
     }
     if (event.type !== 'project') return;
     void queryClient.invalidateQueries({ queryKey: ['project', event.project_id] });
+    void queryClient.invalidateQueries({ queryKey: ['run-index'] });
     void queryClient.invalidateQueries({ queryKey: ['projects'] });
   }, () => {
     // A connection that came back may have missed events, and what was kept from before it may be from a host that is gone.

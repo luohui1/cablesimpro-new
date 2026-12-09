@@ -1,47 +1,101 @@
-// One navigation bar around both modes. Each mode owns exactly one sidebar; only the workbench uses this provider's drawer.
-import { Outlet, useRouter, useRouterState } from '@tanstack/react-router';
-import { useEffect } from 'react';
+// Shared workspace shell built with the existing shadcn Base Nova Sidebar in both modes.
+import { Link, Outlet, useRouter, useRouterState } from '@tanstack/react-router';
+import { ChevronDown, FilePlus2, FolderPlus, Moon, Plus, Settings2, Sun, Upload } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
+import { Separator } from '@/components/ui/separator';
+import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
 import { Toaster } from '@/components/ui/sonner';
-import { Button } from '@/components/ui/button';
-import { SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
-import { ModelBadge, ThemeToggle } from '@/kit/frame';
-import { Icon, ProductMark } from '@/kit/icon';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn } from '@/lib/utils';
 import { useStatus } from '@/state/queries';
 import { useTheme } from '@/state/theme';
+import { AgentSide, WorkbenchSide } from '@/types/side';
+import { StudioBrand } from './brand';
 import { lastPlace, modeOf, remember, type Mode } from './modes';
 
-const MODES = [
-  { id: 'agent', label: 'Agent', icon: 'agent/agent' },
-  { id: 'workbench', label: '工作台', icon: 'nav/workbench' },
-] satisfies { id: Mode; label: string; icon: string }[];
+function CreateMenu({ mode }: { mode: Mode }) {
+  const [open, setOpen] = useState(false);
+  const { setOpenMobile } = useSidebar();
+  const close = () => { setOpen(false); setOpenMobile(false); };
+  if (mode === 'agent') return <Link to="/agent" search={{}}
+    className={cn(buttonVariants({ variant: 'secondary' }), 'w-full rounded-full group-data-[collapsible=icon]:px-0')}
+    aria-label="新建对话" onClick={close}>
+    <Plus data-icon="inline-start" /><span className="group-data-[collapsible=icon]:hidden">新建对话</span>
+  </Link>;
+  const itemClass = cn(buttonVariants({ variant: 'ghost' }), 'justify-start');
+  return <Popover open={open} onOpenChange={setOpen}>
+    <PopoverTrigger render={<Button variant="secondary" className="w-full rounded-full group-data-[collapsible=icon]:px-0" aria-label="新建" />}>
+      <Plus data-icon="inline-start" /><span className="group-data-[collapsible=icon]:hidden">新建</span>
+    </PopoverTrigger>
+    <PopoverContent align="start">
+      <PopoverHeader><PopoverTitle>新建</PopoverTitle></PopoverHeader>
+      <Link to="/workbench" search={{ new: true }} className={itemClass} onClick={close}><FolderPlus />新建工程</Link>
+      <Link to="/library/new" search={{}} className={itemClass} onClick={close}><FilePlus2 />新建型号</Link>
+      <Link to="/library/import" className={itemClass} onClick={close}><Upload />导入结构表</Link>
+    </PopoverContent>
+  </Popover>;
+}
 
-function ShellHeader({ mode, onModeChange }: { mode: Mode; onModeChange: (mode: Mode) => void }) {
+function LocalSettings() {
   const { theme, toggle } = useTheme();
-  const agent = useStatus().data?.agent;
+  const status = useStatus();
+  return <Popover>
+    <PopoverTrigger render={<Button variant="ghost" className="w-full justify-start group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0" aria-label="本机用户" />}>
+      <Settings2 size={16} /><span className="group-data-[collapsible=icon]:hidden">本机用户</span>
+      <ChevronDown className="ml-auto group-data-[collapsible=icon]:hidden" size={14} />
+    </PopoverTrigger>
+    <PopoverContent side="top" align="start">
+      <PopoverHeader><PopoverTitle>工作区设置</PopoverTitle></PopoverHeader>
+      <Button variant="ghost" className="justify-start" onClick={toggle}>{theme === 'light' ? <Moon /> : <Sun />}
+        {theme === 'light' ? '切换深色' : '切换浅色'}
+      </Button>
+      <p className="m-0 px-2 text-sm text-ink-2">{status.data?.agent?.configured ? `Agent · ${status.data.agent.model ?? '已配置模型'}` : status.data ? 'Agent 模型未配置' : '模型状态未载入'}</p>
+    </PopoverContent>
+  </Popover>;
+}
+
+function WorkspaceFrame({ mode, path, onModeChange }: { mode: Mode; path: string; onModeChange: (mode: Mode) => void }) {
   const { setOpenMobile } = useSidebar();
   useEffect(() => { setOpenMobile(false); }, [mode, setOpenMobile]);
-
-  return <header className="flex h-12 min-w-0 shrink-0 items-center gap-2 border-b border-line bg-surface px-2 sm:gap-4 sm:px-4">
-    <div className="flex shrink-0 items-center gap-2">
-      {mode === 'workbench' && <SidebarTrigger />}
-      <span className="flex shrink-0 items-center gap-2">
-        <ProductMark className="size-5" />
-        <span className="sr-only whitespace-nowrap text-sm font-semibold tracking-tight sm:not-sr-only">Cable Studio</span>
-      </span>
-    </div>
-    <nav aria-label="模式" className="flex min-w-0 items-center gap-1">
-      {MODES.map(item => <Button key={item.id} variant="ghost" size="sm" aria-pressed={item.id === mode}
-        className={cn('motion-reduce:transition-none', item.id === mode && 'bg-subtle text-ink')}
-        onClick={() => { if (item.id !== mode) onModeChange(item.id); }}>
-        <Icon name={item.icon} data-icon="inline-start" className="hidden sm:block" />{item.label}
-      </Button>)}
-    </nav>
-    <div className="ml-auto flex min-w-0 items-center gap-1">
-      {mode === 'agent' && agent?.configured && agent.model && <ModelBadge className="hidden max-w-52 overflow-hidden lg:flex" name={agent.model} />}
-      <ThemeToggle theme={theme} onToggle={toggle} />
-    </div>
-  </header>;
+  return <div className="flex h-full min-h-0 w-full">
+    <Sidebar variant="inset" collapsible="icon" aria-label="工程侧栏" className="w-70 border-0 data-[collapsible=icon]:w-14">
+      <SidebarHeader className="gap-3 px-3 pt-4 group-data-[collapsible=icon]:px-2">
+        <div className="flex min-h-11 items-center justify-between gap-2 group-data-[collapsible=icon]:justify-center">
+          <Link to="/library" aria-label="CableSimPro 首页" onClick={() => setOpenMobile(false)}
+            className="flex min-w-0 items-center gap-2 rounded-nav focus-visible:outline-2 focus-visible:outline-ring group-data-[collapsible=icon]:hidden">
+            <StudioBrand />
+          </Link>
+          <SidebarTrigger className="hidden shrink-0 md:inline-flex" />
+        </div>
+        <ToggleGroup aria-label="工作台与 Agent" value={[mode]} onValueChange={value => {
+          const next = value[0];
+          if (next === 'agent' || next === 'workbench') onModeChange(next);
+        }} className="grid w-full grid-cols-2 gap-1 rounded-full bg-subtle p-1 group-data-[collapsible=icon]:hidden">
+          <ToggleGroupItem value="workbench" className="h-8 min-w-0 rounded-full border-0 bg-transparent text-sm font-medium data-pressed:bg-surface">工作台</ToggleGroupItem>
+          <ToggleGroupItem value="agent" className="h-8 min-w-0 rounded-full border-0 bg-transparent text-sm font-medium data-pressed:bg-surface">Agent</ToggleGroupItem>
+        </ToggleGroup>
+        <CreateMenu mode={mode} />
+      </SidebarHeader>
+      <SidebarContent className="px-2 group-data-[collapsible=icon]:px-1">
+        {mode === 'workbench' ? <WorkbenchSide /> : <AgentSide />}
+      </SidebarContent>
+      <SidebarFooter className="gap-2 px-3 group-data-[collapsible=icon]:px-1">
+        <Separator />
+        <LocalSettings />
+      </SidebarFooter>
+    </Sidebar>
+    <SidebarInset aria-label={mode === 'agent' ? 'Agent' : '工作台'} className="md:my-2 md:mr-2 md:rounded-sheet">
+      <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-line px-2 md:hidden">
+        <SidebarTrigger />
+        <Link to="/library" aria-label="CableSimPro 首页" className="flex min-w-0 items-center gap-2"><StudioBrand /></Link>
+        <Button variant="ghost" className="ml-auto shrink-0" size="sm" onClick={() => onModeChange(mode === 'agent' ? 'workbench' : 'agent')}>{mode === 'agent' ? '工作台' : 'Agent'}</Button>
+      </header>
+      <div className="min-h-0 min-w-0 flex flex-1 flex-col"><Outlet /></div>
+    </SidebarInset>
+    {!path.startsWith('/gallery') && <Toaster position="top-right" />}
+  </div>;
 }
 
 export function Shell() {
@@ -50,8 +104,6 @@ export function Shell() {
   useEffect(() => remember(location.pathname, location.searchStr), [location.pathname, location.searchStr]);
   const mode = modeOf(location.pathname);
   return <SidebarProvider>
-    <ShellHeader mode={mode} onModeChange={next => router.history.push(lastPlace(next))} />
-    <div className="min-h-0 min-w-0 flex-1"><Outlet /></div>
-    {!location.pathname.startsWith('/gallery') && <Toaster position="top-right" />}
+    <WorkspaceFrame path={location.pathname} mode={mode} onModeChange={next => { if (next !== mode) router.history.push(lastPlace(next)); }} />
   </SidebarProvider>;
 }

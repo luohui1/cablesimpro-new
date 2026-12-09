@@ -1,11 +1,9 @@
 import { AssistantRuntimeProvider, useAui } from '@assistant-ui/react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { AppFrame } from '@/kit/frame';
 import { Icon } from '@/kit/icon';
 import { api } from '@/state/api';
 import { useChat, useStatus } from '@/state/queries';
@@ -13,7 +11,6 @@ import { useAgentRuntime } from './runtime';
 import { type AgentSearch, PROJECT_TASKS, projectScope } from './project-draft';
 import { ProjectContext } from './project-context';
 import { Thread } from './thread';
-import { ConversationList } from './thread-list';
 
 export function AgentPage({ sessionId, search = {} }: { sessionId?: string; search?: AgentSearch }) {
   const chat = useChat(sessionId);
@@ -25,7 +22,6 @@ export function AgentPage({ sessionId, search = {} }: { sessionId?: string; sear
   });
   const status = useStatus();
   const agent = status.data?.agent;
-  const [history, setHistory] = useState(false);
   const stale = Boolean(scope && project.data && scope.expectedRevision !== project.data.meta.revision);
   const blocked = !agent?.configured || (Boolean(sessionId) && !chat.data) || Boolean(scope && (!project.data || project.isError)) || (!sessionId && stale);
   const runtime = useAgentRuntime(sessionId, scope, blocked);
@@ -48,20 +44,10 @@ export function AgentPage({ sessionId, search = {} }: { sessionId?: string; sear
 
   return <AssistantRuntimeProvider runtime={runtime}>
     {!sessionId && search.task && <ProjectDraft prompt={PROJECT_TASKS[search.task].prompt} />}
-    <AppFrame top={null} side={<ConversationList />} className="[&>div>aside]:hidden md:[&>div>aside]:flex [&>div>main]:m-0 [&>div>main]:rounded-none [&>div>main]:border-0 [&>div]:p-0">
-      <div className="flex shrink-0 items-center justify-between gap-3 px-3 py-2 md:hidden">
-        <span className="text-sm font-medium text-ink">Cable Studio Agent</span>
-        <Sheet open={history} onOpenChange={setHistory}>
-          <SheetTrigger render={<Button variant="outline" size="sm" />}><Icon name="action/history" data-icon="inline-start" />对话历史</SheetTrigger>
-          <SheetContent side="left" aria-label="对话历史" className="motion-reduce:transition-none">
-            <SheetHeader><SheetTitle>对话历史</SheetTitle></SheetHeader>
-            <div className="min-h-0 flex-1"><ConversationList onSelected={() => setHistory(false)} /></div>
-          </SheetContent>
-        </Sheet>
-      </div>
+    <section aria-label="工程 Agent 对话" className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {scope && <ProjectContext scope={scope} project={project.data} error={project.error?.message} stale={stale} blocked={blocked} savedSession={Boolean(sessionId)} />}
       <Thread notice={notice} scoped={Boolean(scope)} blocked={blocked} />
-    </AppFrame>
+    </section>
   </AssistantRuntimeProvider>;
 }
 

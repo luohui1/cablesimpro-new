@@ -12,7 +12,7 @@ import { Core, StudioError } from './core.ts';
 import { Library } from './library.ts';
 import { Studio } from './operations.ts';
 import { saveUpload } from './products.ts';
-import { Store } from './store.ts';
+import { inputsDigest, Store } from './store.ts';
 import { specificationFile } from './specification.ts';
 
 const STUDIO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -93,6 +93,13 @@ export function createApp(options: { home?: string; runtime?: ModelConfig | null
       studio.events.on('event', forward);
       request.on('close', () => { clearInterval(beat); studio.events.off('event', forward); });
       return;
+    }
+    if (method === 'GET' && head === 'run-index' && !id) {
+      const rows = store.list().flatMap(project => {
+        const current = inputsDigest(store.parts(project.id));
+        return store.runs(project.id).map(run => ({ ...run, project: { id: project.id, name: project.name }, current: run.inputs_sha256 === current }));
+      }).sort((a, b) => b.created.localeCompare(a.created));
+      return send(response, 200, rows);
     }
     if (method === 'GET' && head === 'projects' && !id) return send(response, 200, await studio.invoke('project.list', {}, { by: 'human' }));
     if (method === 'GET' && head === 'cad-examples' && !id) return send(response, 200, designCadExamples());

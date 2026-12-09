@@ -247,6 +247,8 @@ export interface RunHeader {
   report?: string;
 }
 
+export interface RunIndexEntry extends RunHeader { project: { id: string; name: string }; current: boolean }
+
 export interface RunRecord extends RunHeader {
   schema: 'cablesim.studio.run/1';
   project: { id: string; name: string };
