@@ -1,8 +1,8 @@
 """IEC 60287-2-1:2023 free-air thermal boundary for a three-core trefoil group.
 
 The first admitted configuration is three equally loaded single-core cables in
-touching trefoil on non-continuous ladder/cleat supports or clipped to a vertical
-wall. Other arrangements are rejected, not approximated with a trefoil factor.
+touching trefoil on non-continuous ladder/cleat supports, with at least 0.5 D*e
+clearance to an adjacent wall. Other arrangements are rejected, not approximated.
 """
 from __future__ import annotations
 
@@ -162,7 +162,8 @@ def prepare_air(document: dict, parameters: dict) -> AirRating:
         "solar_surface_material": parameters.get("solar_surface_material"),
         "solar_absorption_coefficient": parameters.get("solar_absorption_coefficient"),
         "solar_absorption_source": parameters.get("solar_absorption_source"),
-        "solar_irradiance_w_m2": parameters.get("solar_irradiance_w_m2", 1000.0),\n        "wall_clearance_m": parameters.get("wall_clearance_m"),
+        "solar_irradiance_w_m2": parameters.get("solar_irradiance_w_m2", 1000.0),
+        "wall_clearance_m": parameters.get("wall_clearance_m"),
     }
     solver = parameters.get("solver") or {"initial_sheath_temperature_c": ambient + 5.0}
     return AirRating.model_validate({
