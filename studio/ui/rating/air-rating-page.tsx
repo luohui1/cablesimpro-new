@@ -345,7 +345,7 @@ export function AirRatingPage() {
         </form>
         <aside className="grid min-w-0 content-start gap-5">
           {record ? <ResultView record={record} sensitivity={sensitivity}
-            sensitivityPending={sensitivityMutation.isPending} onRunSensitivity={() => sensitivityMutation.mutate()} /> : <div className="rounded-xl border border-line p-5">
+            sensitivityPending={sensitivityMutation.isPending || mutation.isPending} onRunSensitivity={() => sensitivityMutation.mutate()} /> : <div className="rounded-xl border border-line p-5">
             <h2 className="m-0 text-base font-semibold">空气热边界模型</h2>
             <p className="mt-2 text-sm text-ink-2">IEC 60287-2-1:2023 §4.2.1.1 / §4.2.1.2。按表3选择支承条件，以热耗散系数 h 和表面温升迭代求 T₄；直接日照使用表4吸收系数和显式辐照度。</p>
             <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink-2"><li>三根等负荷单芯电缆接触品字形。</li><li>非连续梯架/夹具；至墙面净距不小于 0.5D*e。</li><li>单层、自然散热；无相邻热源。</li><li>不把等效热阻结果伪装成 FEM 温度场。</li></ul>
