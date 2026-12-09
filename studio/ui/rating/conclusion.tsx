@@ -68,6 +68,7 @@ export function Conclusion({ state, onInspect }: { state: ConclusionState; onIns
   const spare = rating.margin;
   // The load of every circuit, as one number when they are alike.
   const load = rating.loads.length === 0 ? null : rating.loads.every(value => value === rating.loads[0]) ? `${compact(rating.loads[0])} A` : `${rating.loads.map(value => compact(value)).join(' / ')} A`;
+  const circuits = rating.summary.circuits ?? [];
   // The temperature that decides whether the load is fine is the hottest cable's, as the method names it.
   const meter = rating.hottest ?? rating.limitingState;
 
@@ -84,10 +85,11 @@ export function Conclusion({ state, onInspect }: { state: ConclusionState; onIns
       <div className="flex min-w-0 items-start justify-between gap-2">
         <Metric label="允许电流" value={fixed(rating.ampacity)} unit="A" detail={rating.summary.ampacity?.basis_name} />
         <div className="flex shrink-0 flex-col items-end gap-1">
-          {card && <TierMark tier={card.tier.tier} label={card.tier.label} />}
+          {card && <TierMark tier={card.tier.tier} />}
           <span className="text-xs text-ink-2 tabular-nums">保存结果 · #{record.sequence}</span>
         </div>
       </div>
+      {rating.basis === 'common' && <p className="-mt-2 m-0 text-xs text-ink-2">各回路同时等电流时的每回上限，不是合计。</p>}
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <span className="text-sm text-ink-2">先到温限</span>
         <span className="break-words text-sm font-semibold text-ink">{names(rating.limiting)}</span>
@@ -118,6 +120,17 @@ export function Conclusion({ state, onInspect }: { state: ConclusionState; onIns
     </section>
 
     <h3 className="m-0 border-b border-line bg-subtle px-4 py-2 text-xs font-medium text-ink-2">复核明细</h3>
+    {circuits.length > 1 && <Disclosure title="逐回路条件上限" aside={<Badge variant="outline">{circuits.length} 回</Badge>}>
+      <p className="m-0 px-4 pb-3 text-sm text-ink-2">每行只改变该回路，其余回路保持各自保存负荷。各行上限不能同时使用。</p>
+      <DataTable rows={circuits} rowKey={row => row.id} columns={[
+        { key: 'circuit', header: '回路', cell: row => row.label },
+        { key: 'load', header: '保存负荷', unit: 'A', numeric: true, cell: row => fixed(row.load_a) },
+        { key: 'limit', header: '条件上限', unit: 'A', numeric: true, cell: row => row.ampacity_a === null
+          ? <span className="text-attention-ink" title={row.error?.message}>未得出</span>
+          : <span className="font-semibold" title={row.limiting_cable ? `先到温限：${names(row.limiting_cable)}` : undefined}>{fixed(row.ampacity_a)}</span> },
+        { key: 'margin', header: '余量', unit: 'A', numeric: true, cell: row => <span className={cn((row.margin_a ?? 0) < 0 && 'text-error')}>{fixed(row.margin_a)}</span> },
+      ]} />
+    </Disclosure>}
     {several && <Disclosure title="各电缆" aside={<span className="text-sm font-normal text-ink-2">{rating.states.length} 根</span>}>
       <DataTable rowKey={row => row.id} rows={rating.states} selected={focus.id} onSelect={row => onSelect(row.id === selected ? null : row.id)} columns={[
         { key: 'name', header: '电缆', cell: row => <span className="flex items-center gap-2">{shortNames(row.id)}{rating.distinct && row.id === rating.hottest?.id && <Badge variant="secondary">最热</Badge>}</span> },
@@ -167,7 +180,9 @@ export function Conclusion({ state, onInspect }: { state: ConclusionState; onIns
 
     {card && <Disclosure title="算法与可信度" aside={<Badge variant="outline">依据</Badge>}>
       <div className="flex flex-col gap-4 px-4 pb-4">
-        <p className="m-0 text-sm text-ink">{card.tier.meaning}</p>
+        <p className="m-0 text-sm text-ink">{card.tier.tier === 'deliverable'
+          ? '指定公开算例有整链对照。这是方法证据，不是当前工况或厂家数据的工程批准。'
+          : card.tier.meaning}</p>
         {rating.summary.ampacity?.meaning && <p className="m-0 text-sm text-ink-2">{rating.summary.ampacity.meaning}</p>}
         <PropertyList rows={[
           { label: '方法', value: <span className="block max-w-36 whitespace-normal">{card.method}</span> },

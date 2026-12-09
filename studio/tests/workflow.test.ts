@@ -59,7 +59,8 @@ test('an engineer checks a 110 kV circuit, changes the laying and exports the sh
   const direct = await offline.studio.core.call<RunRecord>('study.rate', { scene: offline.studio.scene(created.meta.name, first.inputs) });
   assert.equal(first.summary!.ampacity!.value_a, direct.summary!.ampacity!.value_a);
   assert.ok(first.summary!.ampacity!.value_a > 600 && first.summary!.operating!.within_limit);
-  assert.equal(first.method_card!.tier.label, '可交付');
+  assert.equal(first.method_card!.tier.label, '整链对照');
+  assert.match(first.method_card!.tier.meaning, /不是该工程已验证、已批准/);
 
   // Changing the laying makes the earlier record history, not the current answer.
   const flat = await op<{ view: ProjectView; changes: { label: string; before: string; after: string }[] }>('installation.set', { project, layout: 'flat' });
@@ -67,6 +68,7 @@ test('an engineer checks a 110 kV circuit, changes the laying and exports the sh
   assert.equal(flat.view.preview!.layout.spacing, .15, 'the template spacing is resolved and shown, not hidden');
   assert.notEqual(flat.view.inputs_sha256, first.inputs_sha256);
   const second = await op<RunRecord>('run.rate', { project });
+  assert.equal(second.method_card!.tier.tier, 'reference', 'flat underground has no matching whole-chain benchmark');
   assert.ok(second.summary!.ampacity!.value_a < first.summary!.ampacity!.value_a, 'spaced flat formation with both-ends bonding carries less');
   assert.equal(second.summary!.ampacity!.limiting_cable, 'cable/c1-b');
   const saved = await (await fetch(`${base}/api/projects/${project}/runs/${first.id}`)).json() as RunRecord;
@@ -77,7 +79,7 @@ test('an engineer checks a 110 kV circuit, changes the laying and exports the sh
   const exported = await op<{ path: string; url: string }>('report.export', { project, run: second.id });
   const sheet = readFileSync(exported.path, 'utf-8');
   assert.ok(sheet.includes(`允许电流 ${second.summary!.ampacity!.value_a.toFixed(1)} A`));
-  assert.ok(sheet.includes('可交付') && sheet.includes('CIGRE TB 880') && sheet.includes(second.request_sha256));
+  assert.ok(sheet.includes('参考') && sheet.includes('TB 880') && sheet.includes(second.request_sha256));
   assert.equal((await fetch(base + exported.url)).headers.get('content-type'), 'text/html; charset=utf-8');
 
   const deliveries = await (await fetch(base + '/api/delivery-index')).json() as DeliveryIndexEntry[];

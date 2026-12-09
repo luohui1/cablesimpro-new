@@ -1,5 +1,5 @@
 // Marks state one fact about an object in a word and an icon. Colour never carries the meaning alone.
-//   TierMark    how far a method's result can be trusted (可交付 / 参考 / 探索). Shown wherever a result is.
+//   TierMark    validation evidence of a method (整链对照 / 参考 / 探索), not approval of a result.
 //   ReviewMark  where a version of a type stands in review (草稿 / 待审核 / 已审核 / 已发布).
 //   VerdictMark one outcome of a standard check (通过 / 不通过 / 缺项 / 未覆盖), optionally with its count.
 import { Badge } from '@/components/ui/badge';
@@ -8,7 +8,7 @@ import { Icon } from './icon';
 
 export type Tier = 'deliverable' | 'reference' | 'exploratory';
 const TIER: Record<Tier, { label: string; icon: string; variant: 'success' | 'secondary' | 'outline'; meaning: string }> = {
-  deliverable: { label: '可交付', icon: 'agent/approve', variant: 'success', meaning: '有公开算例的整链对照，结果可以交付' },
+  deliverable: { label: '整链对照', icon: 'status/info', variant: 'outline', meaning: '指定公开算例有整链对照，不代表工况通过工程审批' },
   reference: { label: '参考', icon: 'status/info', variant: 'secondary', meaning: '只有手算或组件级对照，交付前另行核对' },
   exploratory: { label: '探索', icon: 'status/pending', variant: 'outline', meaning: '没有对照算例，只供比较和试算' },
 };
@@ -16,7 +16,7 @@ const TIER: Record<Tier, { label: string; icon: string; variant: 'success' | 'se
 export function TierMark({ tier, label, className }: { tier: Tier; label?: string; className?: string }) {
   const mark = TIER[tier];
   return <Badge variant={mark.variant} data-tier={tier} title={mark.meaning} className={cn(tier === 'exploratory' && 'border-dashed', className)}>
-    <Icon name={mark.icon} data-icon="inline-start" />{label ?? mark.label}
+    <Icon name={mark.icon} data-icon="inline-start" />{tier === 'deliverable' ? mark.label : label ?? mark.label}
   </Badge>;
 }
 

@@ -152,6 +152,8 @@ def test_tb880_published_cases_through_the_studio_path(name):
     assert summary['verification']['passed']
     # A replay of the published convention is evidence for the method, not an IEC 2023 engineering result.
     assert '不能作为 IEC 2023' in record['result']['cases'][0]['artifacts'][study.TRACE]['result_scope']
+    assert record['method_card']['tier']['tier'] == 'reference'
+    assert '历史参考口径' in ' '.join(record['method_card']['tier']['basis'])
 
 
 def test_tiers_follow_the_computed_configuration_not_the_result():
@@ -159,12 +161,45 @@ def test_tiers_follow_the_computed_configuration_not_the_result():
         composed = study.preview(scene_for(model, layout, **changes))
         return composed['tier']['tier']
     assert tier('system.yjq02-110kv-800', 'trefoil') == 'deliverable'
-    assert tier('system.cu-xlpe-al-400', 'ducts') == 'deliverable'
-    assert tier('system.yjq02-110kv-800', 'flat') == 'deliverable'
+    assert tier('system.cu-xlpe-al-400', 'ducts') == 'reference'
+    assert tier('system.yjq02-110kv-800', 'flat') == 'reference'
+    assert tier('system.yjq02-110kv-800', 'trefoil', spacing_m=.15) == 'reference'
     assert tier('system.cu-xlpe-al-400', 'backfill') == 'reference'
     assert tier('system.cu-xlpe-al-400', 'double_trefoil') == 'reference'
     assert tier('public.qifan.yjlw03-110kv-800', 'trefoil') == 'reference'
     assert tier('huayuan.yjv22-15kv-240', 'three_core_buried_single') == 'reference'
+
+
+def test_case_02_evidence_requires_the_published_duct_geometry_and_thermal_law():
+    fixture = json.loads((REPO / 'plugins/cablesim.simulation/validation/cases/tb880-ducts.json').read_text('utf-8'))
+    fixture['adapter'] = {
+        'metallicSheathBonding': 'both_ends',
+        'externalThermalResistanceModel': 'iec_exact_radical_u',
+        'eddyCurrentLossModel': 'ignored',
+    }
+    source = tb880_scene(fixture)
+    assert study.preview(source)['tier']['tier'] == 'reference'  # explicit historical replay
+    source['parameters']['reference_basis'] = 'iec2023'
+    composed = study.preview(source)
+    tier = composed['tier']
+    assert tier['tier'] == 'deliverable'  # same pipe/cable class; never a result approval
+    assert '不是该工程已验证、已批准' in tier['meaning']
+    assert '119.4/140 mm' in ' '.join(tier['basis'])
+
+    for inner, outer, rho in [(.12, .14, 3.5), (.1194, .15, 3.5), (.1194, .14, 6.0)]:
+        different = deepcopy(source)
+        different['installation']['duct'] = {'inner_diameter_m': inner, 'outer_diameter_m': outer, 'thermal_resistivity': rho}
+        assert study.preview(different)['tier']['tier'] == 'reference'
+    different = deepcopy(source)
+    different['parameters']['duct']['u'] = 2.0
+    assert study.preview(different)['tier']['tier'] == 'reference'
+
+    # A descriptive template alone can't promote a mismatching physical arrangement.
+    moved = deepcopy(composed['document'])
+    point, duct = moved['sections'][0]['placements'][0], moved['sections'][0]['enclosures'][0]
+    point['x'] += .01
+    duct['x'] += .01
+    assert methods.tier(moved, composed['parameters'])['tier'] == 'reference'
 
 
 def test_soil_resistivity_sweep_lowers_the_rating_point_by_point():

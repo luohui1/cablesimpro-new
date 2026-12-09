@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { RatingStart } from '../shared/rating-types.ts';
-import type { LibraryEntry, ProjectView } from '../shared/types.ts';
+import type { LibraryEntry, ProjectView, RatingPreflight, RunRecord } from '../shared/types.ts';
 import { type App, createApp } from '../host/server.ts';
 
 const home = mkdtempSync(join(tmpdir(), 'cable-studio-rating-'));
@@ -62,4 +62,56 @@ test('an id the library does not have is refused in the host\'s words, and the a
   assert.equal(refused.status, 404);
   assert.match(refused.body.error!.message, /产品库里没有这个规格/);
   assert.ok(!app.studio.agentOperations().some(operation => operation.id === 'rating.start'));
+});
+
+test('three-core single duct and two horizontal circuits use the saved geometry and real steady method', { timeout: 90_000 }, async () => {
+  const model_id = 'huayuan.yjv22-15kv-240';
+  const start = (await op<RatingStart>('rating.start', { model_id })).body;
+  const cases = [
+    { layout: 'three_core_buried_single', count: 1, ducted: false },
+    { layout: 'three_core_ducts_single', count: 1, ducted: true },
+    { layout: 'three_core_buried_double', count: 2, ducted: false },
+    { layout: 'three_core_ducts_double', count: 2, ducted: true },
+  ];
+  const ratings: number[] = [];
+  for (const { layout, count, ducted } of cases) {
+    const option = start.layouts.find(item => item.kind === layout);
+    assert.equal(option?.circuits, count);
+    assert.equal(option.ducted, ducted);
+    const created = await op<ProjectView>('project.create', { name: layout, model_id });
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    const project = created.body.meta.id;
+    const conditions = await op('conditions.set', { project, currents_a: count === 1 ? [330] : [330, 220] });
+    assert.equal(conditions.status, 200, JSON.stringify(conditions.body));
+    const setup = await op<{ view: ProjectView }>('installation.set', {
+      project, layout, depth_m: 0.8, ...(count === 2 && { spacing_m: 0.30 }),
+      ...(ducted && { duct: { inner_diameter_m: 0.125, outer_diameter_m: 0.14, thermal_resistivity: 4 } }),
+    });
+    assert.equal(setup.status, 200, JSON.stringify(setup.body));
+    const section = setup.body.view.preview!.document.sections[0];
+    assert.deepEqual(section.placements.map(p => [p.x, p.z]), count === 1 ? [[0, -0.8]] : [[-0.15, -0.8], [0.15, -0.8]]);
+    assert.equal(section.enclosures?.length, ducted ? count : 0);
+    if (ducted) {
+      for (const [i, pipe] of section.enclosures!.entries()) {
+        assert.equal(pipe.inner_diameter, 0.125);
+        assert.equal(pipe.outer_diameter, 0.14);
+        assert.deepEqual(pipe.contains, [section.placements[i].cable]);
+      }
+      assert.equal(setup.body.view.preview!.document.materials.find(m => m.id === 'material/duct')?.thermal_resistivity, 4);
+    }
+    const prior = await op<RatingPreflight>('run.preflight', { project });
+    assert.equal(prior.body.status, 'limited', JSON.stringify(prior.body));
+    assert.ok(prior.body.checks.some(c => c.label === '方法适用性' && c.status === 'pass'));
+    const rated = await op<RunRecord>('run.rate', { project });
+    assert.equal(rated.body.status, 'succeeded', JSON.stringify(rated.body).slice(0, 1000));
+    assert.equal(rated.body.inputs_sha256, prior.body.evidence.inputs_sha256);
+    assert.equal(rated.body.summary?.ampacity?.basis, count === 1 ? 'single_circuit' : 'common');
+    assert.equal(rated.body.summary?.verification?.passed, true);
+    const operating = rated.body.summary!.operating!.cables;
+    assert.deepEqual(operating.map(state => state.current_a), count === 1 ? [330] : [330, 220]);
+    assert.ok(operating.every(state => ducted === (state.thermal_k_m_w.t4_wall > 0)));
+    assert.ok(operating.every(state => count === 2 ? state.mutual_rise_k > 0 : state.mutual_rise_k === 0));
+    ratings.push(rated.body.summary!.ampacity!.value_a);
+  }
+  assert.ok(ratings[1] < ratings[0] && ratings[2] < ratings[0] && ratings[3] < ratings[1], String(ratings));
 });

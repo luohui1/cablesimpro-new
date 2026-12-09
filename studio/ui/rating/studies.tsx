@@ -1,6 +1,7 @@
 // The runs besides the rating of one set of conditions: a sweep of one condition and the choice of a section for a target
 // current. A form asks for one; the run is saved as a record and opened at its address, where this view shows it.
 import { useState } from 'react';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -8,11 +9,12 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { SweepCurve } from '@/canvas/sweep-curve';
 import { Icon } from '@/kit/icon';
 import { TierMark, VerdictMark, type Tier } from '@/kit/marks';
+import { Metric } from '@/kit/metric';
 import { DataTable } from '@/kit/workbench/data-table';
 import { Panel } from '@/kit/workbench/page';
 import { api } from '@/state/api';
 import { compact, fixed, KIND_NAMES } from '@shared/format';
-import type { ProjectView, RunHeader, RunRecord } from '@shared/types';
+import type { Candidate, ProjectView, RunHeader, RunRecord } from '@shared/types';
 import { messageOf } from './edit';
 import { FormDialog, NumberField, parseNumber, textOf } from './fields';
 import { EmptyState } from '@/kit/workbench/premise';
@@ -183,25 +185,61 @@ export function SweepView({ record }: { record: RunRecord }) {
   </div>;
 }
 
+const finite = (value: number | undefined | null): value is number => typeof value === 'number' && Number.isFinite(value);
+
+/** The solver saved the difference in A. The percentage is a presentation ratio to this run's target, not its limit. */
+function targetMargin(candidate: Candidate, target: number) {
+  if (candidate.error || (candidate.status !== undefined && candidate.status !== 'succeeded')
+      || !finite(candidate.ampacity_a) || !finite(candidate.margin_a)) return null;
+  const proportion = target > 0 && Number.isFinite(target) ? 100 * (candidate.margin_a / target) : NaN;
+  return { amperes: candidate.margin_a, percent: Number.isFinite(proportion) ? proportion : null };
+}
+
+function signed(value: number | null) {
+  if (value === null) return '—';
+  return value === 0 ? '0.0' : (value > 0 ? '+' : '−') + fixed(Math.abs(value));
+}
+
 export function SelectionView({ record, cable, adopting, onAdopt }: { record: RunRecord; cable: string; adopting: boolean; onAdopt: (model: string) => void }) {
   const selection = record.selection as NonNullable<RunRecord['selection']>;
+  const target = selection.target_current_a;
   const chosen = selection.candidates.find(candidate => candidate.model_id === selection.chosen);
-  return <Panel title={`按 ${compact(selection.target_current_a)} A 选截面`} className="min-w-0 flex-1"
+  const margin = chosen ? targetMargin(chosen, target) : null;
+  return <Panel title={`按 ${compact(target)} A 选截面`} className="min-w-0 flex-1"
     tools={chosen && chosen.model_id !== cable ? <Button variant="outline" size="sm" disabled={adopting} onClick={() => onAdopt(chosen.model_id)}><Icon name="action/replace" data-icon="inline-start" />改用这个型号</Button> : undefined}>
-    <div className="flex flex-col gap-1 border-b border-line px-6 py-4">
-      <h2 className="m-0 text-h2 text-ink">{chosen ? `选中 ${chosen.name}` : '没有满足目标电流的型号'}</h2>
+    <section aria-label="保存的选型结论" className="flex flex-col gap-3 border-b border-line px-6 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="m-0 text-h2 text-ink">{chosen ? `选中 ${chosen.name}` : '没有满足目标电流的型号'}</h2>
+        <Badge variant="outline" className="tabular-nums">运行 #{record.sequence} · 保存工况</Badge>
+      </div>
+      {chosen && <div className="grid grid-cols-3 gap-4">
+        <Metric size="md" label="允许电流" value={fixed(chosen.ampacity_a)} unit="A" detail={chosen.basis_name} />
+        <Metric size="md" label="电流余量" value={signed(margin?.amperes ?? null)} unit={margin ? 'A' : undefined}
+          tone={margin && margin.amperes < 0 ? 'error' : undefined} />
+        <Metric size="md" label="相对目标的余量" value={signed(margin?.percent ?? null)} unit={finite(margin?.percent) ? '%' : undefined}
+          tone={margin && margin.amperes < 0 ? 'error' : undefined} />
+      </div>}
       <p className="m-0 text-sm text-ink-2">{chosen ? selection.rule : selection.reason ?? selection.rule}</p>
-    </div>
+      {chosen?.at_target_error && <Alert variant="destructive">
+        <Icon name="status/warning" /><AlertTitle>目标电流下的稳态温度未取得</AlertTitle>
+        <AlertDescription>{chosen.at_target_error.message}</AlertDescription>
+      </Alert>}
+    </section>
+    <p className="m-0 border-b border-line bg-subtle px-6 py-2 text-sm text-ink-2">
+      余量率 =（允许电流 − 目标电流）÷ 目标电流 × 100%。数据来自该次运行，不代表当前输入或厂家保证值。
+    </p>
     <DataTable rowKey={candidate => candidate.case_id} rows={selection.candidates} selected={chosen?.case_id} columns={[
       { key: 'name', header: '型号', cell: candidate => <span className="flex items-center gap-2 font-medium">{candidate.name}{candidate.model_id === selection.chosen && <Badge variant="selected">选中</Badge>}</span> },
-      { key: 'area', header: '截面', unit: 'mm²', numeric: true, width: 'w-28', cell: candidate => compact(candidate.area_mm2) },
-      { key: 'ampacity', header: '允许电流', unit: 'A', numeric: true, width: 'w-32', cell: candidate => <span className="font-medium">{fixed(candidate.ampacity_a)}</span> },
-      { key: 'margin', header: '余量', unit: 'A', numeric: true, width: 'w-28', cell: candidate => fixed(candidate.margin_a) },
-      { key: 'target', header: '带目标电流时导体', unit: '°C', numeric: true, width: 'w-44', cell: candidate => (candidate.at_target_error ? '无稳态解' : fixed(candidate.conductor_at_target_c)) },
-      { key: 'verdict', header: '结论', width: 'w-32', cell: candidate => (candidate.error
-        ? <span title={candidate.error.message}><VerdictMark verdict="missing" /></span>
+      { key: 'area', header: '截面', unit: 'mm²', numeric: true, width: 'w-24', cell: candidate => compact(candidate.area_mm2) },
+      { key: 'ampacity', header: '允许电流', unit: 'A', numeric: true, width: 'w-28', cell: candidate => <span className="font-medium">{fixed(candidate.error ? null : candidate.ampacity_a)}</span> },
+      { key: 'margin', header: '余量', unit: 'A', numeric: true, width: 'w-24', cell: candidate => signed(targetMargin(candidate, target)?.amperes ?? null) },
+      { key: 'marginPercent', header: '余量率', unit: '%', numeric: true, width: 'w-24', cell: candidate => signed(targetMargin(candidate, target)?.percent ?? null) },
+      { key: 'target', header: '目标电流下最高导体温度', unit: '°C', numeric: true, width: 'w-52', cell: candidate =>
+        candidate.at_target_error ? <span title={candidate.at_target_error.message}>未取得</span> : fixed(candidate.conductor_at_target_c) },
+      { key: 'verdict', header: '电流达标', width: 'w-28', cell: candidate => (candidate.error || typeof candidate.meets_target !== 'boolean'
+        ? <span title={candidate.error?.message}><VerdictMark verdict="missing" /></span>
         : <VerdictMark verdict={candidate.meets_target ? 'passed' : 'failed'} />) },
     ]} />
-    <Reasons list={reasonsOf(selection.candidates.map(candidate => candidate.error?.message))} />
+    <Reasons list={reasonsOf(selection.candidates.flatMap(candidate => [candidate.error?.message, candidate.at_target_error?.message]))} />
   </Panel>;
 }

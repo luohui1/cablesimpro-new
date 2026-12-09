@@ -21,7 +21,10 @@ SINGLE_CORE = {
 }
 THREE_CORE = {
     'three_core_buried_single': {'label': '三芯直埋 · 单回', 'circuits': 1, 'ducted': False},
+    'three_core_buried_double': {'label': '三芯直埋 · 双回水平', 'circuits': 2, 'ducted': False},
     'three_core_buried_horizontal': {'label': '三芯直埋 · 三回水平', 'circuits': 3, 'ducted': False},
+    'three_core_ducts_single': {'label': '三芯穿管 · 单回', 'circuits': 1, 'ducted': True},
+    'three_core_ducts_double': {'label': '三芯排管 · 双回水平', 'circuits': 2, 'ducted': True},
     'three_core_ducts_horizontal': {'label': '三芯排管 · 三回水平', 'circuits': 3, 'ducted': True},
     'three_core_ducts_2x3': {'label': '三芯排管 · 2×3', 'circuits': 6, 'ducted': True},
     'three_core_ducts_3x3': {'label': '三芯排管 · 3×3', 'circuits': 9, 'ducted': True},
@@ -126,9 +129,10 @@ def _three_core(kind, diameter, depth, spacing, duct):
     if depth <= (rows - 1) * spacing / 2 + outer / 2:
         raise CoreError('LAYOUT_INVALID', '地表以下埋深不足，请增大中心埋深。', '/installation/depth_m')
     circuits, ducts = [], []
+    columns = count // rows
     for i in range(count):
-        x = (i % 3 - 1) * spacing if count > 1 else 0.0
-        z = -depth + (i // 3 - (rows - 1) / 2) * spacing
+        x = (i % columns - (columns - 1) / 2) * spacing
+        z = -depth + (i // columns - (rows - 1) / 2) * spacing
         cable_id = f'cable/c{i + 1}'
         enclosure = f'enclosure/duct-{i + 1}' if duct else None
         circuits.append({'id': f'circuit/c{i + 1}', 'label': f'回路 {i + 1}',

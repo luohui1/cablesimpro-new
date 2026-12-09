@@ -139,10 +139,11 @@ function results(record: RunRecord): string {
   }
   const summary = record.summary as Summary;
   if (summary.status !== 'succeeded' || !document) return `<h2>结果</h2><p class="lead">未算出结果：${escape(summary.error?.message)}</p>`;
-  const circuits = table(['回路', '允许电流 A', '保存负荷 A', '余量 A', '限制电缆'], (summary.circuits ?? []).map(circuit => [
+  const multi = (summary.circuits?.length ?? 0) > 1;
+  const circuits = table(['回路', multi ? '条件上限 A' : '允许电流 A', '保存负荷 A', '余量 A', '限制电缆'], (summary.circuits ?? []).map(circuit => [
     circuit.label, circuit.ampacity_a === null ? circuit.error?.message ?? '—' : fixed(circuit.ampacity_a), fixed(circuit.load_a), fixed(circuit.margin_a),
     circuit.limiting_cable ? cableName(circuit.limiting_cable, document) : '—']), [1, 2, 3]);
-  return `<h2>结果</h2><h3>各回路允许电流</h3>${circuits}
+  return `<h2>结果</h2><h3>${multi ? '逐回路条件上限' : '各回路允许电流'}</h3>${multi ? '<p>每行只改变该回路，其余回路保持各自保存负荷。各行上限不能同时使用。</p>' : ''}${circuits}
     <figure>${sectionSvg(document, summary.operating?.cables ?? [], summary.ambient_c ?? 0)}<figcaption>敷设截面与保存负荷下的导体温度</figcaption></figure>
     ${stateTables('额定工况（限制电缆到达温限）', summary.rated?.cables ?? [], document)}
     ${stateTables('保存负荷工况', summary.operating?.cables ?? [], document)}`;
@@ -179,7 +180,7 @@ export function renderReport(record: RunRecord): string {
     ['发起', record.by === 'agent' ? 'Agent（经同一套操作）' : '工程师']])}
   <h2>结论</h2>
   <p class="lead">${escape(conclusion)}${limiting ? `，${escape(limiting)}` : ''}</p>
-  ${card ? `<p><span class="tier ${card.tier.tier}">${escape(card.tier.label)}</span>${escape(card.tier.meaning)}</p>${list(card.tier.basis)}` : ''}
+  ${card ? `<p><span class="tier ${card.tier.tier}">${escape(card.tier.tier === 'deliverable' ? '整链对照' : card.tier.label)}</span>${escape(card.tier.tier === 'deliverable' ? '指定公开算例有整链对照，不代表工况通过工程审批。' : card.tier.meaning)}</p>${list(card.tier.basis)}` : ''}
   <div class="note">型号数据：${escape(STATE_NAMES[cable.state] ?? cable.state)}。${cable.state === 'demo' ? '结构尺寸与物性含明示假设，不是厂家确认的产品数据；' : cable.state === 'factory' ? '尺寸取自本厂结构表，表中未列的量见来源说明；' : '尺寸取自公开厂家资料，未经厂家签章确认；'}交付前须由工程师核对出处。</div>
   <h2>输入</h2>
   <h3>型号</h3>

@@ -4,15 +4,18 @@ A tier states how far the method is validated for the configuration that was act
 computed. It is decided from the saved input, never from the result, and it says nothing
 about the quality of the cable data, which is reported separately.
 """
+from itertools import combinations
+from math import hypot, isclose
+
 from cablesim_sdk.domain import CableType
 from . import runner
 
 IEC = 'cablesim.iec60287'
 STEADY = 'steady-rating'
 TIERS = {
-    'deliverable': {'label': '可交付', 'meaning': '本敷设形式有公开算例的整链对照，结果可用于交付；输入数据的出处仍须由工程师确认。'},
-    'reference': {'label': '参考', 'meaning': '本敷设形式只有手算或解析自洽检查，没有公开算例的整链对照；结果供比较与初判，交付前应另行核对。'},
-    'exploratory': {'label': '探索', 'meaning': '方法尚未通过评测基准，结果只用于探索。'},
+    'deliverable': {'label': '整链对照', 'meaning': '有同类布置的公开算例整链对照。此为方法证据档，不是该工程已验证、已批准或可直接交付；工程师仍须核对输入和适用性。'},
+    'reference': {'label': '参考', 'meaning': '当前配置只能借用相关算例、局部核验或历史口径；不等于同工况验证，更不代表工程批准。'},
+    'exploratory': {'label': '探索', 'meaning': '缺少相应的方法验证证据，结果只用于探索，不代表工程批准。'},
 }
 METHODS = [{
     'id': 'iec60287.steady', 'plugin': IEC, 'capability': STEADY, 'title': 'IEC 60287 稳态载流量',
@@ -62,36 +65,78 @@ def _sheath_forms(cable):
     return {layer.get('form') for layer in layers if layer['role'] == 'metallic_sheath'}
 
 
+def _same(value, expected):
+    # Round-trip floating point noise only: this is not an engineering tolerance.
+    return type(value) in (int, float) and isclose(value, expected, rel_tol=0, abs_tol=1e-9)
+
+
+def _equilateral(placements, pitch):
+    return len(placements) == 3 and all(
+        _same(hypot(left['x'] - right['x'], left['z'] - right['z']), pitch)
+        for left, right in combinations(placements, 2)
+    )
+
+
+def _case_02_geometry(document, section, cable_diameter, parameters):
+    """Matches the documented Case 0-2 duct assembly, not arbitrary Studio pipe templates."""
+    # TB 880:2022 Case 0-2, pp.83–87; bundled primitive input in
+    # plugins/cablesim.simulation/validation/cases/tb880-ducts.json.
+    # Initial air temperature is an iteration seed, not part of the physical law.
+    inner, outer, rho = .1194, .14, 3.5
+    law = parameters.get('duct') or {}
+    if not _same(cable_diameter, .0755) or not all(
+        _same(law.get(key), value) for key, value in {'u': 1.87, 'v': .312, 'y_per_k': .0037}.items()
+    ):
+        return False
+    positions = section.get('placements') or []
+    ducts = {duct['id']: duct for duct in section.get('enclosures') or []}
+    materials = {material['id']: material for material in document['materials']}
+    if len(ducts) != 3 or not _equilateral(positions, outer):
+        return False
+    for point in positions:
+        duct = ducts.get(point.get('enclosure'))
+        if (not duct or duct.get('type') != 'duct' or duct.get('contains') != [point['cable']]
+                or not _same(duct.get('inner_diameter'), inner) or not _same(duct.get('outer_diameter'), outer)
+                or not _same(duct.get('x'), point['x']) or not _same(duct.get('z'), point['z'])
+                or not _same(materials.get(duct.get('material'), {}).get('thermal_resistivity'), rho)):
+            return False
+    return True
+
+
 def tier(document, parameters):
-    """Tier and the evidence behind it for one composed input."""
+    """Tier and the limits of the evidence behind the composed inputs; never authorizes delivery."""
     cable, section = document['cable_types'][0], document['sections'][0]
     template = (section.get('layout_template') or {}).get('kind')
     weak = []
+    if parameters.get('reference_basis') == 'tb880_reference':
+        weak.append('TB 880 历史参考口径仅核对原报告约定；不能当作 IEC 2023 工程结论。')
     if cable['construction'] != 'single_core':
         weak.append('三芯分支：六种直埋 / 排管手算核对，TB 880 算例 2 的热阻与钢丝损耗、算例 10 的钢带损耗只对照了组件，没有整链公开算例。')
     if len(document['circuits']) > 1:
         weak.append('多回路：回路间互热按镜像法叠加，与闭式解析解自洽，没有公开算例的整链对照。')
     if section.get('backfill'):
-        weak.append('矩形回填 / 包封：IEC 60287-2-1:2023 表 2 的节点、插值与修正项只做了自洽核对。')
+        weak.append('矩形回填 / 包封：现行口径核对了 IEC 60287-2-1:2023 表 2；TB 880 算例 0-3 的旧版等效回填半径复现不可互换。')
     if 'corrugated' in _sheath_forms(cable):
         weak.append('皱纹金属护套：缓冲层与间隙的有效热阻率是工程师给定的参考值，不是厂家试验值。')
-    if 'per_cable_losses' in parameters:
+    if any(key in parameters for key in ('per_cable_losses', 'external_loss_artifact', 'external_loss_reference')):
         weak.append('电损耗系数由外部给定，本方法未核对其来源。')
     if weak:
         return {'tier': 'reference', **TIERS['reference'], 'basis': weak}
-    ducted = bool(section.get('enclosures'))
-    if ducted:
-        basis = ['CIGRE TB 880 算例 0-2（接触品字形穿管）整链对照，含 GP31 涡流变体；算例 0-3（平排穿管）整链对照。']
+
+    diameter = 2 * CableType.model_validate(cable).radius()
+    if section.get('enclosures'):
+        if template == 'ducts' and _case_02_geometry(document, section, diameter, parameters):
+            basis = ['当前管径 119.4/140 mm、电缆外径 75.5 mm、管间相切、管材热阻率和空气隙常数与 TB 880 算例 0-2 同类；原算例已做整链复现。']
+        else:
+            weak.append('TB 880 算例 0-2 只核对指定管径、缆径、相切间距和热阻配置；不能把该算例外推至当前排管。')
     elif template == 'flat':
-        basis = ['整链对照的是 CIGRE TB 880 算例 0-3（平排、穿管、混凝土包封，含单端接地与涡流变体）；'
-                 '直埋水平用同一套护套损耗公式和镜像法外部热阻，少了管道与包封两项。本布置没有单独的整链公开算例。']
+        weak.append('TB 880 算例 0-3 是平排穿管并混凝土包封；护套损耗公式可参照，但不能作为当前直埋平排的整链验证。')
+    elif template == 'trefoil' and _equilateral(section.get('placements') or [], diameter):
+        basis = ['TB 880 算例 0-1 对照了接触品字形直埋的整链，含外部热阻精确根式、单端接地与 GP31 涡流变体；不代表当前工程结果已核验。']
     else:
-        spacing = (section.get('layout_template') or {}).get('spacing')
-        touching = spacing is not None and abs(spacing - 2 * CableType.model_validate(cable).radius()) < 1e-9
-        basis = ['CIGRE TB 880 算例 0-1（接触品字形直埋）整链对照，含外部热阻精确根式、单端接地、GP31 涡流变体，允许电流差值不大于 6.4e-6 A。'
-                 if touching else
-                 '整链对照的是 CIGRE TB 880 算例 0-1（接触品字形直埋）；留间隔品字形用同一套损耗公式，外部热阻改用镜像法叠加，'
-                 '没有单独的整链公开算例。']
+        weak.append('TB 880 算例 0-1 的整链证据限于相切品字形直埋；留间隔品字形等不同布置只有相关公式和局部核对。')
+    if weak:
+        return {'tier': 'reference', **TIERS['reference'], 'basis': weak}
     return {'tier': 'deliverable', **TIERS['deliverable'], 'basis': basis}
 
 
