@@ -66,7 +66,6 @@ function EmergencyCurve({ rows }: { rows: EmergencyCurvePoint[] }) {
     x: 42 + (row.time_s / maxTime) * 536,
     y: 118 - ((row.permissible_current_a - minCurrent) / currentRange) * 84,
   }));
-  const path = plotted.map((row, index) => (index ? 'L' : 'M') + row.x.toFixed(1) + ' ' + row.y.toFixed(1)).join(' ');
   return <section className="grid gap-2">
     <div className="flex items-center justify-between gap-2">
       <h3 className="m-0 text-sm font-semibold">允许应急电流响应</h3>
