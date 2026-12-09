@@ -22,7 +22,7 @@ def test_periodic_constant_load_reaches_supplied_steady_rise():
     result = calculate(value)
     assert result["periodic_steady_state"] is True
     assert result["peak_temperature_rise_k"] == 100.0
-    assert result["converged_cycles"] == 2
+    assert result["converged_cycles"] == 3
 
 
 def test_periodic_square_wave_uses_repeated_cycle_boundary():
@@ -100,3 +100,31 @@ def test_periodic_non_integral_response_horizon_keeps_steady_plateau_events():
     # complete historical cycles cancel instead of leaving a false negative.
     assert abs(result["peak_temperature_rise_k"] - (200.0 / 3.0)) < 1e-6
     assert abs(result["peak_time_in_cycle_s"] - 10.0) < 1e-9
+
+
+def test_periodic_startup_is_forgotten_only_after_last_transition_reaches_plateau():
+    value = {
+        "schema_version": "cablesim.iec60853-periodic/1",
+        "circuit_id": "circuit/test",
+        "scope": "thermally_isolated_circuit",
+        "reference_current_a": 100.0,
+        "initial_current_a": 0.0,
+        "initial_to_reference_resistance_ratio": 1.0,
+        "steady_joule_rise_k": 100.0,
+        "rated_response": [
+            {"time_s": 0.0, "rise_k": 0.0},
+            {"time_s": 31.0, "rise_k": 100.0},
+        ],
+        "load_cycle": [
+            {"duration_s": 10.0, "current_a": 100.0},
+            {"duration_s": 10.0, "current_a": 0.0},
+        ],
+        "response_source": "analytical linear-ramp step-response fixture",
+        "source": "independent periodic superposition check with 31 s response horizon and 20 s cycle",
+    }
+    result = calculate(value)
+    # A 31 s response horizon is not an integer multiple of the 20 s cycle.
+    # The first-cycle turn-off transition must also reach the 100 K plateau
+    # before the initial state can be discarded.
+    assert abs(result["peak_temperature_rise_k"] - (2000.0 / 31.0)) < 1e-6
+    assert result["converged_cycles"] == 4
