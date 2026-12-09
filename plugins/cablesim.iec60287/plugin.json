@@ -463,6 +463,441 @@
     {
       "kind": "method",
       "solver": "local",
+      "id": "iec60853-periodic",
+      "title": "IEC 60853 周期负荷响应（给定阶跃响应）",
+      "method_version": "1.0.0",
+      "analysis": "transient",
+      "input_schema": "cablesim.iec60853-periodic/1",
+      "outputs": [
+        {
+          "key": "x-cablesim.periodic-temperature-rise",
+          "type": "quantity",
+          "per": "circuit",
+          "required": true
+        }
+      ],
+      "artifacts": [
+        {
+          "type": "x-cablesim.iec60853-periodic",
+          "required": true
+        }
+      ],
+      "validation": {
+        "level": "input-contract",
+        "cases": [
+          "给定阶跃响应线性叠加与周期稳态收敛；不宣称完整 IEC 60853 热网络参数推导"
+        ]
+      },
+      "limitations": [
+        "仅热独立回路和用户提供、来源可追溯的额定阶跃响应；不自动生成电缆/管内热网络。",
+        "不覆盖多回路互热、完整周期载流量推导及温限批准；输出周期温升供工程师复核。"
+      ],
+      "category": "calculation",
+      "description": "仅热独立回路和用户提供、来源可追溯的额定阶跃响应；不自动生成电缆/管内热网络。不覆盖多回路互热、完整周期载流量推导及温限批准；输出周期温升供工程师复核。",
+      "parameter_schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "x-groups": [
+        {
+          "id": "model",
+          "title": "模型与对象",
+          "order": 0
+        },
+        {
+          "id": "operating",
+          "title": "工况与目标",
+          "order": 1
+        },
+        {
+          "id": "materials",
+          "title": "材料与构造",
+          "order": 2
+        },
+        {
+          "id": "physics",
+          "title": "物理方法",
+          "order": 3
+        },
+        {
+          "id": "numerical",
+          "title": "数值与离散",
+          "order": 4
+        },
+        {
+          "id": "evidence",
+          "title": "来源与证据",
+          "order": 5
+        }
+      ],
+      "input_contract": {
+        "input_sources": [
+          "study"
+        ],
+        "standalone_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_version": {
+              "const": "cablesim.iec60853-periodic/1",
+              "title": "输入契约版本",
+              "type": "string",
+              "description": "只接受该能力声明的输入结构版本，不自动猜测数据格式。",
+              "x-unit": {
+                "si": null,
+                "display": null,
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "model",
+              "x-order": 0,
+              "x-level": "advanced"
+            },
+            "circuit_id": {
+              "minLength": 1,
+              "title": "回路",
+              "type": "string",
+              "description": "从保存工程选择已有回路，须与电缆型号一致。",
+              "x-unit": {
+                "si": null,
+                "display": null,
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "model",
+              "x-order": 1,
+              "x-level": "basic",
+              "x-bind": {
+                "type": "circuit",
+                "scope": "workspace",
+                "multiple": false,
+                "keyed": false,
+                "read_only": false
+              },
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+              }
+            },
+            "scope": {
+              "const": "thermally_isolated_circuit",
+              "title": "来源适用范围",
+              "type": "string",
+              "description": "明确工件或端口电阻覆盖的物理对象与损耗口径。",
+              "x-unit": {
+                "si": null,
+                "display": null,
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "physics",
+              "x-order": 2,
+              "x-level": "advanced"
+            },
+            "reference_current_a": {
+              "exclusiveMinimum": 0,
+              "title": "热响应参考电流",
+              "type": "number",
+              "description": "生成单位响应曲线时使用的参考电流，须与曲线来源一致。",
+              "x-unit": {
+                "si": "A",
+                "display": "A",
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "physics",
+              "x-order": 3,
+              "x-level": "advanced",
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+              }
+            },
+            "initial_current_a": {
+              "minimum": 0,
+              "title": "应急前电流",
+              "type": "number",
+              "description": "IEC 60853应急过程前的稳态均方根电流。",
+              "x-unit": {
+                "si": "A",
+                "display": "A",
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "physics",
+              "x-order": 4,
+              "x-level": "advanced",
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+              }
+            },
+            "initial_to_reference_resistance_ratio": {
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "title": "初始电阻比",
+              "type": "number",
+              "description": "初始温度电阻与响应参考温度电阻的比值，须有材料温度模型依据。",
+              "x-unit": {
+                "si": "1",
+                "display": "1",
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "physics",
+              "x-order": 5,
+              "x-level": "advanced",
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+              }
+            },
+            "steady_joule_rise_k": {
+              "exclusiveMinimum": 0,
+              "title": "稳态焦耳温升",
+              "type": "number",
+              "description": "参考电流对应的稳态焦耳热温升，供IEC 60853应急子集使用。",
+              "x-unit": {
+                "si": "K",
+                "display": "K",
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "physics",
+              "x-order": 6,
+              "x-level": "advanced",
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+              }
+            },
+            "rated_response": {
+              "items": {
+                "$ref": "#/$defs/contract_ResponsePoint"
+              },
+              "maxItems": 10000,
+              "minItems": 1,
+              "title": "额定热响应",
+              "type": "array",
+              "description": "以参考电流生成的时间温升曲线，禁止由默认曲线代替。",
+              "x-unit": {
+                "si": null,
+                "display": null,
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "physics",
+              "x-order": 7,
+              "x-level": "advanced",
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+              }
+            },
+            "overload_current_a": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "应急过负荷电流",
+              "description": "应急期间的恒定均方根电流，不自动批准过负荷运行。",
+              "x-unit": {
+                "si": "A",
+                "display": "A",
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "physics",
+              "x-order": 8,
+              "x-level": "advanced",
+              "x-default-basis": {
+                "kind": "engineering",
+                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+              },
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+              }
+            },
+            "response_source": {
+              "minLength": 1,
+              "title": "热响应来源",
+              "type": "string",
+              "description": "记录IEC 60853参考热响应的计算或试验来源。",
+              "x-unit": {
+                "si": null,
+                "display": null,
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "evidence",
+              "x-order": 9,
+              "x-level": "advanced",
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+              }
+            },
+            "source": {
+              "minLength": 1,
+              "title": "参数来源",
+              "type": "string",
+              "description": "引用厂家、试验、标准条款或已验证工件，缺少来源不生成工程结果。",
+              "x-unit": {
+                "si": null,
+                "display": null,
+                "scale": 1,
+                "offset": 0
+              },
+              "x-group": "evidence",
+              "x-order": 10,
+              "x-level": "advanced",
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+              }
+            },
+            "load_cycle": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 1000,
+              "title": "周期负荷分段",
+              "description": "一个周期内依次执行的电流和持续时间；必须覆盖完整周期。",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "duration_s",
+                  "current_a"
+                ],
+                "properties": {
+                  "duration_s": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "title": "持续时间",
+                    "x-unit": {
+                      "si": "s",
+                      "display": "s",
+                      "scale": 1,
+                      "offset": 0
+                    },
+                    "x-group": "operating",
+                    "x-order": 0
+                  },
+                  "current_a": {
+                    "type": "number",
+                    "minimum": 0,
+                    "title": "负荷电流",
+                    "x-unit": {
+                      "si": "A",
+                      "display": "A",
+                      "scale": 1,
+                      "offset": 0
+                    },
+                    "x-group": "operating",
+                    "x-order": 1
+                  }
+                }
+              },
+              "x-group": "operating",
+              "x-order": 9
+            }
+          },
+          "required": [
+            "schema_version",
+            "circuit_id",
+            "scope",
+            "reference_current_a",
+            "initial_current_a",
+            "initial_to_reference_resistance_ratio",
+            "steady_joule_rise_k",
+            "rated_response",
+            "load_cycle",
+            "response_source",
+            "source"
+          ],
+          "title": "Emergency",
+          "type": "object",
+          "$defs": {
+            "contract_ResponsePoint": {
+              "additionalProperties": false,
+              "properties": {
+                "time_s": {
+                  "exclusiveMinimum": 0,
+                  "title": "响应时间",
+                  "type": "number",
+                  "description": "参考热响应曲线的时间坐标。",
+                  "x-unit": {
+                    "si": "s",
+                    "display": "s",
+                    "scale": 1,
+                    "offset": 0
+                  },
+                  "x-group": "physics",
+                  "x-order": 0,
+                  "x-level": "advanced",
+                  "x-range-basis": {
+                    "kind": "engineering",
+                    "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+                  }
+                },
+                "rise_k": {
+                  "exclusiveMinimum": 0,
+                  "title": "温升响应",
+                  "type": "number",
+                  "description": "相对于初始环境的温升，来自明确的暂态参考响应。",
+                  "x-unit": {
+                    "si": "K",
+                    "display": "K",
+                    "scale": 1,
+                    "offset": 0
+                  },
+                  "x-group": "physics",
+                  "x-order": 1,
+                  "x-level": "advanced",
+                  "x-range-basis": {
+                    "kind": "engineering",
+                    "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+                  }
+                }
+              },
+              "required": [
+                "time_s",
+                "rise_k"
+              ],
+              "title": "ResponsePoint",
+              "type": "object"
+            }
+          }
+        }
+      },
+      "preview": true,
+      "preview_timeout_s": 8,
+      "x-headline": [
+        {
+          "key": "x-cablesim.emergency-current",
+          "title": "应急电流",
+          "unit": {
+            "si": "A",
+            "display": "A",
+            "scale": 1,
+            "offset": 0
+          },
+          "aggregate": "first",
+          "artifact": "x-cablesim.headline-witness",
+          "source_artifact": "x-cablesim.iec60853-emergency"
+        }
+      ],
+      "study_tasks": []
+    },
+    {
+      "kind": "method",
+      "solver": "local",
       "id": "tb880-wire-foil-rating",
       "title": "TB880 铜丝与铝箔屏蔽参考链",
       "method_version": "1.0.0",
@@ -2678,7 +3113,7 @@
               }
             },
             "temperature_tolerance_k": {
-              "default": 1e-08,
+              "default": 1e-8,
               "exclusiveMinimum": 0,
               "maximum": 0.001,
               "title": "温度迭代容差",
@@ -3132,7 +3567,7 @@
                 }
               },
               "v_per_m": {
-                "minimum": 0.0,
+                "minimum": 0,
                 "title": "管内热阻直径系数",
                 "type": "number",
                 "description": "空气隙SI式为U/[1+(V+Y×(T−273.15 K))×D]；表中毫米制系数乘100换成每米。",
@@ -3156,7 +3591,7 @@
                 }
               },
               "y_per_m_k": {
-                "minimum": 0.0,
+                "minimum": 0,
                 "title": "管内热阻温径系数",
                 "type": "number",
                 "description": "空气隙SI式中的温度与直径联合系数；温度相对于273.15 K，表中毫米制系数乘100换成SI。",
@@ -4351,7 +4786,7 @@
                 }
               },
               "v_per_m": {
-                "minimum": 0.0,
+                "minimum": 0,
                 "title": "管内热阻直径系数",
                 "type": "number",
                 "description": "空气隙SI式为U/[1+(V+Y×(T−273.15 K))×D]；表中毫米制系数乘100换成每米。",
@@ -4375,7 +4810,7 @@
                 }
               },
               "y_per_m_k": {
-                "minimum": 0.0,
+                "minimum": 0,
                 "title": "管内热阻温径系数",
                 "type": "number",
                 "description": "空气隙SI式中的温度与直径联合系数；温度相对于273.15 K，表中毫米制系数乘100换成SI。",
@@ -5674,7 +6109,7 @@
                   }
                 },
                 "v_per_m": {
-                  "minimum": 0.0,
+                  "minimum": 0,
                   "title": "管内热阻直径系数",
                   "type": "number",
                   "description": "空气隙SI式为U/[1+(V+Y×(T−273.15 K))×D]；表中毫米制系数乘100换成每米。",
@@ -5698,7 +6133,7 @@
                   }
                 },
                 "y_per_m_k": {
-                  "minimum": 0.0,
+                  "minimum": 0,
                   "title": "管内热阻温径系数",
                   "type": "number",
                   "description": "空气隙SI式中的温度与直径联合系数；温度相对于273.15 K，表中毫米制系数乘100换成SI。",
@@ -6220,7 +6655,7 @@
                 },
                 "resistivity20_ohm_m": {
                   "exclusiveMinimum": 0,
-                  "maximum": 1e-06,
+                  "maximum": 0.000001,
                   "title": "金属二十摄氏度电阻率",
                   "type": "number",
                   "description": "护套金属体电阻率，采用材料或标准来源。",
