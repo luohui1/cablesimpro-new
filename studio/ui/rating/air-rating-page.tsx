@@ -24,7 +24,7 @@ type AirRatingRecord = {
     direct_solar: boolean; solar_surface_material?: string; solar_absorption_coefficient?: number;
     solar_absorption_source?: string; solar_irradiance_w_m2?: number; target_current_a?: number;
   };
-  installation: { bonding: string };
+  document: { circuits: { bonding: { kind: string } }[] };
   conditions: { ambient_temperature_c: number; frequency_hz: number };
   result: {
     method: string; method_version: string; engineering_approval: boolean;
@@ -146,7 +146,7 @@ function ResultView({ record, sensitivity, sensitivityPending, onRunSensitivity 
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="attention">方法尚未完成独立基准验证</Badge>
         <Button type="button" variant="outline" size="sm" onClick={onRunSensitivity} disabled={sensitivityPending}>
-          {sensitivityPending ? <><Icon name="status/pending" />正在逐点重算</> : <><Icon name="chart/line" />环境温度敏感性</>}
+          {sensitivityPending ? <><Icon name="status/pending" />正在逐点重算</> : '环境温度敏感性'}
         </Button>
       </div>
     </div>
@@ -243,8 +243,10 @@ export function AirRatingPage() {
       const base = record.conditions.ambient_temperature_c;
       const current = record.parameters.target_current_a;
       const source = record.parameters.source;
-      if (typeof current !== 'number' || !Number.isFinite(current) || typeof source !== 'string' || !source.trim()) {
-        throw new Error('保存记录缺少原始负荷电流或来源，无法复现敏感性工况。');
+      const bonding = record.document.circuits?.[0]?.bonding?.kind;
+      if (typeof current !== 'number' || !Number.isFinite(current) || typeof source !== 'string' || !source.trim()
+          || (bonding !== 'both_ends' && bonding !== 'single_point')) {
+        throw new Error('保存记录缺少原始负荷电流、护套接地方式或来源，无法复现敏感性工况。');
       }
       const temperatures = [base - 10, base - 5, base, base + 5, base + 10]
         .filter(value => value >= -20 && value <= 80);
@@ -257,7 +259,7 @@ export function AirRatingPage() {
             ambient_temperature_c: temperature,
             current_a: current,
             frequency_hz: record.conditions.frequency_hz,
-            bonding: record.installation.bonding,
+            bonding,
             ks: record.parameters.ks,
             kp: record.parameters.kp,
             eddy: record.parameters.eddy,
