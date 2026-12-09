@@ -57,6 +57,11 @@ def test_yjv72_design_recipe_round_trips_as_separate_native_solids(tmp_path):
     assert model['geometry_unit'] == 'm' and model['step_unit'] == 'mm'
     assert model['outer_diameter_m'] == pytest.approx(.0385) and model['length_m'] == pytest.approx(.18)
     assert all(layer['display_mesh']['prototypes'] for layer in model['layers'])
+    screen = next(layer for layer in model['layers'] if layer['role'] == 'metallic_screen')
+    preview = result['presentation_meshes'][screen['entity']]['prototypes'][0]
+    original = screen['display_mesh']['prototypes'][0]
+    assert preview['instances'] == original['instances'] and len(preview['instances']) == 24
+    assert preview['triangles_u32'] != original['triangles_u32']
     target = tmp_path / 'design-example.step'
     target.write_bytes(model['step_text'].encode('utf-8'))
     assert sha256(target.read_bytes()).hexdigest() == result['step_sha256']

@@ -3,10 +3,12 @@ import { animate } from 'motion';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Button } from '@/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import type { CadPrototype, ProductCad } from '@shared/cad';
+import type { CadLayer, CadPrototype, ProductCad } from '@shared/cad';
 import { cadSection } from './cad-section';
+import { createCadMaterials } from './cad-materials';
 
 function unpack(text: string, kind: 'positions' | 'triangles') {
   const bytes = Uint8Array.from(atob(text), char => char.charCodeAt(0));
@@ -42,14 +44,18 @@ function renderRatio(width: number, height: number, moving: boolean, software: b
 
 /** `background` is the colour the view is cleared to; without it the view is transparent and the surface behind it shows.
  *  `className` replaces the default frame (`cad-viewport`, a fixed-height box) when the caller sizes the view itself. */
-export function CadViewport({ data, cutaway, selected, background, navigation = false, className = 'cad-viewport' }: { data: Pick<ProductCad, 'model'>; cutaway: boolean; selected: string; background?: string; navigation?: boolean; className?: string }) {
+export function CadViewport({ data, cutaway, selected, background, navigation = false,
+  isolatedEntity, singleWire = false, detail = false, className = 'cad-viewport' }: {
+  data: Pick<ProductCad, 'model'> & { presentation_meshes?: Record<string, CadLayer['display_mesh']> }; cutaway: boolean; selected: string; background?: string; navigation?: boolean;
+  isolatedEntity?: string; singleWire?: boolean; detail?: boolean; className?: string;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
   const [view, setView] = useState<CadView>('iso');
   const [sectionStatus, setSectionStatus] = useState<'none' | 'ready' | 'partial'>('none');
   const currentView = useRef<CadView>('iso');
   const fit = useRef<((view: CadView) => void) | null>(null);
-  const display = useRef<((cut: boolean, role: string) => void) | null>(null);
+  const display = useRef<((cut: boolean, role: string, entity: string | undefined, single: boolean, close: boolean) => void) | null>(null);
   useEffect(() => {
     if (!container.current) return;
     const element = container.current;
@@ -68,6 +74,8 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
     const instances: THREE.InstancedMesh[] = [];
     const geometries: THREE.BufferGeometry[] = [];
     const materials: THREE.Material[] = [];
+    const surface = createCadMaterials();
+    let reflections: THREE.WebGLRenderTarget | undefined;
     try {
       setSectionStatus('none');
       if (data.model.schema !== 'cablesim.cad-model/1' || data.model.axis !== '+Z' || !data.model.layers.length) throw new Error('几何工件版本或坐标轴不受支持。');
@@ -78,29 +86,40 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       if (background === undefined) renderer.setClearColor(0, 0); else renderer.setClearColor(background);
       renderer.localClippingEnabled = true;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
+      if (navigation) { renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = .85; }
       element.appendChild(renderer.domElement);
       const scene = new THREE.Scene();
+      if (navigation) {
+        const studio = new RoomEnvironment();
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        try {
+          reflections = pmrem.fromScene(studio, .035, .1, 40, { size: 64 });
+          scene.environment = reflections.texture;
+        } finally { studio.dispose(); pmrem.dispose(); }
+      }
       scene.add(new THREE.HemisphereLight('#ffffff', '#8a99ab', 2.5));
       const light = new THREE.DirectionalLight('#ffffff', 3); light.position.set(250, 250, 400); scene.add(light);
       const object = new THREE.Group(); scene.add(object);
       const sectionFaces = new THREE.Group(); scene.add(sectionFaces);
       const visibleBounds = new THREE.Box3();
       const length = data.model.length_m * 1000;
-      const renderedLayers: { role: string; fraction: number; plane: THREE.Plane; material: THREE.MeshStandardMaterial; section?: THREE.MeshBasicMaterial }[] = [];
+      const renderedLayers: { entity: string; assembly: THREE.Group; bounds: THREE.Box3; batches: { mesh: THREE.InstancedMesh; count: number }[]; role: string; fraction: number; plane: THREE.Plane; material: THREE.MeshStandardMaterial; section?: THREE.MeshBasicMaterial }[] = [];
       const sectionJobs: { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4; z: number; material: THREE.MeshBasicMaterial }[] = [];
       for (const layer of data.model.layers) {
-        const mesh = layer.display_mesh;
+        const mesh = data.presentation_meshes?.[layer.entity] ?? layer.display_mesh;
         if (mesh?.schema !== 'cablesim.display-mesh/1' || mesh.unit !== 'mm' || mesh.byte_order !== 'little') throw new Error('此层未提供可用的 OCCT 显示网格；未生成替代形状。');
         const fraction = layer.peel_fraction ?? 1;
         const plane = new THREE.Plane(new THREE.Vector3(0, 0, -1), length);
-        const material = new THREE.MeshStandardMaterial({ color: MATERIAL_COLORS[layer.role] ?? '#8a9bb0', roughness: layer.role === 'conductor' || layer.role === 'armour' ? .38 : .72,
-          metalness: ['conductor', 'metallic_screen', 'armour'].includes(layer.role) ? .4 : 0,
-          side: THREE.FrontSide, clippingPlanes: [plane] });
+        const source = data.model.material_sources?.find(material => material.id === layer.material);
+        const material = navigation ? surface.material(layer, plane, source?.label)
+          : new THREE.MeshStandardMaterial({ color: MATERIAL_COLORS[layer.role] ?? '#8a9bb0', roughness: .65, clippingPlanes: [plane] });
         // Desktop-sized interactive CAD only: keep previews cheap and do not change the CAD artifact.
         const section = navigation && fraction > 0 && fraction < 1
           ? new THREE.MeshBasicMaterial({ color: material.color.clone() }) : undefined;
-        renderedLayers.push({ role: layer.role, fraction, plane, material, section });
-        materials.push(material);
+        const assembly = new THREE.Group();
+        object.add(assembly);
+        const batches: { mesh: THREE.InstancedMesh; count: number }[] = [];
+        if (!navigation) materials.push(material);
         if (section) materials.push(section);
         for (const prototype of mesh.prototypes) {
           const geometry = meshGeometry(prototype); geometries.push(geometry);
@@ -114,22 +133,26 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
             const batch = new THREE.InstancedMesh(geometry, material, list.length);
             list.forEach((matrix, i) => batch.setMatrixAt(i, matrix));
             batch.instanceMatrix.needsUpdate = true;
+            batch.computeBoundingSphere(); // retain full-assembly culling after one-strand inspection
             instances.push(batch);
-            object.add(batch);
-            visibleBounds.union(new THREE.Box3().setFromObject(batch));
+            assembly.add(batch);
+            batches.push({ mesh: batch, count: list.length });
           } else {
             for (const matrix of list) {
               const body = new THREE.Mesh(geometry, material);
               body.applyMatrix4(matrix);
-              object.add(body);
-              visibleBounds.union(new THREE.Box3().setFromObject(body));
+              assembly.add(body);
             }
           }
         }
+        const bounds = new THREE.Box3().setFromObject(assembly);
+        visibleBounds.union(bounds);
+        renderedLayers.push({ entity: layer.entity, assembly, bounds, batches, role: layer.role, fraction, plane, material, section });
       }
-      const bounds = visibleBounds;
-      const centre = bounds.getCenter(new THREE.Vector3());
-      const span = bounds.getSize(new THREE.Vector3()).length();
+      const span = visibleBounds.getSize(new THREE.Vector3()).length();
+      let focusBounds = visibleBounds;
+      let focusEntity: string | undefined;
+      let focusClose = false;
       if (!Number.isFinite(span) || span <= 0) throw new Error('CAD 实体范围无效。');
       const perspective = new THREE.PerspectiveCamera(35, 1, span / 1000, span * 20);
       const orthographic = new THREE.OrthographicCamera(-1, 1, 1, -1, span / 1000, span * 20);
@@ -189,15 +212,34 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       };
       const orbitChange = () => { moving = true; settleMotion(); draw(); };
       // A reversible display-only peel: animate the plugin's own offsets, never edit source meshes or the STEP.
-      display.current = (cut, role) => {
+      display.current = (cut, role, entity, single, close) => {
+        const matching = entity ? renderedLayers.find(layer => layer.entity === entity) : undefined;
+        const inspect = matching?.entity;
+        const focusChanged = inspect !== focusEntity || close !== focusClose;
+        focusEntity = inspect;
+        focusClose = close;
+        if (focusChanged) {
+          focusBounds = (matching?.bounds ?? visibleBounds).clone();
+          if (close) focusBounds.min.z = Math.max(focusBounds.min.z, focusBounds.max.z - Math.max(12, (focusBounds.max.z - focusBounds.min.z) * .35));
+        }
         for (const layer of renderedLayers) {
-          const muted = Boolean(role && layer.role !== role);
-          if (layer.material.transparent !== muted) layer.material.needsUpdate = true;
+          layer.assembly.visible = !inspect || layer.entity === inspect;
+          // Only reuse one existing instanced outer strand. Never generate lines or change STEP.
+          const strand = single && layer.entity === inspect ? layer.batches.at(-1)?.mesh : undefined;
+          for (const child of layer.assembly.children) child.visible = !strand || child === strand;
+          for (const batch of layer.batches) batch.mesh.count = batch.mesh === strand ? 1 : batch.count;
+          const muted = Boolean(!inspect && role && layer.role !== role);
+          // The isolated wire has no neighbouring coplanar shell, so inspect both sides of its original tessellation.
+          const side = layer.entity === inspect ? THREE.DoubleSide : THREE.FrontSide;
+          if (layer.material.transparent !== muted || layer.material.side !== side) layer.material.needsUpdate = true;
+          layer.material.side = side;
           layer.material.transparent = muted;
           layer.material.depthWrite = !muted;
           layer.material.opacity = muted ? .20 : 1;
           if (layer.section) layer.section.visible = !muted;
         }
+        cut = cut && !inspect;
+        if (focusChanged) fit.current?.(currentView.current);
         if (previousCut === cut) { draw(); return; }
         const snap = previousCut === undefined || matchMedia('(prefers-reduced-motion: reduce)').matches;
         previousCut = cut;
@@ -225,6 +267,8 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
         renderer.domElement.style.width = `${width}px`;
         renderer.domElement.style.height = `${height}px`;
         const aspect = width / height;
+        const bounds = focusBounds;
+        const centre = bounds.getCenter(new THREE.Vector3());
         const preset = requested ?? (!orbit ? currentView.current : undefined);
         const direction = preset === 'end' ? new THREE.Vector3(0, 0, 1) : preset === 'front' ? new THREE.Vector3(0, 1, 0)
           : preset === 'side' ? new THREE.Vector3(1, 0, 0) : preset === 'iso' ? new THREE.Vector3(1.16, .82, .92).normalize()
@@ -283,24 +327,25 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       observer?.disconnect(); controls?.dispose();
       instances.forEach(item => item.dispose());
       geometries.forEach(item => item.dispose()); materials.forEach(item => item.dispose());
+      surface.dispose(); reflections?.dispose();
       renderer?.dispose(); renderer?.domElement.remove();
     };
   }, [data, background, navigation]);
-  useEffect(() => { display.current?.(cutaway, selected); }, [data, background, cutaway, selected]);
+  useEffect(() => { display.current?.(cutaway, selected, isolatedEntity, singleWire, detail); }, [data, background, navigation, cutaway, selected, isolatedEntity, singleWire, detail]);
   const setPreset = (next: CadView) => {
     currentView.current = next;
     setView(next);
     fit.current?.(next);
   };
   return <>
-    <div className={className} ref={container} role="img" aria-label="CadQuery 生成的电缆 CAD 实体" data-cad-display={cutaway ? 'peel' : 'solid'} />
+    <div className={className} ref={container} role="img" aria-label="CadQuery 生成的电缆 CAD 实体" data-cad-display={isolatedEntity ? (singleWire ? 'single-wire' : 'isolated') : cutaway ? 'peel' : 'solid'} data-cad-entity={isolatedEntity} />
     {navigation && !error && <div className="absolute inset-x-3 bottom-3 ml-auto flex w-fit max-w-full flex-wrap items-center justify-end gap-1 rounded-lg border border-line bg-surface p-1 shadow-menu" data-cad-view={view}>
       <ToggleGroup value={[view]} onValueChange={next => { if (next[0] && Object.hasOwn(VIEWS, next[0])) setPreset(next[0] as CadView); }} aria-label="三维相机方向">
         {Object.entries(VIEWS).map(([value, label]) => <ToggleGroupItem key={value} value={value}>{label}</ToggleGroupItem>)}
       </ToggleGroup>
       <Button variant="ghost" size="sm" onClick={() => setPreset(view)}>复位视角</Button>
       <span className="px-2 text-xs text-ink-2">{view === 'iso' ? '透视' : '正交'} · mm · 只读</span>
-      {cutaway && sectionStatus !== 'none' && <span className="px-2 text-xs text-ink-2" title={sectionStatus === 'partial'
+      {!isolatedEntity && cutaway && sectionStatus !== 'none' && <span className="px-2 text-xs text-ink-2" title={sectionStatus === 'partial'
         ? '开放或无法验证的轮廓不补面；下载 STEP 不受影响。' : '封面从显示网格闭环生成；下载 STEP 不受影响。'}>
         {sectionStatus === 'partial' ? '部分轮廓未封面' : '网格剖切封面'}
       </span>}

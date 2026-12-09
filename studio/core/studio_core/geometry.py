@@ -19,6 +19,8 @@ def build_design_example():
     # Lazy by design: Studio and its product geometry do not require the old scenario adapter to start.
     from backend.kernel.cable_example import example
 
+    from .cad_detail import refine_copper_screen
+
     document = example()['document']
     geometry = _build(document, 'design_example')
     model = geometry['model']
@@ -29,7 +31,12 @@ def build_design_example():
               for name, role in [('conductor_strands', 'conductor'), ('screen_wires', 'metallic_screen'), ('armour_wires', 'armour')]}
     if not all(counts.values()):
         raise CoreError('CAD_ARTIFACT_INVALID', '设计样例缺少导体、铜丝屏蔽或铠装实体，不显示替代模型。')
-    return {**geometry, 'provenance': document['provenance'], 'solid_count': sum(layer_counts), 'counts': counts,
+    try:
+        presentation = refine_copper_screen(model)
+    except CoreError as error:
+        presentation = {}
+        geometry = {**geometry, 'warnings': [*geometry['warnings'], {'code': error.code, 'message': error.message}]}
+    return {**geometry, 'presentation_meshes': presentation, 'provenance': document['provenance'], 'solid_count': sum(layer_counts), 'counts': counts,
             'content_sha256': runner.digest(document), 'step_sha256': sha256(model['step_text'].encode('utf-8')).hexdigest()}
 
 
