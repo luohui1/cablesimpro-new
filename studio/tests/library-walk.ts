@@ -34,10 +34,11 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
     await scope.getByRole('combobox', { name: label, exact: true }).click();
     await page.getByRole('option', { name: option }).click();
   };
-  const capture = async (name: string) => {
+  const capture = async (name: string, prepare?: () => Promise<void>) => {
     console.log(`capture: ${name}`);
     for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
       await page.setViewportSize({ width, height });
+      await prepare?.();
       await page.waitForTimeout(450);
       await page.evaluate(async () => { await document.fonts.ready; });
       assert.equal(await page.evaluate(() => [...document.fonts].some(font => font.family === 'Noto Sans SC Variable' && font.status === 'loaded')), true, 'the bundled UI font must load');
@@ -146,6 +147,20 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
     await page.getByRole('row', { name: /^3×240/ }).waitFor();
     assert.equal(await page.getByRole('row', { name: /^3×240/ }).getByText('第 1 版').count(), 1);
     await capture('library-overview');
+    await capture('library-actions', async () => {
+      const row = page.getByRole('row', { name: /^3×240/ });
+      await row.getByRole('link', { name: /打开 3D 查看器$/ }).scrollIntoViewIfNeeded();
+      const actions = await row.getByRole('link').evaluateAll(links => links.map(link => {
+        const table = link.closest('[data-slot="table-container"]')!;
+        const viewport = table.getBoundingClientRect(), rect = link.getBoundingClientRect();
+        return { label: link.textContent?.trim(), fullyVisible: rect.left >= viewport.left - 1
+          && rect.right <= Math.min(viewport.right, innerWidth) + 1
+          && rect.top >= 0 && rect.bottom <= innerHeight + 1
+          && link.scrollWidth <= link.clientWidth + 1 };
+      }));
+      assert.deepEqual(actions, [{ label: '规格 / 2D', fullyVisible: true }, { label: '3D', fullyVisible: true }],
+        'the rightmost specification and 3D actions must be fully reachable by scrolling the table');
+    });
     await page.getByRole('row', { name: /^3×240/ }).click();
     await title('3×240');
 
