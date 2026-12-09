@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { PageHeader } from '@/kit/workbench/page';
 import { EmptyState } from '@/kit/workbench/premise';
 import { Icon } from '@/kit/icon';
-import { api } from '@/state/api';
+import { ApiError, api } from '@/state/api';
 import { useLibrary } from '@/state/queries';
 import { RatingFrame } from './frame';
 import { downloadAirReport, type AirLoadPoint, type AirRatingRecord, type AirSensitivityPoint } from '@shared/rating-print-report';
@@ -83,7 +83,7 @@ function Choice({ id, label, value, onChange, placeholder, options }: {
     </Select>
   </div>;
 }
-function ConvergenceChart({ history }: { history: AirRatingRecord['result']['rating']['history'] }) {
+function ConvergenceChart({ history }: { history: NonNullable<AirRatingRecord['result']['rating']['history']> }) {
   if (history.length < 2) return null;
   const values = history.map(row => row.current_a);
   const min = Math.min(...values), max = Math.max(...values), span = Math.max(max - min, 1e-9);
@@ -241,7 +241,7 @@ function ResultView({ record, sensitivity, sensitivityPending, onRunSensitivity,
         <Button type="button" variant="outline" size="sm" onClick={onRunSensitivity} disabled={sensitivityPending || loadPending}>
           {sensitivityPending ? <><Icon name="status/pending" />正在逐点重算</> : '环境温度敏感性'}
         </Button>
-        <Button type="button" variant="outline" size="sm" onClick={onRunLoad} disabled={loadPending || sensitivityPending}>
+        <Button type="button" variant="outline" size="sm" onClick={onRunLoad} disabled={loadPending || sensitivityPending || !record.model.content_sha256}>
           {loadPending ? <><Icon name="status/pending" />正在逐点重算</> : '负荷温升扫描'}
         </Button>
         <Button type="button" variant="outline" size="sm" onClick={() => downloadAirReport(record, sensitivity, loadSensitivity)} disabled={loadPending || sensitivityPending}>
@@ -275,7 +275,8 @@ function ResultView({ record, sensitivity, sensitivityPending, onRunSensitivity,
       {metric('电缆外径', (rated.diameter_m * 1000).toFixed(2), 'mm')}
       {metric('电容量', rated.capacitance_f_m.toExponential(4), 'F/m')}
     </div>
-    <ConvergenceChart history={rated.history} />
+    {rated.history?.length ? <ConvergenceChart history={rated.history} /> : <p className="m-0 text-xs text-ink-2">历史记录未保存迭代点。</p>}
+    {!record.model.content_sha256 && <p className="m-0 text-xs text-ink-2">历史记录缺少型号摘要；仍可查看和导出。重新计算基准工况后可扫描负荷。</p>}
     {loadSensitivity.length > 0 && <section className="grid gap-2">
       <LoadTemperatureChart rows={loadSensitivity} />
       {loadSensitivity.some(row => row.status === 'refused') && <div className="rounded-lg border border-line p-3 text-xs text-ink-2">
@@ -545,7 +546,9 @@ export function AirRatingPage() {
                 </Button>
               </div>;
             })}
-            {!history.isPending && !history.data?.length && <p className="m-0 text-sm text-ink-2">暂无保存的空气敷设运行记录。</p>}
+            {history.error && <p role="status" className="m-0 text-sm text-ink-2">{history.error instanceof ApiError && history.error.status === 404
+              ? '当前本地服务不支持读取这类历史记录；请升级客户端。' : '历史记录暂不可用，请重试。'}</p>}
+            {!history.error && !history.isPending && !history.data?.length && <p className="m-0 text-sm text-ink-2">暂无保存的空气敷设运行记录。</p>}
             {history.data?.length ? <p className="m-0 text-xs text-ink-2">最多选择 4 条运行记录；点击型号打开结果，点击“对比”加入方案对比。</p> : null}
           </div>
         </aside>

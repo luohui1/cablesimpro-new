@@ -23,7 +23,7 @@ export type AirRatingRecord = {
       ac_resistance_ohm_m: number; capacitance_f_m: number; dielectric_loss_w_m: number;
       conductor_loss_w_m: number; sheath_loss_w_m: number; total_loss_w_m: number;
       lambda1: number; heat_transfer_coefficient: number; diameter_m: number;
-      iterations: number; history: { iteration: number; current_a: number; surface_temperature_rise_k: number }[];
+      iterations: number; history?: { iteration: number; current_a: number; surface_temperature_rise_k: number }[];
     };
     operating?: { status: string; current_a: number; conductor_temperature_c?: number | null; temperature_margin_k?: number | null } | null;
   };
@@ -59,7 +59,7 @@ export type PeriodicRatingRecord = {
   result: {
     method: string; period_s: number; periodic_steady_state: boolean; converged_cycles: number;
     peak_temperature_rise_k: number; peak_time_in_cycle_s: number;
-    segment_peaks: { segment: number; duration_s: number; current_a: number; peak_time_in_cycle_s: number; temperature_rise_k: number }[];
+    segment_peaks?: { segment: number; duration_s: number; current_a: number; peak_time_in_cycle_s: number; temperature_rise_k: number }[];
     limitations: string[]; engineering_approval: boolean;
   };
 };
@@ -84,7 +84,7 @@ export type EmergencyRatingRecord = {
     overload_current_a?: number | null; response_source: string; source: string;
   };
   result: {
-    current_curve: EmergencyCurvePoint[]; duration?: EmergencyDuration | null;
+    current_curve?: EmergencyCurvePoint[]; duration?: EmergencyDuration | null;
     clauses: string[]; limitations: string[]; not_covered: string[]; engineering_approval: boolean;
   };
 };
@@ -184,7 +184,7 @@ export function downloadPeriodicReport(record: PeriodicRatingRecord) {
     `<tr><td>${point.time_s.toFixed(3)} s</td><td>${point.rise_k.toFixed(4)} K</td></tr>`).join('');
   const loadRows = input.load_cycle.map((row, index) =>
     `<tr><td>${index + 1}</td><td>${row.duration_s.toFixed(3)} s</td><td>${row.current_a.toFixed(3)} A</td></tr>`).join('');
-  const peakRows = result.segment_peaks.map(row =>
+  const peakRows = (result.segment_peaks ?? []).map(row =>
     `<tr><td>${escapeHtml(row.segment)}</td><td>${row.current_a.toFixed(2)} A</td><td>${row.temperature_rise_k.toFixed(3)} K</td><td>${row.peak_time_in_cycle_s.toFixed(3)} s</td></tr>`).join('');
   const limitations = result.limitations.map(item => `<li>${escapeHtml(item)}</li>`).join('');
   const html = `<!doctype html>
@@ -209,7 +209,7 @@ export function downloadPeriodicReport(record: PeriodicRatingRecord) {
 <h2>二、周期负荷分段</h2>
 <table><thead><tr><th>分段</th><th>持续时间</th><th>电流</th></tr></thead><tbody>${loadRows}</tbody></table>
 <h2>三、分段峰值温升</h2>
-<table><thead><tr><th>分段</th><th>电流</th><th>峰值温升</th><th>周期内时刻</th></tr></thead><tbody>${peakRows}</tbody></table>
+<table><thead><tr><th>分段</th><th>电流</th><th>峰值温升</th><th>周期内时刻</th></tr></thead><tbody>${peakRows || '<tr><td colspan="4">历史记录未保存分段峰值。</td></tr>'}</tbody></table>
 <h2>四、额定阶跃响应</h2>
 <table><thead><tr><th>时间</th><th>温升</th></tr></thead><tbody>${responseRows}</tbody></table>
 <p class="muted">阶跃响应来源：${escapeHtml(input.response_source)}；工况来源：${escapeHtml(input.source)}</p>
@@ -222,7 +222,7 @@ export function downloadPeriodicReport(record: PeriodicRatingRecord) {
 
 export function downloadEmergencyReport(record: EmergencyRatingRecord) {
   const input = record.input, result = record.result;
-  const curveRows = result.current_curve.map(row =>
+  const curveRows = (result.current_curve ?? []).map(row =>
     `<tr><td>${secondsText(row.time_s)}</td><td>${row.rated_rise_k.toFixed(3)} K</td><td><strong>${row.permissible_current_a.toFixed(2)} A</strong></td></tr>`).join('');
   const responseRows = input.rated_response.map(row =>
     `<tr><td>${secondsText(row.time_s)}</td><td>${row.rise_k.toFixed(3)} K</td></tr>`).join('');
@@ -247,7 +247,7 @@ export function downloadEmergencyReport(record: EmergencyRatingRecord) {
 <tr><th>插件 / 方法版本</th><td>${escapeHtml(record.run.plugin_version ?? '未记录')} / ${escapeHtml(record.run.method_version ?? '未记录')}</td></tr>
 </tbody></table>
 <h2>二、允许应急电流响应</h2>
-<table><thead><tr><th>时间</th><th>额定温升响应</th><th>允许应急电流</th></tr></thead><tbody>${curveRows}</tbody></table>
+<table><thead><tr><th>时间</th><th>额定温升响应</th><th>允许应急电流</th></tr></thead><tbody>${curveRows || '<tr><td colspan="3">历史记录未保存电流曲线。</td></tr>'}</tbody></table>
 <h2>三、持续时间括区</h2><pre>${escapeHtml(duration)}</pre>
 <h2>四、额定阶跃响应输入</h2>
 <table><thead><tr><th>时间</th><th>温升</th></tr></thead><tbody>${responseRows}</tbody></table>

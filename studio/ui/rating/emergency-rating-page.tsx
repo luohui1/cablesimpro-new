@@ -12,7 +12,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { PageHeader } from '@/kit/workbench/page';
 import { EmptyState } from '@/kit/workbench/premise';
 import { Icon } from '@/kit/icon';
-import { api } from '@/state/api';
+import { ApiError, api } from '@/state/api';
+import { parseFemRatingImport, readFemRatingFile } from '@shared/fem-rating-import';
 import { RatingFrame } from './frame';
 import { downloadEmergencyReport, type EmergencyCurvePoint, type EmergencyRatingRecord, secondsText } from '@shared/rating-print-report';
 
@@ -102,7 +103,8 @@ function EmergencyStepResponseChart({ rows }: { rows: EmergencyRatingRecord['inp
 
 function EmergencySummary({ record }: { record: EmergencyRatingRecord }) {
   const result = record.result, duration = result.duration;
-  const headline = result.current_curve[0];
+  const curve = result.current_curve ?? [];
+  const headline = curve[0];
   return <section className="grid min-w-0 gap-4">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div><h2 className="m-0 text-base font-semibold">应急电流校核结果</h2><p className="mt-1 text-sm text-ink-2">{record.input.circuit_id} · {dateText(record.created)}</p></div>
@@ -125,11 +127,12 @@ function EmergencySummary({ record }: { record: EmergencyRatingRecord }) {
           : <p className="mt-2 mb-0 text-sm text-ink-2">在已提供响应范围内未达到阈值；只记录观察范围 {secondsText(duration.observed_duration_s ?? 0)}，不对响应尾部外推。</p>}
     </div>}
     <EmergencyStepResponseChart rows={record.input.rated_response} />
-    <EmergencyCurve rows={result.current_curve} />
+    {!curve.length && <p className="m-0 text-xs text-ink-2">历史记录未保存电流曲线。</p>}
+    <EmergencyCurve rows={curve} />
     <div className="overflow-x-auto rounded-lg border border-line">
       <Table className="w-full min-w-105 text-sm">
         <TableHeader className="bg-subtle/60 text-left text-xs text-ink-2"><TableRow><TableHead className="px-3 py-2">时间</TableHead><TableHead className="px-3 py-2">额定温升</TableHead><TableHead className="px-3 py-2">允许应急电流</TableHead></TableRow></TableHeader>
-        <TableBody>{result.current_curve.map(row => <TableRow key={row.time_s} className="border-t border-line">
+        <TableBody>{curve.map(row => <TableRow key={row.time_s} className="border-t border-line">
           <TableCell className="px-3 py-2 tabular-nums">{secondsText(row.time_s)}</TableCell>
           <TableCell className="px-3 py-2 tabular-nums">{row.rated_rise_k.toFixed(3)} K</TableCell>
           <TableCell className="px-3 py-2 font-semibold tabular-nums">{row.permissible_current_a.toFixed(2)} A</TableCell>
@@ -212,35 +215,17 @@ export function EmergencyRatingPage() {
   };
   const importFemArtifact = () => {
     try {
-      const parsed = JSON.parse(femArtifactText) as Record<string, unknown>;
-      const value = (parsed['x-cablesim.emergency-input'] && typeof parsed['x-cablesim.emergency-input'] === 'object'
-        ? parsed['x-cablesim.emergency-input'] : parsed) as Record<string, unknown>;
-      if (value.schema_version !== 'cablesim.iec60853-emergency/1' || value.scope !== 'thermally_isolated_circuit') {
-        throw new Error('工件版本或热对象范围不匹配；请粘贴 cablesim.simulation 的 x-cablesim.emergency-input JSON。');
-      }
-      const points = value.rated_response;
-      if (!Array.isArray(points) || !points.length
-          || !points.every(point => point && typeof point === 'object'
-            && typeof (point as Record<string, unknown>).time_s === 'number'
-            && typeof (point as Record<string, unknown>).rise_k === 'number')) {
-        throw new Error('FEM 工件缺少有效的 rated_response 节点。');
-      }
-      const requiredNumbers = ['reference_current_a', 'initial_current_a', 'initial_to_reference_resistance_ratio', 'steady_joule_rise_k'];
-      if (requiredNumbers.some(key => typeof value[key] !== 'number')
-          || typeof value.circuit_id !== 'string' || typeof value.response_source !== 'string' || typeof value.source !== 'string') {
-        throw new Error('FEM 工件缺少参考电流、初始状态、稳态温升或来源字段。');
-      }
-      const rated = points as { time_s: number; rise_k: number }[];
+      const value = parseFemRatingImport(femArtifactText, 'emergency');
       setRecord(null);
-      setCircuitId(value.circuit_id as string);
+      setCircuitId(value.circuit_id);
       setReferenceCurrent(String(value.reference_current_a));
       setInitialCurrent(String(value.initial_current_a));
       setResistanceRatio(String(value.initial_to_reference_resistance_ratio));
       setSteadyRise(String(value.steady_joule_rise_k));
-      setResponse(rated.map(point => ({ time_s: String(point.time_s), rise_k: String(point.rise_k) })));
+      setResponse(value.rated_response.map(point => ({ time_s: String(point.time_s), rise_k: String(point.rise_k) })));
       setOverloadCurrent(typeof value.overload_current_a === 'number' ? String(value.overload_current_a) : '');
-      setResponseSource(value.response_source as string);
-      setSource(value.source as string);
+      setResponseSource(value.response_source);
+      setSource(value.source);
     } catch (error) {
       reportFailure(error instanceof Error ? error : new Error(String(error)));
     }
@@ -265,11 +250,7 @@ export function EmergencyRatingPage() {
                   const file = event.target.files?.[0];
                   event.target.value = '';
                   if (!file) return;
-                  if (file.size > 5 * 1024 * 1024) {
-                    reportFailure(new Error('FEM JSON 文件不能超过 5 MiB。'));
-                    return;
-                  }
-                  void file.text().then(setFemArtifactText).catch(error =>
+                  void readFemRatingFile(file).then(setFemArtifactText).catch(error =>
                     reportFailure(error instanceof Error ? error : new Error(String(error))));
                 }} />
             </div>
@@ -325,9 +306,11 @@ export function EmergencyRatingPage() {
             {(history.data ?? []).slice(0, 8).map(item => <Button key={item.id} type="button" onClick={() => setRecord(item)}
               variant="outline" className="h-auto w-full justify-between gap-3 whitespace-normal rounded-lg px-3 py-2 text-left">
               <span className="min-w-0"><span className="block truncate text-sm font-medium">{item.input.circuit_id}</span><span className="block text-xs text-ink-2">{dateText(item.created)}</span></span>
-              <span className="shrink-0 text-sm font-semibold tabular-nums">{item.result.current_curve[0]?.permissible_current_a.toFixed(1) ?? '—'} A</span>
+              <span className="shrink-0 text-sm font-semibold tabular-nums">{item.result.current_curve?.[0]?.permissible_current_a.toFixed(1) ?? '—'} A</span>
             </Button>)}
-            {!history.data?.length && <p className="m-0 text-sm text-ink-2">暂无保存的应急计算记录。</p>}
+            {history.error && <p role="status" className="m-0 text-sm text-ink-2">{history.error instanceof ApiError && history.error.status === 404
+              ? '当前本地服务不支持读取这类历史记录；请升级客户端。' : '历史记录暂不可用，请重试。'}</p>}
+            {!history.error && !history.data?.length && <p className="m-0 text-sm text-ink-2">暂无保存的应急计算记录。</p>}
           </div>
         </aside>
       </div>
