@@ -253,12 +253,16 @@ function AirComparison({ records, onRemove, onClear }: {
             const operating = record.result.operating;
             const load = record.parameters.target_current_a;
             const bonding = record.document.circuits?.[0]?.bonding?.kind;
+            const solarMaterial = record.parameters.solar_surface_material;
+            const solarSigma = solarMaterial === 'bitumen_jute' || solarMaterial === 'cr' ? 0.8
+              : solarMaterial === 'pvc' ? 0.6 : solarMaterial === 'pe' ? 0.4
+                : solarMaterial === 'other' ? record.parameters.solar_absorption_coefficient : undefined;
             return <tr key={record.id} className="border-t border-line align-top">
               <td className="px-3 py-2">
                 <div className="font-medium">{record.model.name}</div>
                 <div className="text-xs text-ink-2">{record.model.version} · {bonding === 'single_point' ? '单点接地' : bonding === 'both_ends' ? '两端接地' : '接地未知'}</div>
                 <div className="text-xs text-ink-2">{record.parameters.direct_solar
-                  ? `日照 σ=${record.parameters.solar_surface_material === 'other' ? record.parameters.solar_absorption_coefficient?.toFixed(2) ?? '—' : record.parameters.solar_surface_material} · ${record.parameters.solar_irradiance_w_m2?.toFixed(0) ?? '—'} W/m²`
+                  ? `日照 ${solarMaterial ?? '未记录'} · σ=${solarSigma?.toFixed(2) ?? '—'} · ${record.parameters.solar_irradiance_w_m2?.toFixed(0) ?? '—'} W/m²`
                   : '遮阳'} · {record.parameters.air_support === 'ladder_cleats' ? '非连续梯架/夹具' : record.parameters.air_support}</div>
               </td>
               <td className="px-3 py-2">
