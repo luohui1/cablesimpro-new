@@ -132,3 +132,15 @@ def test_component_contracts_are_exported_from_sdk_root():
     from cablesim_sdk import CableComponentDefinition as PublicDefinition
     assert PublicRegistry is ComponentRegistry
     assert PublicDefinition is CableComponentDefinition
+
+
+def test_assembly_allows_repeated_semantic_roles_at_distinct_source_layers():
+    registry = ComponentRegistry([definition()])
+    first = registry.snapshot("component/conductor-round", "1.0.0",
+        instance_id="component-instance/core-1/insulation-1", target="core", core_id="core/1", source_key="layer:0")
+    second = registry.snapshot("component/conductor-round", "1.0.0",
+        instance_id="component-instance/core-1/insulation-2", target="core", core_id="core/1", source_key="layer:1")
+    result = validate_component_assembly(registry, [first, second],
+        material_ids={"material/cu"}, core_ids={"core/1"})
+    assert len(result) == 2
+    assert {item.source_key for item in result} == {"layer:0", "layer:1"}

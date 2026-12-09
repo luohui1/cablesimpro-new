@@ -259,7 +259,7 @@ def validate_component_assembly(registry: ComponentRegistry, instances: list[Cab
                                 *, material_ids: set[str], core_ids: set[str]) -> list[CableComponentInstance]:
     """Resolve and validate a pinned assembly without mutating its source definitions."""
     seen_ids: set[str] = set()
-    seen_roles: set[tuple[str, str]] = set()
+    seen_sources: set[tuple[str, str, str]] = set()
     validated: list[CableComponentInstance] = []
     for instance in instances:
         if instance.instance_id in seen_ids:
@@ -270,13 +270,13 @@ def validate_component_assembly(registry: ComponentRegistry, instances: list[Cab
         if instance.target == "core" and instance.core_id not in core_ids:
             raise ValueError(f"{instance.instance_id}.core_id：线芯不存在")
         target = instance.core_id if instance.target == "core" else "common"
-        role_key = (target or "common", instance.semantic_role)
-        if role_key in seen_roles:
-            raise ValueError(f"组件装配重复角色：{role_key[0]}/{role_key[1]}")
-        seen_roles.add(role_key)
+        source_key = (instance.target, target or "common", instance.source_key)
+        if source_key in seen_sources:
+            raise ValueError(f"组件装配重复 source_key：{source_key[0]}/{source_key[1]}/{source_key[2]}")
+        seen_sources.add(source_key)
         definition = registry.resolve(instance.component_id, instance.component_version)
         expected = registry.snapshot(instance.component_id, instance.component_version,
-            instance_id=instance.instance_id, target=instance.target, core_id=instance.core_id,
+            instance_id=instance.instance_id, target=instance.target, core_id=instance.core_id, source_key=instance.source_key,
             dimensions_m=instance.dimensions_m, manufacturing=instance.manufacturing)
         if definition.semantic_role != instance.semantic_role or definition.material_ref != instance.material_ref or definition.source != instance.source:
             raise ValueError(f"{instance.instance_id}：实例语义、材料或来源与锁定组件版本不一致")
