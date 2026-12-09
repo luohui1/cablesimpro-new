@@ -49,3 +49,41 @@ jobs:
       - name: Type-check and build shadcn dashboard
         working-directory: platform/control-plane/web
         run: npm run build
+
+  ui-screenshots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install web dependencies
+        working-directory: platform/control-plane/web
+        run: npm install
+      - name: Build preview with non-production OIDC metadata
+        working-directory: platform/control-plane/web
+        env:
+          VITE_OIDC_AUTHORITY: https://identity.example.test/
+          VITE_OIDC_CLIENT_ID: cablesim-preview
+          VITE_OIDC_REDIRECT_URI: http://127.0.0.1:4173/auth/callback
+          VITE_OIDC_AUDIENCE: cablesim-preview
+        run: npm run build
+      - name: Install Chromium
+        working-directory: platform/control-plane/web
+        run: npx playwright install --with-deps chromium
+      - name: Start preview server
+        working-directory: platform/control-plane/web
+        run: npm run preview -- --host 127.0.0.1 --port 4173 > /tmp/control-center-preview.log 2>&1 &
+      - name: Capture real browser screenshots
+        working-directory: platform/control-plane/web
+        env:
+          PREVIEW_BASE_URL: http://127.0.0.1:4173
+          VITE_OIDC_AUTHORITY: https://identity.example.test/
+          VITE_OIDC_CLIENT_ID: cablesim-preview
+        run: node scripts/capture-screenshots.mjs
+      - name: Upload UI screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: cablesimpro-control-center-screenshots
+          path: platform/control-plane/web/artifacts/ui-screenshots/*.png
+          retention-days: 7

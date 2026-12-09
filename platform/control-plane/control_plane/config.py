@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 
-def _integer(name: str, default: int, minimum: int = 0, maximum: int | None = None) -> int:
+def _integer(name: str, default: int, minimum: int = 0) -> int:
     raw = os.getenv(name, str(default))
     try:
         value = int(raw)
@@ -13,8 +13,6 @@ def _integer(name: str, default: int, minimum: int = 0, maximum: int | None = No
         raise ValueError(f"{name} must be an integer") from exc
     if value < minimum:
         raise ValueError(f"{name} must be >= {minimum}")
-    if maximum is not None and value > maximum:
-        raise ValueError(f"{name} must be <= {maximum}")
     return value
 
 
@@ -55,7 +53,7 @@ class Settings:
             ai_max_input_tokens=_integer("CABLESIM_AI_MAX_INPUT_TOKENS", 8192, 1),
             ai_max_output_tokens=_integer("CABLESIM_AI_MAX_OUTPUT_TOKENS", 4096, 1),
             slurm_profile=os.getenv("CABLESIM_SLURM_PROFILE", ""),
-            hpc_worker_concurrency=_integer("CABLESIM_HPC_WORKERS", 2, 1, 16),
+            hpc_worker_concurrency=_integer("CABLESIM_HPC_WORKERS", 2, 1),
             default_plan=os.getenv("CABLESIM_DEFAULT_PLAN", "starter"),
             default_quotas={
                 "ai_requests": (Decimal(os.getenv("CABLESIM_STARTER_AI_REQUESTS", "1000")), "request"),

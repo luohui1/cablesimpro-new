@@ -1,8 +1,0 @@
-.env
-.venv/
-__pycache__/
-*.py[cod]
-*.sqlite
-*.sqlite3
-web/node_modules/
-web/dist/
