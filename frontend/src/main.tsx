@@ -9,12 +9,14 @@ import 'virtual:design-tokens.css';
 import './styles/theme.css';
 import './styles/research.css';
 import './styles/workbench.css';
+import './styles/account.css';
 import { router } from './router';
 import { preferences } from './lib/preferences';
 import { queryClient } from './lib/query-client';
+import { AccountAuthProvider } from './features/account/auth';
 
 document.documentElement.dataset.reducedMotion = preferences().reducedMotion ? 'true' : 'false';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode><QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider></React.StrictMode>,
+  <React.StrictMode><QueryClientProvider client={queryClient}><AccountAuthProvider><RouterProvider router={router} /></AccountAuthProvider></QueryClientProvider></React.StrictMode>,
 );

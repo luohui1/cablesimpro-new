@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.requests import Request
 from starlette.datastructures import MutableHeaders
 from . import __version__
+from .account_proxy import router as account_proxy_router
 from .kernel.presets import presets
 from .kernel.workspace import make_router as workspace_router
 from .sqlite_workspace import WorkspaceStore
@@ -165,6 +166,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     from .kernel.formal_deliveries import make_router as formal_deliveries_router
     app.include_router(formal_deliveries_router(research, types))
     app.include_router(agent_router(harness))
+    app.include_router(account_proxy_router)
     from .harness.external import install as install_agent_sidecar
     install_agent_sidecar(app, harness, ROOT)
     from .index import make_router as index_router
