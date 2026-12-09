@@ -13,7 +13,7 @@
 ## 版本和来源
 
 - 组件定义由稳定 `component_id` 与语义版本组成；相同版本禁止覆盖。
-- 实例固定 `component_id + component_version + definition_digest`，并保存 SI 尺寸、制造参数、材料引用和来源。
+- 实例固定 `component_id + component_version + definition_digest`，并保存指向原始结构的稳定 `source_key`、SI 尺寸、制造参数、材料引用和来源；同一线芯/公共层允许存在多个相同语义角色的独立实例。
 - 装配快照绑定型号 ID、型号版本、原型号内容 SHA-256 和线芯位置；尺寸、制造参数或材料变化只创建新的装配修订，不静默修改型号版本或既有修订。材料变化会注册新的材料化组件定义 ID，并保留旧定义。
 - CAD 工件绑定装配 SHA-256 和插件 manifest SHA-256；读取时重新校验工件摘要。
 

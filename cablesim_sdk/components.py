@@ -104,6 +104,7 @@ class CableComponentInstance(StrictModel):
     instance_id: str = Field(pattern=r"^component-instance/[A-Za-z0-9._/-]+$")
     component_id: str = Field(pattern=r"^component/[a-z0-9][a-z0-9._/-]{1,100}$")
     component_version: str = Field(pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$")
+    source_key: str = Field(default="component", min_length=1, max_length=160)
     semantic_role: ComponentRole
     target: Literal["core", "common"]
     core_id: str | None = None
@@ -206,14 +207,14 @@ class ComponentRegistry:
         return sorted(rows, key=lambda row: (row.semantic_role, row.component_id, row.version))
 
     def snapshot(self, component_id: str, version: str, *, instance_id: str,
-                 target: Literal["core", "common"], core_id: str | None = None,
+                 target: Literal["core", "common"], core_id: str | None = None, source_key: str = "component",
                  dimensions_m: dict[str, float] | None = None,
                  manufacturing: dict | None = None) -> CableComponentInstance:
         definition = self.resolve(component_id, version)
         digest = component_definition_digest(definition)
         return CableComponentInstance(
             instance_id=instance_id, component_id=definition.component_id,
-            component_version=definition.version, semantic_role=definition.semantic_role,
+            component_version=definition.version, source_key=source_key, semantic_role=definition.semantic_role,
             target=target, core_id=core_id, material_ref=definition.material_ref,
             dimensions_m=deepcopy(dimensions_m if dimensions_m is not None else definition.dimensions_m),
             manufacturing=deepcopy(manufacturing if manufacturing is not None else definition.manufacturing),

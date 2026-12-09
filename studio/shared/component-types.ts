@@ -32,6 +32,8 @@ export interface ComponentInstance {
   instance_id: string;
   component_id: string;
   component_version: string;
+  /** Stable pointer into the pinned cable structure (conductor, layer:n, common:n). */
+  source_key: string;
   semantic_role: ComponentRole;
   target: 'core' | 'common';
   core_id: string | null;

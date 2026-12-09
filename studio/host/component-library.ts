@@ -172,7 +172,7 @@ function buildAssembly(entry: LibraryEntry, revision: number, actor: string): { 
   const materials = new Set(entry.payload.materials.map(item => item.id));
   const definitions: DefinitionMap = new Map();
   const instances: ComponentInstance[] = [];
-  const add = (rawValue: unknown, role: string, target: 'core' | 'common', coreId: string | null) => {
+  const add = (rawValue: unknown, role: string, target: 'core' | 'common', coreId: string | null, sourceKey: string) => {
     const raw = asRecord(rawValue);
     const material = raw.material;
     if (typeof material !== 'string' || !materials.has(material)) fail('COMPONENT_MATERIAL_MISSING', `${role} 的材料引用缺失或不属于此型号版本。`);
@@ -189,8 +189,8 @@ function buildAssembly(entry: LibraryEntry, revision: number, actor: string): { 
     const manufacturing = scalarProperties(raw, new Set(['role', 'material', ...keys]));
     const instance: ComponentInstance = {
       schema_version: 'cablesim.component-instance/1',
-      instance_id: `component-instance/${slug(`${entry.id}-v${entry.version}-${target}-${coreId ?? 'common'}-${role}`)}`,
-      component_id: definition.component_id, component_version: definition.version,
+      instance_id: `component-instance/${slug(`${entry.id}-v${entry.version}-${target}-${coreId ?? 'common'}-${role}-${sourceKey}`)}`,
+      component_id: definition.component_id, component_version: definition.version, source_key: sourceKey,
       semantic_role: role as ComponentRole, target, core_id: coreId,
       material_ref: material, dimensions_m: dims, manufacturing, source: SOURCE,
       definition_digest: digest(definition),
@@ -202,11 +202,11 @@ function buildAssembly(entry: LibraryEntry, revision: number, actor: string): { 
     const core = asRecord(coreValue);
     const coreId = typeof core.id === 'string' ? core.id : '';
     if (!coreId) fail('COMPONENT_CORE_ID', '组件装配缺少稳定线芯 ID。');
-    add(core.conductor, 'conductor', 'core', coreId);
+    add(core.conductor, 'conductor', 'core', coreId, 'conductor');
     const layers = Array.isArray(core.layers) ? core.layers : [];
-    for (const layer of layers) add(layer, String(asRecord(layer).role ?? ''), 'core', coreId);
+    for (const [index, layer] of layers.entries()) add(layer, String(asRecord(layer).role ?? ''), 'core', coreId, 'layer:' + index);
   }
-  for (const layer of cable.common_layers ?? []) add(layer, String(asRecord(layer).role ?? ''), 'common', null);
+  for (const [index, layer] of (cable.common_layers ?? []).entries()) add(layer, String(asRecord(layer).role ?? ''), 'common', null, 'common:' + index);
   const corePositions = cable.cores.map(value => {
     const core = asRecord(value);
     return { core_id: String(core.id), x_m: typeof core.x === 'number' ? core.x : 0, z_m: typeof core.z === 'number' ? core.z : 0 };
@@ -338,11 +338,20 @@ function registerDefinition(studio: Studio, params: {
 function componentTarget(entry: LibraryEntry, instance: ComponentInstance): Raw {
   const cable = entry.payload.cable_type as unknown as Raw & { cores: Raw[]; common_layers: Raw[] };
   const core = instance.target === 'core' ? cable.cores.find(item => item.id === instance.core_id) : null;
-  const target = instance.semantic_role === 'conductor'
-    ? asRecord(core?.conductor)
-    : instance.target === 'core'
-      ? asRecord((Array.isArray(core?.layers) ? core.layers : []).find(layer => asRecord(layer).role === instance.semantic_role))
-      : asRecord((Array.isArray(cable.common_layers) ? cable.common_layers : []).find(layer => asRecord(layer).role === instance.semantic_role));
+  let target: Raw;
+  if (instance.target === 'core' && instance.source_key === 'conductor') target = asRecord(core?.conductor);
+  else if (instance.target === 'core' && instance.source_key.startsWith('layer:')) {
+    const index = Number(instance.source_key.slice('layer:'.length));
+    const layer = Array.isArray(core?.layers) ? core.layers[index] : undefined;
+    target = asRecord(layer);
+    if (asRecord(layer).role !== instance.semantic_role) fail('COMPONENT_INSTANCE_MAPPING_FAILED', '组件实例 source_key 与型号层角色不一致：' + instance.instance_id, 409);
+  } else if (instance.target === 'common' && instance.source_key.startsWith('common:')) {
+    const index = Number(instance.source_key.slice('common:'.length));
+    const layer = Array.isArray(cable.common_layers) ? cable.common_layers[index] : undefined;
+    target = asRecord(layer);
+    if (asRecord(layer).role !== instance.semantic_role) fail('COMPONENT_INSTANCE_MAPPING_FAILED', '公共组件 source_key 与型号层角色不一致：' + instance.instance_id, 409);
+  } else target = {};
+
   if (!Object.keys(target).length) fail('COMPONENT_INSTANCE_MAPPING_FAILED', '组件实例无法映射回型号结构：' + instance.instance_id, 409);
   return target;
 }
