@@ -22,3 +22,28 @@ def test_periodic_constant_load_reaches_supplied_steady_rise():
     assert result["periodic_steady_state"] is True
     assert result["peak_temperature_rise_k"] == 100.0
     assert result["converged_cycles"] == 3
+
+
+def test_periodic_square_wave_uses_repeated_cycle_boundary():
+    value = {
+        "schema_version": "cablesim.iec60853-periodic/1",
+        "circuit_id": "circuit/test",
+        "scope": "thermally_isolated_circuit",
+        "reference_current_a": 100.0,
+        "initial_current_a": 0.0,
+        "initial_to_reference_resistance_ratio": 1.0,
+        "steady_joule_rise_k": 100.0,
+        "rated_response": [
+            {"time_s": 10.0, "rise_k": 50.0},
+            {"time_s": 20.0, "rise_k": 100.0},
+        ],
+        "load_cycle": [
+            {"duration_s": 10.0, "current_a": 100.0},
+            {"duration_s": 10.0, "current_a": 0.0},
+        ],
+        "response_source": "analytical linear-ramp step-response fixture",
+        "source": "independent moving-average limit: 50% duty over the 20 s response window",
+    }
+    result = calculate(value)
+    assert abs(result["peak_temperature_rise_k"] - 50.0) < 1e-6
+    assert all(abs(row["temperature_rise_k"] - 50.0) < 1e-6 for row in result["segment_peaks"])
