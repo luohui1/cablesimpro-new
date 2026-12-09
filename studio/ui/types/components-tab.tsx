@@ -23,7 +23,7 @@ interface Props { view: SpecView }
 const capabilityNames: Record<string, string> = {
   solid_round: '圆形实体/包络', concentric_layer: '同心连续层', profile_offset: '轮廓偏置',
   helical_wire: '螺旋线/丝', helical_tape: '螺旋带', two_tape: '双带结构',
-  explicit_profile: '显式轮廓', not_implemented: '尚未实现',
+  explicit_profile: '显式轮廓', corrugated_shell: '周期波纹金属护套 BRep', not_implemented: '尚未实现',
 };
 const dimensionNames: Record<string, string> = {
   diameter: '外径', nominal_area: '标称截面积', thickness: '厚度', corrugation_depth: '波纹深度',
@@ -258,10 +258,11 @@ export function ComponentsTab({ view }: Props) {
               : capability === 'explicit_profile' ? 'sectoral'
                 : capability === 'helical_wire' ? (role === 'conductor' ? 'stranded_round' : 'wires')
                   : capability === 'helical_tape' ? 'tape' : capability === 'two_tape' ? 'tape'
-                    : capability === 'concentric_layer' ? 'smooth' : '';
+                    : capability === 'corrugated_shell' ? 'corrugated'
+                      : capability === 'concentric_layer' ? 'smooth' : '';
             const application = capability === 'two_tape' ? 'two_tape_gap' : capability === 'helical_tape' ? 'single_gap' : '';
             setNewComponentManufacturing(form ? JSON.stringify({ form, ...(application ? { tape_application: application } : {}) }, null, 2) : '{}');
-          }}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent>{['solid_round','concentric_layer','profile_offset','helical_wire','helical_tape','two_tape','explicit_profile','not_implemented'].map(value => <SelectItem key={value} value={value}>{capabilityNames[value] ?? value}</SelectItem>)}</SelectContent></Select></label>
+          }}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent>{['solid_round','concentric_layer','profile_offset','helical_wire','helical_tape','two_tape','explicit_profile','corrugated_shell','not_implemented'].map(value => <SelectItem key={value} value={value}>{capabilityNames[value] ?? value}</SelectItem>)}</SelectContent></Select></label>
           <label className="grid gap-1 text-xs text-ink-2"><span>材料引用</span><Select value={newComponentMaterial} onValueChange={value => setNewComponentMaterial(value ?? '')}><SelectTrigger className="w-full"><SelectValue placeholder="选择已登记材料" /></SelectTrigger><SelectContent>{view.entry.payload.materials.map(material => <SelectItem key={material.id} value={material.id}>{material.label} · {material.id}</SelectItem>)}</SelectContent></Select></label>
         </div>
         <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
@@ -271,6 +272,7 @@ export function ComponentsTab({ view }: Props) {
           <label className="grid gap-1 text-xs text-ink-2"><span>页码 / 条款</span><Input value={newComponentClause} onChange={event => setNewComponentClause(event.target.value)} placeholder="例如 4.2 / 第 8 页" /></label>
         </div>
         <label className="grid gap-1 text-xs text-ink-2"><span>来源文件 / 标准条款 / 图纸编号</span><Input value={newComponentSource} onChange={event => setNewComponentSource(event.target.value)} /></label>
+        {newComponentCapability === 'corrugated_shell' && <p className="text-xs text-ink-2">波纹护套必须填写 thickness、corrugation_depth、corrugation_pitch，单位均为 m；深度是峰谷径向差，不含壁厚，且不得超过节距的一半。二维断面显示波峰位置，轴向波纹由三维 BRep 表达。</p>}
         <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
           <label className="grid gap-1 text-xs text-ink-2"><span>尺寸（SI 单位 JSON）</span><Textarea rows={4} value={newComponentDimensions} onChange={event => setNewComponentDimensions(event.target.value)} /></label>
           <label className="grid gap-1 text-xs text-ink-2"><span>制造参数 JSON</span><Textarea rows={4} value={newComponentManufacturing} onChange={event => setNewComponentManufacturing(event.target.value)} /></label>
@@ -363,7 +365,7 @@ export function ComponentsTab({ view }: Props) {
       </section>}
       {assembly.revision > 1 && <section className="grid gap-2 rounded-lg border border-line p-3">
         <h4 className="text-sm font-semibold">发布为型号新版本</h4>
-        <p className="text-xs text-ink-2">将结构表可表达的尺寸变化提交给原型号校验流程，生成新的草稿版本；材料变化和结构表未覆盖的制造参数会明确拒绝，不会丢失组件修订。</p>
+        <p className="text-xs text-ink-2">将当前不可变组件装配完整写入新的型号草稿版本：材料、逐芯 SI 尺寸及制造参数一并保存；原版本与其计算结果保持不变。</p>
         <Input value={publishNote} onChange={event => setPublishNote(event.target.value)} placeholder="填写本次修改原因" />
         <div className="flex justify-end"><Button size="sm" onClick={() => publishMutation.mutate()} disabled={publishMutation.isPending || !publishNote.trim()}>
           {publishMutation.isPending ? '正在验证并发布…' : '验证并创建型号新版本'}

@@ -144,3 +144,28 @@ def test_assembly_allows_repeated_semantic_roles_at_distinct_source_layers():
         material_ids={"material/cu"}, core_ids={"core/1"})
     assert len(result) == 2
     assert {item.source_key for item in result} == {"layer:0", "layer:1"}
+
+
+
+def test_corrugated_sheath_component_capability_pins_manufacturing_dimensions():
+    definition = CableComponentDefinition(
+        component_id="component/corrugated-sheath", version="1.0.0", name="波纹铝护套",
+        family="metallic", semantic_role="metallic_sheath", geometry_capability="corrugated_shell",
+        material_ref="material/al", manufacturing={"form": "corrugated"},
+        source={"kind": "drawing", "reference": "DWG-CORR-01"},
+    )
+    registry = ComponentRegistry([definition])
+    instance = registry.snapshot(
+        "component/corrugated-sheath", "1.0.0",
+        instance_id="component-instance/common/sheath", target="common", source_key="common:1",
+        dimensions_m={"thickness": .001, "corrugation_depth": .001, "corrugation_pitch": .008},
+        manufacturing={"form": "corrugated"},
+    )
+    assert instance.dimensions_m["corrugation_pitch"] == .008
+    invalid = instance.model_copy(update={"dimensions_m": {
+        "thickness": .001, "corrugation_depth": .005, "corrugation_pitch": .008,
+    }})
+    with pytest.raises(ValueError, match="节距"):
+        invalid.__class__.model_validate(invalid.model_dump(mode="json"))
+
+

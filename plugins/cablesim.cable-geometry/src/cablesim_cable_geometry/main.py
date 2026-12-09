@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cablesim_sdk.cross_sections import core_profile, profile_radius, profiles_overlap
 
 PROTOCOL = 'cablesim.run/2'
-VERSION = '1.0.0'
+VERSION = '1.1.0'
 SCENE_VERSION = '1.0.0'
 RESIDENT = False
 SHAPE_CACHE = OrderedDict()
@@ -29,6 +29,19 @@ def positive(value, name, maximum):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= maximum:
         raise ValueError(name + '必须是范围内的正数')
     return float(value)
+
+
+def corrugation_dimensions(layer, name, inner_radius):
+    """Validate the peak-to-valley radial wave and axial pitch in SI units."""
+    depth = positive(layer.get('corrugation_depth'), name+'.corrugation_depth', .02)
+    pitch = positive(layer.get('corrugation_pitch'), name+'.corrugation_pitch', .2)
+    if pitch < .002:
+        raise ValueError(name+'.corrugation_pitch：波纹节距不得小于 2 mm')
+    if depth > pitch*.5:
+        raise ValueError(name+'.corrugation_depth：峰谷深度不得超过节距的一半')
+    if inner_radius <= 0:
+        raise ValueError(name+'：波纹金属护套必须具有正的同心内半径')
+    return depth, pitch
 
 
 def prepare(document, parameters):
@@ -65,8 +78,8 @@ def prepare(document, parameters):
     def stack(layers, field):
         if len(layers) > 16 or len({layer['role'] for layer in layers}) != len(layers):
             raise ValueError(field+'：每组最多 16 层，层角色不得重复')
-        if any(layer.get('form') == 'corrugated' for layer in layers):
-            raise ValueError(field+'：波纹层需专用轮廓，当前 CAD 未覆盖')
+        if any(layer.get('form') == 'corrugated' and layer.get('role') != 'metallic_sheath' for layer in layers):
+            raise ValueError(field+'：真实波纹 BRep 当前仅支持金属护套')
         return layers
 
     for core in cores:
@@ -87,13 +100,21 @@ def prepare(document, parameters):
         add('conductor',conductor['material'],0.,radius,conductor,target,profile)
         offset = 0.
         for layer in stack(core.get('layers',[]),cid+'.layers'):
-            inner_profile = core_profile(conductor,x,z,offset)
-            offset += positive(layer['thickness'],cid+'.'+layer['role']+'.thickness',.05)
+            previous_offset = offset
+            inner_profile = core_profile(conductor,x,z,previous_offset)
+            thickness = positive(layer['thickness'],cid+'.'+layer['role']+'.thickness',.05)
+            depth = 0.
+            if layer.get('form') == 'corrugated':
+                depth, _ = corrugation_dimensions(layer,cid+'.'+layer['role'],radius+previous_offset)
+                if profile['kind'] != 'circle':
+                    raise ValueError(cid+'.'+layer['role']+'：波纹金属护套当前要求圆形同心线芯')
+            offset = previous_offset + thickness + depth
             if profile['kind']=='sector' and (layer.get('form')=='wires' or layer.get('form')=='tape' and layer.get('tape_application')!='helical_overlap' and layer.get('overlap') is None):
                 raise ValueError(cid+'.'+layer['role']+'.form：扇形线芯的离散金属绕包轮廓尚未覆盖，请提供连续层或专用模型')
             target = {'scope':'core','core_id':cid,'role':layer['role']}
-            add(layer['role'],layer['material'],radius+inner_profile['offset'],radius+offset,layer,target,
-                core_profile(conductor,x,z,offset),inner_profile)
+            section_inner = core_profile(conductor,x,z,previous_offset+depth)
+            add(layer['role'],layer['material'],radius+previous_offset,radius+offset,layer,target,
+                core_profile(conductor,x,z,offset),section_inner)
         outer_profile = core_profile(conductor,x,z,offset)
         for other in core_profiles:
             if profiles_overlap(other,outer_profile):
@@ -102,14 +123,18 @@ def prepare(document, parameters):
     radius = max(profile_radius(profile) for profile in core_profiles)
     for index, layer in enumerate(stack(cable.get('common_layers',[]),'common_layers')):
         inner = radius
-        radius += positive(layer['thickness'],'common_layers.'+layer['role']+'.thickness',.05)
+        thickness = positive(layer['thickness'],'common_layers.'+layer['role']+'.thickness',.05)
+        depth = 0.
+        if layer.get('form') == 'corrugated':
+            depth, _ = corrugation_dimensions(layer,'common_layers.'+layer['role'],inner)
+        radius += thickness + depth
         profile = {'kind':'circle','x':0.,'z':0.,'radius':radius,'offset':0.}
         fill = layer['role']=='filler' and len(cores)>1 and index==0
         if layer['role']=='filler' and len(cores)>1 and not fill:
             raise ValueError('common_layers.filler：间隙填充必须位于公共层最内侧')
         add(layer['role'],layer['material'],0. if fill else inner,radius,layer,
             {'scope':'common','role':layer['role']},profile,
-            None if fill else {**profile,'radius':inner},core_profiles if fill else None)
+            None if fill else {**profile,'radius':inner+depth},core_profiles if fill else None)
     if radius > .25 or len(rows)>128:
         raise ValueError('电缆外径不得超过 0.5 m，CAD 结构层不得超过 128 层')
     for row in rows:
@@ -257,11 +282,44 @@ def helix(cq, radius, wire_radius, pitch, length, left=False):
     return body.intersect(clip)
 
 
+def corrugated_shell(cq, inner, thickness, depth, pitch, length):
+    """True OCCT surface-of-revolution BRep with constant radial wall thickness."""
+    if inner <= 0 or thickness <= 0 or depth <= 0 or pitch <= 0 or length <= 0:
+        raise ValueError('波纹护套的内半径、壁厚、深度、节距和长度必须为正数')
+    samples = max(48, int(math.ceil(length/pitch*32)))
+    if samples > 8192:
+        raise ValueError('波纹节距过小，实体轮廓采样超过 8192 点；请核对制造节距')
+    z_values = [length*i/samples for i in range(samples+1)]
+    def wave(z):
+        return depth*.5*(1+math.cos(2*math.pi*z/pitch))
+    outer_points = [(inner+thickness+wave(z),z) for z in z_values]
+    inner_points = [(inner+wave(z),z) for z in reversed(z_values)]
+    profile = (cq.Workplane('XZ').moveTo(*outer_points[0])
+        .spline(outer_points[1:], includeCurrent=True)
+        .lineTo(*inner_points[0])
+        .spline(inner_points[1:], includeCurrent=True)
+        .close())
+    body = profile.revolve(360,(0,0,0),(0,1,0)).val()
+    if not body.isValid() or not body.Solids():
+        raise ValueError('波纹护套 OCCT 旋转实体无效；请核对壁厚、节距和波纹深度')
+    return body
+
+
 def layer_shape(cq, row, length, proof=None):
     spec = row['construction']
     form = spec.get('form')
     inner, outer = row['inner_radius_m']*1000, row['outer_radius_m']*1000
     profile = row['section_profile']
+    if form == 'corrugated':
+        if row['role'] != 'metallic_sheath' or profile['outer']['kind'] != 'circle' or profile['holes']:
+            raise ValueError(row['entity']+'：波纹 BRep 仅支持无孔圆形同心金属护套')
+        thickness = positive(spec.get('thickness'),row['entity']+'.thickness',.05)*1000
+        depth = positive(spec.get('corrugation_depth'),row['entity']+'.corrugation_depth',.02)*1000
+        pitch = positive(spec.get('corrugation_pitch'),row['entity']+'.corrugation_pitch',.2)*1000
+        body = corrugated_shell(cq,inner,thickness,depth,pitch,length)
+        if proof is not None:
+            proof.append((body,1))
+        return body, '恒壁厚轴向周期波纹金属护套 · OCCT B-spline 旋转实体', True
     if profile['outer']['kind']=='sector' or profile['holes']:
         body = profile_solid(cq,profile['outer'],length)
         for hole in ([profile['inner']] if profile['inner'] else [])+profile['holes']:
@@ -366,7 +424,7 @@ def display_mesh(solid):
 def native_layer(cq, row, length, out, case_id, previous):
     reused = 0
     spec = row['construction']
-    dimensions = {k:spec.get(k) for k in ('form','wire_count','wire_diameter','lay_length','lay_direction','tape_width',
+    dimensions = {k:spec.get(k) for k in ('form','thickness','corrugation_depth','corrugation_pitch','wire_count','wire_diameter','lay_length','lay_direction','tape_width',
         'nominal_tape_thickness','tape_count','tape_application','tape_gap','overlap')}
     geometry_key = sha256(json.dumps(
         [VERSION, row['role'],row['inner_radius_m'],row['outer_radius_m'],length,dimensions,row['section_profile']],
