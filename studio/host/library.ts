@@ -5,7 +5,7 @@ import Database from 'better-sqlite3';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import type {
-  BuiltRow, Closure, ColumnMapping, Derivation, Issue, LibraryEntry, LibraryEvent, ProductResult, RatingCondition, RatingRow, ResultKind,
+  BuiltRow, Closure, ColumnMapping, Derivation, Issue, Layer, LibraryEntry, LibraryEvent, ProductResult, RatingCondition, RatingRow, ResultKind,
   ReviewState, SeriesDeclaration, SeriesSummary, SeriesView, SpecRow, SpecView, StructureValue, ValueRow, VersionHeader,
 } from '../shared/types.ts';
 import { REVIEW_NAMES } from '../shared/format.ts';
@@ -68,6 +68,31 @@ type MainstreamPack = keyof typeof MAINSTREAM_PACKS;
 const CAD_ONLY_PREFIX = 'rating.cad-only.';
 const CAD_ONLY_NOTE = '该规格是公开目录的低压结构草稿，目前仅供查看 CAD；未提供可用于载流量计算的模型。';
 interface RatingRestriction { digest: string; reason: string }
+const PEOPLE_AL_SCREEN = /^people-mv-8k7-15-yjlv(?:22)?-3c\.3x[0-9]+$/;
+const SCREEN_WARNING = 'CATALOGUE_SCREEN_R20_REQUIRED';
+const SCREEN_RECORD = 'rating.screen-r20.';
+type Screen = Layer & { longitudinal_r20?: number | null; longitudinal_resistance_basis?: string | null; longitudinal_resistance_frequency?: number | null; tape_application?: string };
+type ScreenEvidence = { digest: string; version: number; r20_ohm_km: number; unit: 'Ω/km'; source: string };
+
+function equivalentCopperScreens(entry: LibraryEntry): Screen[] | null {
+  const { cable_type, materials } = entry.payload;
+  if (entry.state !== 'public' || cable_type.construction !== 'three_core' || cable_type.cores.length !== 3
+      || cable_type.rating.u0 !== 8700 || cable_type.rating.u !== 15000
+      || cable_type.common_layers.some(layer => layer.role === 'metallic_screen')) return null;
+  const al = new Set(materials.filter(material => material.standard_kind === 'aluminium').map(material => material.id));
+  const cu = new Set(materials.filter(material => material.standard_kind === 'copper_bare').map(material => material.id));
+  const screens = cable_type.cores.map(core => {
+    if (!al.has(core.conductor.material)) return null;
+    const own = core.layers.filter(layer => layer.role === 'metallic_screen') as Screen[];
+    const screen = own[0];
+    return own.length === 1 && cu.has(screen.material) && screen.form === 'tape'
+      && screen.tape_application === 'helical_overlap' && Number.isFinite(screen.thickness) && screen.thickness > 0 ? screen : null;
+  });
+  if (screens.some(screen => !screen)) return null;
+  const valid = screens as Screen[];
+  return valid.every(screen => digest(screen) === digest(valid[0])) ? valid : null;
+}
+
 
 export class Library {
   db: Database.Database;
@@ -124,16 +149,90 @@ export class Library {
     return rows.map(row => this.#entry(row));
   }
 
-  /** The rating picker omits only the exact CAD-only inputs seeded by this software. */
+  /** The rating picker omits inputs that are explicitly blocked, including seeded descendants without exact screen evidence. */
   ratingEntries(): LibraryEntry[] {
-    const rows = this.db.prepare('select key, value from setting where key like ?').all(`${CAD_ONLY_PREFIX}%`) as { key: string; value: string }[];
-    const blocked = new Map(rows.map(row => [row.key.slice(CAD_ONLY_PREFIX.length), parse<RatingRestriction>(row.value)]));
-    return this.entries().filter(entry => blocked.get(entry.id)?.digest !== entry.content_sha256);
+    return this.entries().filter(entry => !this.ratingRestriction(entry));
+  }
+
+  #screenSeed(spec: string): RatingRestriction | null {
+    if (!PEOPLE_AL_SCREEN.test(spec)) return null;
+    const restriction = parse<RatingRestriction | null>(this.setting(CAD_ONLY_PREFIX + spec));
+    if (!restriction) return null;
+    const seed = this.#version(spec, 1);
+    if (seed.content_sha256 !== restriction.digest
+        || !parse<Issue[]>(seed.warnings).some(warning => warning.code === SCREEN_WARNING)) return null;
+    return restriction;
+  }
+
+  #screenRecordable(row: VersionRecord, entry: LibraryEntry): boolean {
+    return row.review === 'draft' && Boolean(this.#screenSeed(entry.id))
+      && this.#version(entry.id).number === row.number
+      && equivalentCopperScreens(entry) !== null;
+  }
+
+  #screenEvidence(spec: string, version: number): ScreenEvidence | null {
+    const current = parse<ScreenEvidence | null>(this.setting(`${SCREEN_RECORD}${spec}@${version}`));
+    return current?.version === version ? current : null;
   }
 
   ratingRestriction(entry: LibraryEntry): string | null {
+    const seeded = this.#screenSeed(entry.id);
+    if (seeded) {
+      const evidence = this.#screenEvidence(entry.id, Number(entry.version));
+      const value = evidence ? evidence.r20_ohm_km / 1000 : 0;
+      const screens = equivalentCopperScreens(entry);
+      if (evidence?.unit === 'Ω/km' && typeof evidence.source === 'string' && evidence.source.trim()
+          && typeof evidence.r20_ohm_km === 'number' && Number.isFinite(value)
+          && evidence.digest === entry.content_sha256 && evidence.digest === digest(entry.payload)
+          && String(evidence.version) === entry.version && value > 0 && screens?.every(screen =>
+            screen.longitudinal_r20 === value && screen.longitudinal_resistance_basis === 'dc'
+            && screen.longitudinal_resistance_frequency == null)) return null;
+      return seeded.reason;
+    }
     const restriction = parse<RatingRestriction | null>(this.setting(CAD_ONLY_PREFIX + entry.id));
     return restriction?.digest === entry.content_sha256 ? restriction.reason : null;
+  }
+
+  recordScreenR20(spec: string, version: number, r20_ohm_km: number, source: string, actor: string): { spec: string; version: number } {
+    source = source.trim();
+    const value = r20_ohm_km / 1000;
+    if (!source || source.length > 600 || !Number.isFinite(value) || value <= 0) {
+      throw new StudioError({ code: 'SCREEN_R20_INVALID', message: '请填写正的铜屏蔽实据直流电阻（Ω/km）和明确的资料出处。' }, 422);
+    }
+    return this.db.transaction(() => {
+      const latest = this.#version(spec);
+      if (latest.number !== version) throw new StudioError({ code: 'VERSION_CHANGED', message: '规格已产生新版本，请重新核对。' }, 409);
+      const entry = this.#entry(latest);
+      if (!this.#screenRecordable(latest, entry)) throw new StudioError({ code: 'SCREEN_R20_UNAVAILABLE',
+        message: '仅可在该随附人民电缆 8.7/15 kV 铝芯三芯规格的最新草稿补录，并须保有三个相同的铜带屏蔽。' }, 409);
+      const existing = this.#screenEvidence(spec, version);
+      if (existing?.digest === entry.content_sha256 && existing.r20_ohm_km === r20_ohm_km && existing.source === source) {
+        throw new StudioError({ code: 'SCREEN_R20_UNCHANGED', message: '铜屏蔽电阻和资料出处均未变化。' }, 409);
+      }
+      const payload = structuredClone(entry.payload);
+      const screens = equivalentCopperScreens({ ...entry, payload })!;
+      for (const screen of screens) {
+        screen.longitudinal_r20 = value;
+        screen.longitudinal_resistance_basis = 'dc';
+        delete screen.longitudinal_resistance_frequency;
+      }
+      const number = latest.number + 1;
+      const content_sha256 = digest(payload);
+      const evidence: ScreenEvidence = { digest: content_sha256, version: number, r20_ohm_km, unit: 'Ω/km', source };
+      const note = `每芯铜屏蔽纵向直流电阻 R₂₀：${r20_ohm_km} Ω/km；资料出处：${source}。工程师补录，未审核、未计算。`;
+      const catalogueSource = this.#entry(this.#version(spec, 1)).source;
+      this.#insertVersion(spec, number, 'draft', { ...entry, payload, content_sha256, source: `原始目录版本记录（含当时缺项）：${catalogueSource}\n本版补录：${note}` }, {
+        structure: parse(latest.structure), closure: parse(latest.closure), derivation: parse(latest.derivation),
+        warnings: [...parse<Issue[]>(latest.warnings).filter(warning => ![SCREEN_WARNING, 'CATALOGUE_SCREEN_GEOMETRY_UNCHANGED'].includes(warning.code)), {
+          code: 'CATALOGUE_SCREEN_GEOMETRY_UNCHANGED', path: '/cores/layers/metallic_screen',
+          message: '仅补录铜屏蔽纵向直流电阻，目录未提供的铜带带宽等几何资料未补齐。',
+        }], note,
+      }, actor);
+      this.setSetting(`${SCREEN_RECORD}${spec}@${number}`, JSON.stringify(evidence));
+      this.db.prepare('update series set updated = ? where id = (select series_id from spec where id = ?)').run(now(), spec);
+      this.#event(actor, 'version', `${spec}@${number}`, 'screen_r20_recorded', { from: version, r20_ohm_km, unit: evidence.unit, source });
+      return { spec, version: number };
+    }).immediate();
   }
 
   /** Explicit choices (including Agent actions) cannot route CAD-only drafts into a rating run. */
@@ -236,7 +335,7 @@ export class Library {
           this.#insertVersion(spec, 1, 'draft', { ...entry, ...(row.derivation.locked_reference && { reference_model: true }) },
             { structure: row.structure, closure: row.closure, derivation: row.derivation,
             warnings: row.warnings, note: reason ?? description }, actor);
-          // An independently revised structure has a new digest, so this limit does not accidentally follow it.
+          // Other seed limits are exact-digest; the targeted aluminium lineage also requires per-version screen evidence.
           if (reason) {
             this.setSetting(CAD_ONLY_PREFIX + spec, JSON.stringify({ digest: entry.content_sha256, reason } satisfies RatingRestriction));
             cadOnly++;
@@ -339,7 +438,7 @@ export class Library {
     return {
       series: summary, spec: { id: header.id, key: header.key, name: header.name, area_mm2: header.area_mm2 }, version, entry,
       structure: parse<StructureValue[]>(structure), closure: parse<Closure | null>(closure), derivation: parse<Derivation>(derivation),
-      warnings: parse<Issue[]>(warnings), results, versions, events, ...(restriction && { rating_restriction: restriction }),
+      warnings: parse<Issue[]>(warnings), results, versions, events, ...(this.#screenRecordable(row, entry) && { screen_r20_recordable: true as const }), ...(restriction && { rating_restriction: restriction }),
     };
   }
 

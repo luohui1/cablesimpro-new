@@ -53,7 +53,7 @@ export const NEXT_STEPS: Record<ReviewState, ReviewAction[]> = { draft: ['submit
 /** What a person did to a version or a series, as the trail words it. */
 const EVENT_LABELS: Record<string, string> = {
   created: '手工创建', imported: '导入结构表', seeded: '随软件提供', revised: '修改结构', submit: '提交审核', approve: '审核通过', publish: '发布',
-  return: '退回修改', exported: '生成规格书', computed: '计算与核对', rating_table: '载流量表写入规格', rating_table_failed: '载流量表写入失败', saved: '保存',
+  return: '退回修改', exported: '生成规格书', computed: '计算与核对', rating_table: '载流量表写入规格', rating_table_failed: '载流量表写入失败', saved: '保存', screen_r20_recorded: '录入铜屏蔽 R20',
 };
 export const eventLabel = (action: string) => EVENT_LABELS[action] ?? '其他操作';
 

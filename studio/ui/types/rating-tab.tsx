@@ -102,13 +102,26 @@ function Saved({ view }: { view: SpecView }) {
   </Disclosure>;
 }
 
-export function RatingTab({ view, onCompute, busy, onWorkbench }: { view: SpecView; onCompute: (() => void) | null; busy: boolean; onWorkbench: (() => void) | undefined }) {
-  if (view.rating_restriction) return <PropertyGroup title="此版本暂不支持载流量" aside={<Badge variant="outline">结构草稿</Badge>}>
-    <p className="m-0 text-sm text-ink">{view.rating_restriction}</p>
+function ScreenEvidence({ view }: { view: SpecView }) {
+  const saved = view.events.find(event => event.action === 'screen_r20_recorded' && event.object_id === view.version.id)?.detail;
+  const value = saved?.r20_ohm_km;
+  const source = saved?.source;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || typeof source !== 'string' || !source) return null;
+  return <PropertyGroup title="铜屏蔽纵向直流电阻" aside={<Badge variant="outline">20 °C</Badge>}>
+    <p className="m-0 text-sm font-medium tabular-nums">{value} Ω/km</p>
+    <p className="m-0 break-words text-xs text-ink-2">来源：{source}</p>
   </PropertyGroup>;
+}
+
+export function RatingTab({ view, onCompute, busy, onWorkbench, onRecordScreen }: { view: SpecView; onCompute: (() => void) | null; busy: boolean; onWorkbench: (() => void) | undefined; onRecordScreen?: () => void }) {
+  if (view.rating_restriction) return <><ScreenEvidence view={view} /><PropertyGroup title="此版本暂不支持载流量" aside={<Badge variant="outline">结构草稿</Badge>}>
+    <p className="m-0 text-sm text-ink">{view.rating_restriction}</p>
+    {onRecordScreen && <Button variant="outline" size="sm" className="mt-2 self-start" onClick={onRecordScreen}>录入屏蔽 R20</Button>}
+  </PropertyGroup></>;
   return <>
+    <ScreenEvidence view={view} />
     <PropertyGroup title="按敷设条件细算" aside={<Button variant="outline" size="sm" disabled={!onWorkbench} onClick={onWorkbench}><Icon name="calc/ampacity" data-icon="inline-start" />算载流量</Button>}>
-      <p className="m-0 text-sm text-ink">在工作台按实际敷设与环境条件校核。</p>
+      <p className="m-0 text-sm text-ink">{onWorkbench ? '在工作台按实际敷设与环境条件校核。' : '请回到最新版再进入工程校核。'}</p>
     </PropertyGroup>
     <ResultGate result={view.results.rating} name="基准载流量" onCompute={onCompute} busy={busy}><Reference view={view} /></ResultGate>
     <Saved view={view} />

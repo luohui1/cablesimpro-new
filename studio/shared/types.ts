@@ -511,6 +511,8 @@ export interface SpecView {
   derivation: Derivation;
   warnings: Issue[];
   rating_restriction?: string;
+  /** True only if the host can record evidence for this exact current aluminium version. */
+  screen_r20_recordable?: true;
   results: Partial<Record<ResultKind, ProductResult>>;
   versions: VersionHeader[];
   events: LibraryEvent[];

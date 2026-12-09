@@ -31,6 +31,7 @@ import { ORIGIN_MARK, ORIGIN_NAMES, originOf, rememberOpened, roleOfField, type 
 import { ParamsTab } from './params-tab';
 import { RatingTab } from './rating-tab';
 import { SectionFigure } from './section-figure';
+import { ScreenResistanceDialog } from './screen-resistance-dialog';
 
 const SolidView = lazy(() => import('./solid').then(module => ({ default: module.SolidView })));
 const route = getRouteApi('/library/$seriesId');
@@ -64,7 +65,7 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
 
   const mode = cad ? 'solid' : 'section';
   const [picked, setPicked] = useState<{ version: string; key: string } | null>(null);
-  const [dialog, setDialog] = useState<'revise' | null>(null);
+  const [dialog, setDialog] = useState<'revise' | 'screen-r20' | null>(null);
   const [sheet, setSheet] = useState<{ open: boolean; report: SpecificationReport | null }>({ open: false, report: null });
   const [review, setReview] = useState<ReviewAction | null>(null);
   /** The calculation this page started; any other that is running or failed is shown in a bar of its own. */
@@ -102,13 +103,16 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
   const running = compute.isPending || job.data?.state === 'running';
   // While the next size loads, the one before stays on screen; nothing may be done to it in the new one's name.
   const settled = Boolean(view) && !query.isPlaceholderData;
+  const canRecordScreen = settled && latest && !artifact && view?.screen_r20_recordable === true;
+  const openScreen = () => setDialog('screen-r20');
+  const hasScreenSource = view?.events.some(event => event.action === 'screen_r20_recorded' && event.object_id === view.version.id);
   const others = job.data?.state === 'running' && job.data.id !== mine;
   const failed = job.data?.state === 'failed' && job.data.series_id === seriesId;
 
   const openSpec = (id: string | undefined, number?: number) => void navigate({ to: '/library/$seriesId', params: { seriesId }, search: { ...(id ? { spec: id } : {}), ...(number ? { version: number } : {}), ...(cad ? { cad: true } : {}) } });
   const step = (offset: number) => { const next = rows[index + offset]; if (next) openSpec(next.id); };
   const toLibrary = () => void navigate({ to: '/library' });
-  const toWorkbench = () => { if (view) router.history.push(`/workbench?model=${encodeURIComponent(view.spec.id)}`); };
+  const toWorkbench = () => { if (view && settled && latest && !view.rating_restriction) router.history.push(`/workbench?model=${encodeURIComponent(view.spec.id)}`); };
 
   if (series.error) {
     return <TypeFrame at={{ kind: 'series', id: seriesId }}>
@@ -174,13 +178,18 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
           {running ? <Icon name="status/spinner" data-icon="inline-start" className="animate-spin motion-reduce:animate-none" /> : <Icon name="run/run" data-icon="inline-start" />}
           {running ? (job.data?.state === 'running' ? `${others ? '另一批计算中' : '计算中'} ${job.data.done}/${job.data.total}` : '计算中') : '计算与核对'}
         </Button>}
-        {approximate && !view?.rating_restriction && <Button disabled={!settled} onClick={toWorkbench}><Icon name="run/run" data-icon="inline-start" />进入参考试算</Button>}
+        {approximate && !view?.rating_restriction && <Button disabled={!settled || !latest} onClick={toWorkbench}><Icon name="run/run" data-icon="inline-start" />进入参考试算</Button>}
       </>}
       primary={!approximate && <Button disabled={!settled} onClick={() => setDialog('revise')}><Icon name="action/edit" data-icon="inline-start" />修改结构</Button>} />
     {(others || failed) && job.data && <Toolbar end={job.data.state === 'running'
       ? <Button variant="outline" size="sm" disabled={stop.isPending || job.data.cancel_requested} onClick={() => stop.mutate()}>{job.data.cancel_requested ? '本批结束后停止' : '停止'}</Button> : undefined}>
       {failed ? <Icon name="status/error" className="text-error" /> : <Icon name="status/spinner" className="animate-spin motion-reduce:animate-none" />}
       <span className="text-sm text-ink">{failed ? `上一批计算没有算完：${job.data.error?.message ?? '原因不明'}` : `${job.data.title}，${job.data.done}/${job.data.total}`}</span>
+    </Toolbar>}
+
+    {canRecordScreen && <Toolbar end={<Button variant="outline" size="sm" onClick={openScreen}>{hasScreenSource ? '更正屏蔽 R20' : '录入屏蔽 R20'}</Button>}>
+      <Icon name="status/info" className="text-ink-2" />
+      <span className="text-sm text-ink">{hasScreenSource ? '这一版已记录铜屏蔽电阻和来源；更正另存草稿。' : '这一版缺少有来源的铜屏蔽直流电阻记录。补录后仍须按工况预检。'}</span>
     </Toolbar>}
     {view && !latest && <Toolbar end={<Button variant="outline" size="sm" onClick={() => openSpec(activeId)}>回到最新版</Button>}>
       <Icon name="status/info" className="text-ink-2" />
@@ -225,7 +234,7 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
         {view ? <>
           <TabsContent value="params" className="min-h-0 overflow-auto"><ParamsTab view={view} structureDetails={structureDetails} onCompute={latest && !approximate ? () => compute.mutate() : null} busy={running || !settled} /></TabsContent>
           <TabsContent value="check" className="min-h-0 overflow-auto"><ChecksTab view={view} onCompute={latest && !approximate ? () => compute.mutate() : null} busy={running || !settled} /></TabsContent>
-          <TabsContent value="rating" className="min-h-0 overflow-auto"><RatingTab view={view} onCompute={latest && !approximate ? () => compute.mutate() : null} busy={running || !settled} onWorkbench={settled ? toWorkbench : undefined} /></TabsContent>
+          <TabsContent value="rating" className="min-h-0 overflow-auto"><RatingTab view={view} onCompute={latest && !approximate ? () => compute.mutate() : null} busy={running || !settled} onWorkbench={settled && latest ? toWorkbench : undefined} onRecordScreen={canRecordScreen ? openScreen : undefined} /></TabsContent>
           <TabsContent value="files" className="min-h-0 overflow-auto">
             <FilesTab view={view} latest={latest} frozen={!settled} onVersion={number => openSpec(activeId, number)} onReview={setReview} onPreview={report => setSheet({ open: true, report })} />
           </TabsContent>
@@ -234,6 +243,11 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
     ]} />
     {view && <>
       <ReviseDialog view={view} latest={latest} open={dialog === 'revise'} onOpenChange={open => setDialog(open ? 'revise' : null)} onRevised={() => { setDialog(null); openSpec(activeId); }} />
+      {dialog === 'screen-r20' && canRecordScreen && <ScreenResistanceDialog view={view} onClose={() => setDialog(null)} onDone={number => {
+        setDialog(null);
+        void queryClient.invalidateQueries({ queryKey: ['library'] });
+        openSpec(view.spec.id, number);
+      }} />}
       <ReviewDialog view={view} action={review} onClose={() => setReview(null)} />
       <SheetDialog view={view} open={sheet.open} report={sheet.report} onOpenChange={open => setSheet(current => ({ ...current, open }))} onReport={report => setSheet({ open: true, report })} />
     </>}

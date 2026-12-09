@@ -38,7 +38,7 @@ test('all packaged specifications have readable exact structures; rating and CAD
     const cad = await request<CadCoverageEntry[]>('/api/cad-coverage');
     const cadBySpec = new Map(cad.map(row => [row.spec, row]));
     const restricted = { low: 0, aluminium: 0, filler: 0 };
-    let drafts = 0, bundled = 0;
+    let drafts = 0, bundled = 0, screenRecordable = 0;
     const specs = new Set<string>();
     for (const series of all) {
       const detail = await op<SeriesView>('library.series.get', { series: series.id });
@@ -60,6 +60,7 @@ test('all packaged specifications have readable exact structures; rating and CAD
         assert.equal(drawing.rings.filter(ring => ring.role === 'conductor').length, v.entry.summary.cores, row.id);
         assert.ok(v.entry.source.length > 0);
         assert.equal(row.rating_restriction, v.rating_restriction);
+        if (v.screen_r20_recordable) screenRecordable++;
         assert.equal(candidates.has(row.id), !row.rating_restriction);
         assert.equal(cadBySpec.get(row.id)?.version, row.version);
         assert.equal(row.ampacity_a, null);
@@ -87,6 +88,7 @@ test('all packaged specifications have readable exact structures; rating and CAD
     }
     assert.deepEqual([specs.size, drafts, bundled], [86, 70, 16]);
     assert.deepEqual(restricted, { low: 24, aluminium: 22, filler: 1 });
+    assert.equal(screenRecordable, 22, 'only the supported aluminium specs have the recording entry');
     assert.deepEqual(Object.fromEntries([...Map.groupBy(cad, row => row.status)].map(([key, rows]) => [key, rows.length])),
       { reference_verified: 18, unverified: 64, missing_inputs: 3, unsupported: 1 });
     assert.ok(candidates.has('public.qifan.yjlw03-110kv-800'));

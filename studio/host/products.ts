@@ -449,6 +449,15 @@ export function productOperations(studio: Studio): Operation[] {
       card: (params: { series: string; specs?: string[] }): CardRef => ({ kind: 'check', series: params.series, ...(params.specs ? { specs: params.specs } : {}), href: `/library/${params.series}` }),
       notes: (_params: unknown, result: CheckFailures) => [`通过 ${result.counts.passed} 项，不通过 ${result.counts.failed} 项，缺项 ${result.counts.missing} 项`,
         ...(result.not_checked.length ? [`${result.not_checked.length} 个规格还没有核对结果`] : [])] },
+    { id: 'library.screen-r20.record', title: '补录铜屏蔽直流电阻', kind: 'write', human_only: true,
+      parameters: obj({ spec: str({ minLength: 1, maxLength: 140 }), version: int({ minimum: 1 }),
+        r20_ohm_km: num({ exclusiveMinimum: 0 }), source: str({ minLength: 1, maxLength: 600 }) }),
+      description: '按工程师确认的资料给每芯铜屏蔽补录 20 °C 纵向直流电阻，创建未审核草稿；不运行或发布。',
+      execute: async (params: { spec: string; version: number; r20_ohm_km: number; source: string }, context) => {
+        const saved = library.recordScreenR20(params.spec, params.version, params.r20_ohm_km, params.source, actor(context));
+        studio.emit({ type: 'library', series_id: library.specView(saved.spec, saved.version).series.id });
+        return saved;
+      } },
     { id: 'library.revise', tool: 'revise_spec', title: '修改结构', kind: 'write',
       parameters: obj({ spec: str({ description: '规格标识' }), version: opt(int({ minimum: 1, description: '基于的版本号；缺省为最新版' })),
         values: map(num({ exclusiveMinimum: 0 }), { description: '要改的结构值：键取自 get_spec 的结构表（origin 为 table 的项），数值用结构表的单位' }),
