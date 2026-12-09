@@ -29,6 +29,7 @@ class Settings:
     ai_max_input_tokens: int
     ai_max_output_tokens: int
     slurm_profile: str
+    hpc_worker_concurrency: int
     default_plan: str
     default_quotas: dict[str, tuple[Decimal, str]]
     auto_create_schema: bool
@@ -41,7 +42,7 @@ class Settings:
             if item.strip()
         )
         return cls(
-            database_url=os.getenv("CABLESIM_DATABASE_URL", "sqlite:///./.data/control-plane.sqlite"),
+            database_url=os.getenv("CABLESIM_DATABASE_URL", "sqlite:///./control-plane.sqlite"),
             oidc_issuer=os.getenv("CABLESIM_OIDC_ISSUER", "").rstrip("/"),
             oidc_audience=os.getenv("CABLESIM_OIDC_AUDIENCE", ""),
             oidc_jwks_url=os.getenv("CABLESIM_OIDC_JWKS_URL", ""),
@@ -52,12 +53,16 @@ class Settings:
             ai_max_input_tokens=_integer("CABLESIM_AI_MAX_INPUT_TOKENS", 8192, 1),
             ai_max_output_tokens=_integer("CABLESIM_AI_MAX_OUTPUT_TOKENS", 4096, 1),
             slurm_profile=os.getenv("CABLESIM_SLURM_PROFILE", ""),
+            hpc_worker_concurrency=_integer("CABLESIM_HPC_WORKERS", 2, 1),
             default_plan=os.getenv("CABLESIM_DEFAULT_PLAN", "starter"),
             default_quotas={
                 "ai_requests": (Decimal(os.getenv("CABLESIM_STARTER_AI_REQUESTS", "1000")), "request"),
                 "ai_input_tokens": (Decimal(os.getenv("CABLESIM_STARTER_AI_INPUT_TOKENS", "1000000")), "token"),
                 "ai_output_tokens": (Decimal(os.getenv("CABLESIM_STARTER_AI_OUTPUT_TOKENS", "250000")), "token"),
                 "hpc_core_hours": (Decimal(os.getenv("CABLESIM_STARTER_HPC_CORE_HOURS", "0")), "core_hour"),
+                "hpc_gpu_hours": (Decimal(os.getenv("CABLESIM_STARTER_HPC_GPU_HOURS", "0")), "gpu_hour"),
+                "hpc_memory_gb_hours": (Decimal(os.getenv("CABLESIM_STARTER_HPC_MEMORY_GB_HOURS", "0")), "gb_hour"),
+                "storage_gb_days": (Decimal(os.getenv("CABLESIM_STARTER_STORAGE_GB_DAYS", "0")), "gb_day"),
             },
             auto_create_schema=os.getenv("CABLESIM_AUTO_CREATE_SCHEMA", "").lower() in ("1", "true", "yes"),
         )

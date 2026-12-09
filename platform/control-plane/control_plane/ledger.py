@@ -204,3 +204,19 @@ def adjust(session, *, tenant_id, resource, unit, delta, idempotency_key, actor_
     session.add(event)
     session.flush()
     return event
+
+
+def ensure_account(session, *, tenant_id, resource, unit):
+    """Create a zero-balance account so later plan grants have a stable target."""
+    account = session.scalar(select(QuotaAccount).where(
+        QuotaAccount.owner_type == "tenant", QuotaAccount.owner_id == tenant_id,
+        QuotaAccount.resource == resource,
+    ).with_for_update())
+    if account is None:
+        account = QuotaAccount(owner_type="tenant", owner_id=tenant_id, tenant_id=tenant_id,
+                               resource=resource, unit=unit, granted=Decimal("0"))
+        session.add(account)
+        session.flush()
+    elif account.unit != unit:
+        raise ValueError("quota unit cannot change after account creation")
+    return account

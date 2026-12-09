@@ -51,6 +51,7 @@ def provision_user(session, claims: dict, settings: Settings) -> User:
     session.flush()
     session.add(Membership(tenant_id=tenant.id, user_id=user.id, role="org_admin"))
     for resource, (value, unit) in settings.default_quotas.items():
+        ledger.ensure_account(session, tenant_id=tenant.id, resource=resource, unit=unit)
         if value > 0:
             ledger.grant(session, tenant_id=tenant.id, resource=resource, unit=unit, value=value,
                 idempotency_key=f"provision:{tenant.id}:{resource}", reason="初始计划自动分配",

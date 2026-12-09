@@ -44,6 +44,8 @@ class OpenAICompatibleProvider:
         if response.status_code != 200:
             raise ProviderError(502 if response.status_code >= 500 else response.status_code,
                                 f"AI provider returned HTTP {response.status_code}")
+        if len(response.content) > 8 * 1024 * 1024:
+            raise ProviderError(502, "AI provider response exceeded the 8 MiB limit")
         try:
             payload = response.json()
         except ValueError:

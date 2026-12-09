@@ -1,26 +1,27 @@
 # CableSimPro Control Plane
 
-A separate multi-tenant service. It does not turn the local-only Cable Studio host into a public multi-tenant server.
+A separately deployed, multi-tenant resource platform. It does not expose the local-only Cable Studio host as a public multi-tenant service. The web app uses React, TypeScript, Vite, Tailwind CSS 4 and shadcn/ui (Base UI / base-nova component style).
 
-## Foundation
+## Delivered foundation
 
-- OIDC JWT signature, issuer, audience, expiry and verified-email validation.
-- First-login provisioning: a verified identity receives a personal organization, server-selected default plan and initial quota grants.
-- Organization memberships, role-gated invitations and tenant-scoped reads.
-- Database-backed quota ledger with grant / reserve / settle / release / adjust events, idempotency keys and atomic conditional updates.
-- OpenAI-compatible server-side proxy with model allowlisting, pre-call reservation and provider-reported usage settlement.
-- Explicit Slurm profile status and real SSH/Sinfo connectivity check. The adapter exposes allowlisted Slurm operations to trusted workers only.
-- PostgreSQL is the production database. SQLite is for local development and focused tests.
+- OIDC JWT verification (signature/JWKS, issuer, audience, expiry, verified email); browser login uses Authorization Code + PKCE through `oidc-client-ts`.
+- First-login provisioning: server creates a personal organization, applies the server-selected plan and grants initial quotas. Invitations add verified identities to another organization.
+- Tenant-scoped organization memberships and role checks (`org_admin`, `project_admin`, `member`).
+- SQLAlchemy data model and Alembic migration for tenants, users, memberships, invitations, tasks, quota accounts and ledger events.
+- Database-backed grant/reserve/settle/release/adjust ledger. Conditional SQL updates and idempotency keys protect reservations from overspend; quota balances are derived from ledger-backed account state.
+- OpenAI-compatible server proxy with server-side model allowlist and API key, pre-call request/token reservation, provider usage settlement, and explicit `succeeded_usage_unknown` when the provider omits usage.
+- HPC task queue reuses CableSimPro's existing frozen plugin runtime and `HpcExecutor` / Slurm transport. Only plugin/capability allowlisted in the administrator profile can be scheduled. A configurable worker pool (`CABLESIM_HPC_WORKERS`) persists task state, resumes deterministic run identities after an uncertain disconnect, and settles from Slurm CPU seconds when available.
+- Dashboard pages for organization members, quota balances/adjustments, ledger audit, task execution, provider/Slurm status and 30-day usage trends. Charts are based on saved ledger/task data; missing integration data is shown as unavailable rather than mocked.
+- Docker Compose deployment with PostgreSQL, API migrations, Vite-built frontend and Nginx same-origin API proxy.
 
-## Not yet production-complete
+## Important integration boundaries
 
-- OIDC authorization-code callback, PKCE, refresh-token rotation and logout/session revocation.
-- Alembic migrations and PostgreSQL concurrency integration test in deployment CI.
-- Slurm worker integration with existing frozen CableSimPro batch/solver submission pipeline; no client-provided shell scripts are accepted.
-- Streaming/cancellation for AI, provider fallback and production Secret Manager integration.
-- Admin/member dashboard, audit export, backup/restore and operational alerting.
-
-Do not present any external service as connected until its credentials, service and verification evidence exist.
+The service is deployable but cannot authenticate users, call an AI provider or submit to a private cluster until the operator supplies valid external configuration:
+- OIDC access tokens must be signed JWTs whose audience is `CABLESIM_OIDC_AUDIENCE`; the issuer must include a verified email claim.
+- The OIDC SPA application must register the exact `VITE_OIDC_REDIRECT_URI` and post-logout URL. PKCE is handled by the browser OIDC client. Access-token revocation and user lifecycle remain controlled by the identity provider.
+- AI API keys are server-only environment secrets. Configure a model allowlist. Pricing/cost analytics are intentionally not shown until a real provider price table is configured.
+- `CABLESIM_SLURM_PROFILE` must point to an administrator-managed profile compatible with `backend/kernel/hpc_executor.py` and `backend/kernel/batch_slurm.py`, including `ssh_alias`, `partition`, `remote_root`, `python`, `remote_plugins` and/or `remote_capabilities`. SSH keys and the profile must never be committed.
+- Slurm jobs run through the existing sealed plugin/runtime pipeline. The API never accepts client shell scripts or arbitrary remote commands. GPU, memory-hour and storage metering require corresponding scheduler/accounting support and are not reported as measured until implemented.
 
 ## Local development
 
@@ -34,8 +35,30 @@ export CABLESIM_AUTO_CREATE_SCHEMA=1
 uvicorn control_plane.app:app --host 127.0.0.1 --port 8300
 ```
 
-Without valid OIDC and provider configuration, protected APIs reject unauthenticated requests and health reports the integrations as not configured.
+In another terminal:
 
-## Production
+```sh
+cd platform/control-plane/web
+npm install
+VITE_OIDC_AUTHORITY=https://identity.example.com/ \
+VITE_OIDC_CLIENT_ID=cablesim-control-center \
+VITE_OIDC_REDIRECT_URI=http://127.0.0.1:8301/auth/callback \
+VITE_OIDC_AUDIENCE=cablesim-control-plane npm run dev
+```
 
-Set CABLESIM_DATABASE_URL to PostgreSQL, configure OIDC issuer/audience/JWKS URL, AI provider base URL/model/API key, and an administrator-managed Slurm profile. Do not expose the service until TLS, reverse-proxy limits, secrets, migrations, backups and monitoring are configured.
+Register the local callback URL with the OIDC provider. The API and browser must agree on the audience.
+
+## Production deployment
+
+```sh
+cd platform/control-plane
+cp .env.example .env
+# Fill every OIDC/AI/Slurm value and replace all example secrets.
+docker compose -f compose.yaml up --build -d
+```
+
+The compose stack listens on port 8080. Configure TLS at the ingress/reverse proxy and restrict access to the admin surface. PostgreSQL migrations run before the API starts. Backups, secret rotation, alert delivery, rate-limit policy and production incident response must be connected to the operator's infrastructure before public launch.
+
+## Validation
+
+Focused SQLite ledger tests live in `tests/test_ledger.py`. The PR must run the dedicated control-plane CI for Python contracts and frontend TypeScript/Vite build. A successful CI build does not substitute for OIDC, Provider or Slurm live integration checks.

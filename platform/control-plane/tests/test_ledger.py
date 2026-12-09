@@ -65,3 +65,42 @@ def test_release_returns_reserved_quota(session):
     account = db.scalar(select(QuotaAccount).where(QuotaAccount.resource == "ai_requests"))
     assert account.reserved == Decimal("0E-8") and account.consumed == Decimal("0E-8")
     assert db.scalar(select(LedgerEvent).where(LedgerEvent.event_type == "release")) is not None
+
+
+def test_concurrent_reservations_never_exceed_grant(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    database = tmp_path / "quota.sqlite"
+    engine = create_engine(f"sqlite:///{database}", connect_args={"check_same_thread": False, "timeout": 30})
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(engine, expire_on_commit=False)
+    with factory() as db:
+        tenant = Tenant(id=new_id(), name="concurrency", plan_code="test")
+        db.add(tenant)
+        db.flush()
+        tenant_id = tenant.id
+        grant(db, tenant_id=tenant_id, resource="hpc_core_hours", unit="core_hour", value=5,
+              idempotency_key="grant:concurrency", reason="test")
+        db.commit()
+
+    def attempt(index):
+        with factory() as db:
+            try:
+                reserve(db, tenant_id=tenant_id, user_id=None, resource="hpc_core_hours", unit="core_hour",
+                        value=1, idempotency_key=f"reserve:concurrent:{index}", task_id=None)
+                db.commit()
+                return True
+            except QuotaExceeded:
+                db.rollback()
+                return False
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        outcomes = list(pool.map(attempt, range(10)))
+    with factory() as db:
+        account = db.scalar(select(QuotaAccount).where(QuotaAccount.resource == "hpc_core_hours"))
+        assert sum(outcomes) == 5
+        assert account.reserved == Decimal("5.00000000")
+        assert account.reserved + account.consumed <= account.granted
+    engine.dispose()
