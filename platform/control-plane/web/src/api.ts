@@ -1,7 +1,7 @@
 import { useAuth } from "./auth";
 
 export type QuotaAccount = { resource: string; unit: string; granted: string; reserved: string; consumed: string; available: string };
-export type Overview = { organization: { id: string; name: string; plan: string }; members: number; tasks: number; failed_or_reconcile: number; quota: QuotaAccount[]; integrations: { oidc: string; ai: string; slurm: string }; model_registry: Array<{ id: string; provider: string; enabled: boolean; pricing: string }> };
+export type Overview = { organization: { id: string; name: string; plan: string }; members: number; tasks: number; failed_or_reconcile: number; quota: QuotaAccount[]; integrations: { oidc: string; ai: string; ocr: string; slurm: string }; model_registry: Array<{ id: string; provider: string; enabled: boolean; pricing: string }> };
 export type Member = { user_id: string; email: string; display_name: string; role: string; active: boolean; joined_at: string };
 export type Task = { id: string; kind: string; status: string; external_id: string | null; error_code: string | null; request: Record<string, unknown>; result: Record<string, unknown>; created_at: string; updated_at: string };
 export type HpcCatalog = { status: string; plugins: Array<{ plugin_id: string; version: string; capabilities: string[] }> };

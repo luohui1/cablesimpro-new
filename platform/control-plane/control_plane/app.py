@@ -305,6 +305,7 @@ def create_app(settings=None, *, engine=None, start_worker=True):
                        "available": str(a.granted-a.reserved-a.consumed)} for a in accounts],
             "integrations": {"oidc": "configured" if settings.oidc_configured else "not_configured",
                 "ai": "configured" if settings.ai_configured else "not_configured",
+                "ocr": "configured" if settings.ocr_configured else "not_configured",
                 "slurm": scheduler.configuration()["status"]},
             "model_registry": [{"id": model, "provider": "openai-compatible", "enabled": settings.ai_configured,
                 "pricing": "not_configured"} for model in settings.ai_allowed_models]}
@@ -819,10 +820,12 @@ def create_app(settings=None, *, engine=None, start_worker=True):
         task = session.scalar(select(Task).where(Task.id == task_id, Task.tenant_id == context.tenant.id))
         if task is None:
             raise HTTPException(404, "task not found")
-        if task.kind != "ai" or task.status != "reconciliation_required":
-            raise HTTPException(409, "AI task is not waiting for usage reconciliation")
+        if task.kind not in ("ai", "ocr") or task.status != "reconciliation_required":
+            raise HTTPException(409, "AI or OCR task is not waiting for usage reconciliation")
         reservation = task.request_metadata.get("quota_reservation") or {}
-        units = {"ai_requests": "request", "ai_input_tokens": "token", "ai_output_tokens": "token"}
+        units = {"ai_requests": "request"}
+        if task.kind == "ai":
+            units.update({"ai_input_tokens": "token", "ai_output_tokens": "token"})
         try:
             for resource, unit in units.items():
                 value = Decimal(reservation[resource])
@@ -838,7 +841,7 @@ def create_app(settings=None, *, engine=None, start_worker=True):
             task.error_code = "AI_USAGE_UNKNOWN" if body.decision == "charge_reserved" else "AI_PROVIDER_UNCONFIRMED"
             task.result_metadata = {**task.result_metadata, "reconciliation": body.decision}
             session.add(AuditEvent(tenant_id=context.tenant.id, actor_id=context.user.id,
-                action="ai.usage_reconciled", target_type="task", target_id=task_id,
+                action=f"{task.kind}.usage_reconciled", target_type="task", target_id=task_id,
                 event_metadata={"decision": body.decision}))
             session.commit()
         except Exception as exc:

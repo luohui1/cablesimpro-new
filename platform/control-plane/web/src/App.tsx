@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity, ArrowUpRight, BrainCircuit, Cable, ChartNoAxesCombined, Check,
-  ClipboardList, Cpu, Database, KeyRound, LayoutDashboard, LogOut, Menu, Network,
+  ClipboardList, Cpu, Database, FileText, KeyRound, LayoutDashboard, LogOut, Menu, Network,
   Plus, RefreshCw, Search, Server, ShieldCheck, Users, Wallet, X,
 } from "lucide-react";
 import {
@@ -44,6 +44,24 @@ function Status({ value }: { value: string }) {
     failed: "失败", not_configured: "未配置", unreachable: "连接失败", invalid_profile: "配置无效",
   };
   return <Badge variant={variants[value] || "secondary"}>{labels[value] || value}</Badge>;
+}
+
+function taskKindLabel(kind: string) {
+  switch (kind) {
+    case "ai": return "AI 对话请求";
+    case "ocr": return "OCR 识别";
+    case "hpc": return "超算作业";
+    default: return kind;
+  }
+}
+
+function taskKindBadge(kind: string) {
+  switch (kind) {
+    case "ai": return "AI";
+    case "ocr": return "OCR";
+    case "hpc": return "HPC";
+    default: return kind;
+  }
 }
 
 function Metric({ title, value, detail, icon: Icon, tone = "blue" }: {
@@ -89,7 +107,7 @@ function OverviewPage({ overview, analytics, tasks, onNavigate }: {
   return <div className="space-y-6">
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <Metric title="组织成员" value={formatNumber(overview.members)} detail="当前组织有效成员" icon={Users} />
-      <Metric title="累计任务" value={formatNumber(overview.tasks)} detail="AI 请求与超算作业" icon={ClipboardList} tone="violet" />
+      <Metric title="累计任务" value={formatNumber(overview.tasks)} detail="AI 请求、OCR 识别与超算作业" icon={ClipboardList} tone="violet" />
       <Metric title="AI 输入 Token" value={formatNumber(aiTokens)} detail="账本已结算用量" icon={BrainCircuit} tone="green" />
       <Metric title="超算可用核时" value={hpc ? formatNumber(hpc.available, 2) : "0"} detail="按组织额度实时计算" icon={Cpu} tone="amber" />
     </div>
@@ -120,6 +138,7 @@ function OverviewPage({ overview, analytics, tasks, onNavigate }: {
           {[
             { label: "身份认证 OIDC", value: overview.integrations.oidc, icon: KeyRound },
             { label: "AI Provider", value: overview.integrations.ai, icon: BrainCircuit },
+            { label: "OCR 识别", value: overview.integrations.ocr, icon: FileText },
             { label: "Slurm 超算", value: overview.integrations.slurm, icon: Server },
           ].map(item => <div key={item.label} className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3"><div className="rounded-lg bg-muted p-2"><item.icon className="size-4 text-muted-foreground" /></div><span className="text-sm font-medium">{item.label}</span></div>
@@ -134,7 +153,7 @@ function OverviewPage({ overview, analytics, tasks, onNavigate }: {
       <Card>
         <CardHeader className="flex-row items-center justify-between"><div><CardTitle>最近任务</CardTitle><CardDescription>组织内最近创建的任务</CardDescription></div><Button size="sm" variant="ghost" onClick={() => onNavigate("tasks")}>全部任务 <ArrowUpRight /></Button></CardHeader>
         <CardContent>
-          {latest.length ? <Table><THead><Tr><Th>任务</Th><Th>类型</Th><Th>状态</Th><Th>创建时间</Th></Tr></THead><TBody>{latest.map(task => <Tr key={task.id}><Td><span className="font-medium">{task.request.plugin_id ? String(task.request.plugin_id) : task.kind === "ai" ? "AI 对话请求" : "超算作业"}</span><p className="mt-0.5 font-mono text-[11px] text-muted-foreground">{task.id.slice(0, 8)}</p></Td><Td>{task.kind === "ai" ? "AI" : "HPC"}</Td><Td><Status value={task.status} /></Td><Td className="text-muted-foreground">{formatDate(task.created_at)}</Td></Tr>)}</TBody></Table> : <Empty title="还没有任务" description="AI 请求和超算任务将在这里留下可追溯的运行记录。" />}
+          {latest.length ? <Table><THead><Tr><Th>任务</Th><Th>类型</Th><Th>状态</Th><Th>创建时间</Th></Tr></THead><TBody>{latest.map(task => <Tr key={task.id}><Td><span className="font-medium">{task.request.plugin_id ? String(task.request.plugin_id) : taskKindLabel(task.kind)}</span><p className="mt-0.5 font-mono text-[11px] text-muted-foreground">{task.id.slice(0, 8)}</p></Td><Td>{taskKindBadge(task.kind)}</Td><Td><Status value={task.status} /></Td><Td className="text-muted-foreground">{formatDate(task.created_at)}</Td></Tr>)}</TBody></Table> : <Empty title="还没有任务" description="AI 请求、OCR 识别和超算任务将在这里留下可追溯的运行记录。" />}
         </CardContent>
       </Card>
       <Card>
@@ -339,13 +358,14 @@ function TasksPage({ tasks, onRefresh }: { tasks: Task[]; onRefresh: () => void 
     <Card>
       <CardHeader className="flex-row items-center justify-between"><div><CardTitle>任务执行记录</CardTitle><CardDescription>运行状态、外部作业编号及失败恢复</CardDescription></div><Button variant="outline" size="sm" onClick={onRefresh}><RefreshCw /> 刷新</Button></CardHeader>
       <CardContent>
-        {tasks.length ? <Table><THead><Tr><Th>任务</Th><Th>类型</Th><Th>状态</Th><Th>外部 ID</Th><Th>创建时间</Th><Th>操作</Th></Tr></THead><TBody>{tasks.map(task => <Tr key={task.id}><Td><span className="font-mono text-xs">{task.id.slice(0, 12)}</span>{task.error_code && <p className="text-xs text-destructive">{task.error_code}</p>}</Td><Td>{task.kind.toUpperCase()}</Td><Td><Status value={task.status} /></Td><Td className="font-mono text-xs">{task.external_id || "—"}</Td><Td className="text-muted-foreground">{formatDate(task.created_at)}</Td><Td><div className="flex flex-wrap gap-1">
+        {tasks.length ? <Table><THead><Tr><Th>任务</Th><Th>类型</Th><Th>状态</Th><Th>外部 ID</Th><Th>创建时间</Th><Th>操作</Th></Tr></THead><TBody>{tasks.map(task => <Tr key={task.id}><Td><span className="font-mono text-xs">{task.id.slice(0, 12)}</span>{task.error_code && <p className="text-xs text-destructive">{task.error_code}</p>}</Td><Td>{taskKindBadge(task.kind)}</Td><Td><Status value={task.status} /></Td><Td className="font-mono text-xs">{task.external_id || "—"}</Td><Td className="text-muted-foreground">{formatDate(task.created_at)}</Td><Td><div className="flex flex-wrap gap-1">
             {task.kind === "hpc" && ["queued", "running", "reconciliation_required"].includes(task.status) &&
               <Button size="sm" variant="ghost" onClick={() => cancelTask.mutate(task.id)} disabled={cancelTask.isPending}>取消作业</Button>}
-            {task.status === "reconciliation_required" ? task.kind === "hpc" ?
-              <Button size="sm" variant="outline" onClick={() => resume.mutate(task.id)} disabled={resume.isPending}>恢复超算对账</Button> :
-              <><Button size="sm" variant="outline" onClick={() => resolveAi.mutate({ id: task.id, decision: "charge_reserved" })} disabled={resolveAi.isPending}>按预留结算</Button><Button size="sm" variant="ghost" onClick={() => resolveAi.mutate({ id: task.id, decision: "release_reserved" })} disabled={resolveAi.isPending}>释放额度</Button></> : null}
-          </div></Td></Tr>)}</TBody></Table> : <Empty title="没有任务记录" description="通过 AI 代理或超算作业入口提交的任务会显示在这里。" />}
+            {task.status === "reconciliation_required" && task.kind === "hpc" &&
+              <Button size="sm" variant="outline" onClick={() => resume.mutate(task.id)} disabled={resume.isPending}>恢复超算对账</Button>}
+            {task.status === "reconciliation_required" && ["ai", "ocr"].includes(task.kind) &&
+              <><Button size="sm" variant="outline" onClick={() => resolveAi.mutate({ id: task.id, decision: "charge_reserved" })} disabled={resolveAi.isPending}>按预留结算</Button><Button size="sm" variant="ghost" onClick={() => resolveAi.mutate({ id: task.id, decision: "release_reserved" })} disabled={resolveAi.isPending}>释放额度</Button></>}
+          </div></Td></Tr>)}</TBody></Table> : <Empty title="没有任务记录" description="通过 AI 代理、OCR 或超算作业入口提交的任务会显示在这里。" />}
       </CardContent>
     </Card>
   </div>;
@@ -357,6 +377,7 @@ function IntegrationsPage({ overview, tenantId, isAdmin }: { overview?: Overview
   const rows = [
     { key: "oidc", name: "身份认证 / OIDC", icon: KeyRound, status: overview?.integrations.oidc || "not_configured", detail: "使用 Authorization Code + PKCE；服务端校验 JWT 签名、issuer、audience、有效期和已验证邮箱。", vars: "CABLESIM_OIDC_ISSUER / AUDIENCE / JWKS_URL" },
     { key: "ai", name: "AI Provider", icon: BrainCircuit, status: overview?.integrations.ai || "not_configured", detail: "OpenAI-compatible API；模型 allowlist、服务端密钥、额度预留、Provider usage 结算。", vars: "CABLESIM_AI_BASE_URL / MODEL / API_KEY / ALLOWED_MODELS" },
+    { key: "ocr", name: "OCR 识别", icon: FileText, status: overview?.integrations.ocr || "not_configured", detail: "Mistral-compatible OCR API；服务端密钥、幂等任务记录与请求额度结算。", vars: "CABLESIM_OCR_BASE_URL / MODEL / API_KEY" },
     { key: "slurm", name: "Slurm 超算集群", icon: Server, status: overview?.integrations.slurm || "not_configured", detail: "复用仓库现有冻结插件运行计划、SSH/SCP 传输、sbatch/sacct 核时回执。", vars: "CABLESIM_SLURM_PROFILE" },
   ];
   return <div className="space-y-4">

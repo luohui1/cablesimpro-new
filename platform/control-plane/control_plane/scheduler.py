@@ -60,7 +60,7 @@ class SlurmAdapter:
         except (OSError, ValueError, TypeError):
             return {"configured": True, "connected": False, "status": "invalid_profile"}
 
-    def _ssh(self, args: list[str], timeout=30) -> str:
+    def _ssh(self, args: list[str], timeout=90) -> str:
         cfg = self.configuration()
         if cfg["status"] != "configured":
             raise SchedulerNotConfigured("Slurm profile is not configured")
@@ -99,7 +99,7 @@ class SlurmAdapter:
         if cfg["status"] != "configured":
             return {"status": cfg["status"], "configured": cfg["configured"], "source": "slurm:squeue"}
         try:
-            payload = json.loads(self._ssh(["squeue", "--json"], timeout=45))
+            payload = json.loads(self._ssh(["squeue", "--json"], timeout=120))
             jobs = payload.get("jobs")
             if not isinstance(jobs, list):
                 raise ValueError("squeue JSON does not contain a jobs list")

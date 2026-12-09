@@ -285,9 +285,11 @@ def test_ocr_success_records_pages_and_settles_one_request(make_ai_app):
     with TestClient(app) as client:
         response = client.post("/v1/ai/ocr", headers=_auth_headers("ocr-success"), json=body)
         ready = client.get("/health/ready")
+        overview = client.get("/v1/admin/overview", headers={"Authorization": "Bearer test-token"})
     assert response.status_code == 200
     assert response.json() == provider_response
     assert ready.json()["ocr"] == "configured"
+    assert overview.json()["integrations"]["ocr"] == "configured"
     assert len(received) == 1
     assert received[0].url.path == "/v1/ocr"
     assert received[0].headers["authorization"] == "Bearer test-ocr-key"
@@ -308,7 +310,9 @@ def test_ocr_not_configured_returns_503(make_ai_app):
     body = {"document": {"type": "image_url", "image_url": "https://documents.test/image.png"}}
     with TestClient(app) as client:
         response = client.post("/v1/ai/ocr", headers=_auth_headers("ocr-unconfigured"), json=body)
+        overview = client.get("/v1/admin/overview", headers={"Authorization": "Bearer test-token"})
     assert response.status_code == 503
+    assert overview.json()["integrations"]["ocr"] == "not_configured"
     with app.state.sessions() as session:
         assert session.scalar(select(Task).where(Task.idempotency_key == "ocr-unconfigured")) is None
 
@@ -328,3 +332,25 @@ def test_ocr_provider_400_releases_reservation_and_fails_task(make_ai_app):
     assert task["error_code"] == "OCR_PROVIDER_ERROR"
     assert _quota_details(app, "ai_requests")[1:] == (Decimal("0E-8"), Decimal("0E-8"))
     assert _ledger_events(app, task["id"]) == [("ai_requests", "reserve", {}), ("ai_requests", "release", {})]
+
+
+def test_ocr_usage_can_be_resolved_from_the_task_center(make_ai_app):
+    app = make_ai_app()
+    app.state.ocr_provider.transport = httpx.MockTransport(lambda request: httpx.Response(500))
+    body = {"document": {"type": "document_url", "document_url": "https://documents.test/input.pdf"}}
+    with TestClient(app) as client:
+        failed = client.post("/v1/ai/ocr", headers=_auth_headers("ocr-reconcile"), json=body)
+    task = _task_details(app, "ocr-reconcile")
+    with TestClient(app) as client:
+        resolved = client.post(
+            f"/v1/tasks/{task['id']}/resolve-ai-usage",
+            headers={"Authorization": "Bearer test-token"},
+            json={"decision": "charge_reserved"},
+        )
+    assert failed.status_code == 502
+    assert task["status"] == "reconciliation_required"
+    assert resolved.status_code == 200
+    assert resolved.json()["status"] == "succeeded_usage_unknown"
+    assert _quota_details(app, "ai_requests")[1:] == (Decimal("0E-8"), Decimal("1.00000000"))
+    assert _quota_details(app, "ai_input_tokens")[1:] == (Decimal("0E-8"), Decimal("0E-8"))
+    assert _quota_details(app, "ai_output_tokens")[1:] == (Decimal("0E-8"), Decimal("0E-8"))
