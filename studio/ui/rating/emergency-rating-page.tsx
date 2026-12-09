@@ -54,7 +54,9 @@ function sameEmergencyThermalReference(a: EmergencyRatingRecord, b: EmergencyRat
     && a.input.steady_joule_rise_k === b.input.steady_joule_rise_k
     && JSON.stringify(a.input.rated_response) === JSON.stringify(b.input.rated_response)
     && a.input.response_source === b.input.response_source
-    && a.input.source === b.input.source;
+    && a.input.source === b.input.source
+    && a.run.plugin_version === b.run.plugin_version
+    && a.run.method_version === b.run.method_version;
 }
 
 function NumberField({ id, label, unit, value, onChange, placeholder }: {
