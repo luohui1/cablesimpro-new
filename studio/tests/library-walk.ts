@@ -11,6 +11,7 @@ import type { ProductCad } from '../shared/cad.ts';
 import type { LibraryJob, SeriesSummary, SeriesView, SpecificationReport, SpecView } from '../shared/types.ts';
 
 export async function walkLibrary(browser: Browser, base: string, home: string, out: string, probe: () => string[], problems: string[]) {
+  const importedPrefix = '浏览器走查：';
   const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
   page.on('pageerror', error => problems.push(`library page error: ${error.message}`));
   // A size that does not exist is asked for once on purpose, and the host answers it with a 404 the browser logs.
@@ -95,6 +96,9 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
         await capture('library-import-mapping');
       }
       await page.getByRole('button', { name: '填写系列声明' }).click();
+      // These imported drafts are independent of the same public catalogue already seeded by Studio.
+      const seriesName = page.getByRole('textbox', { name: '系列名称', exact: true });
+      await seriesName.fill(importedPrefix + await seriesName.inputValue());
       await page.getByText('我已核对系列声明、缺失尺寸及计算参数的来源。', { exact: true }).click();
       if (sheet === '表3 YJV22') {
         await page.getByText('绝缘与半导电层', { exact: true }).click();
@@ -106,11 +110,12 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
       if (sheet === '表3 YJV22') await capture('library-import-preview');
       const commitResponse = page.waitForResponse(response => response.url().endsWith('/api/ops/library.import.commit'));
       await page.getByRole('button', { name: /^确认导入 \d+ 个规格$/ }).click();
-      assert.equal((await commitResponse).status(), 200);
+      const committed = await commitResponse;
+      assert.equal(committed.status(), 200, await committed.text());
       await page.getByText(/^已导入 \d+ 个规格$/).waitFor();
       if (sheet !== '表3 YJV22') await page.getByRole('button', { name: '继续导入此文件的其他工作表' }).click();
     }
-    const list = (await op<SeriesSummary[]>('library.series')).filter(series => series.name.includes('人民电缆'));
+    const list = (await op<SeriesSummary[]>('library.series')).filter(series => series.name.startsWith(importedPrefix));
     assert.equal(list.reduce((sum, series) => sum + series.specs, 0), 35);
     console.log('imported: three series, 35 sizes');
 
@@ -125,14 +130,14 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
     // ---- The library: find a size, open it ----
     await page.goto(`${base}/library`);
     await title('型号库');
-    await page.getByRole('textbox', { name: '搜索型号库' }).fill('人民电缆');
+    await page.getByRole('textbox', { name: '搜索型号库' }).fill(importedPrefix);
     assert.equal(await page.locator('tr[data-group]').count(), 3, 'the search finds the three imported series');
     await page.getByRole('button', { name: '公开资料', exact: true }).click();
     assert.equal(await page.locator('tr[data-group]').count(), 3, 'all three are published tables');
     await page.getByRole('button', { name: '演示结构', exact: true }).click();
     await page.getByText('没有符合条件的规格').waitFor();
     await page.getByRole('button', { name: '清除筛选', exact: true }).click();
-    await page.getByRole('textbox', { name: '搜索型号库' }).fill('人民电缆集团 YJV22');
+    await page.getByRole('textbox', { name: '搜索型号库' }).fill(armoured.name);
     assert.equal(await page.locator('tr[data-group]').count(), 1);
     await page.getByRole('row', { name: /^3×240/ }).waitFor();
     assert.equal(await page.getByRole('row', { name: /^3×240/ }).getByText('第 1 版').count(), 1);
