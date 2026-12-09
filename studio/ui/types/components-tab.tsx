@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { ComponentAssembly, ComponentCatalog, ComponentGeometry, ComponentInstance } from '@shared/component-types';
 import type { SpecView } from '@shared/types';
@@ -8,6 +8,7 @@ import { CadViewport, download } from '@/components/product-cad';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { api } from '@/state/api';
 import { queryClient } from '@/state/queries';
 
@@ -36,6 +37,23 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : '操作失败，请查看服务端日志。';
 }
 
+const editableManufacturing = new Set(['wire_count', 'tape_count', 'overlap', 'lay_factor', 'tape_gap', 'reverse_binder_count', 'minimum_overlap']);
+const dimensionScale = (key: string) => key === 'nominal_area' ? 1e6 : 1000;
+function materializedCable(view: SpecView, assembly: ComponentAssembly | null) {
+  const cable = JSON.parse(JSON.stringify(view.entry.payload.cable_type)) as typeof view.entry.payload.cable_type;
+  if (!assembly) return cable;
+  for (const instance of assembly.instances) {
+    const core = instance.target === 'core' ? cable.cores.find(item => item.id === instance.core_id) : undefined;
+    const target = instance.semantic_role === 'conductor'
+      ? core?.conductor
+      : instance.target === 'core'
+        ? core?.layers.find(layer => layer.role === instance.semantic_role)
+        : cable.common_layers.find(layer => layer.role === instance.semantic_role);
+    if (target) Object.assign(target, instance.dimensions_m, instance.manufacturing, { material: instance.material_ref });
+  }
+  return cable;
+}
+
 export function ComponentsTab({ view }: Props) {
   const spec = view.spec.id;
   const version = view.version.number;
@@ -44,6 +62,8 @@ export function ComponentsTab({ view }: Props) {
   const [selectedInstance, setSelectedInstance] = useState<string | null>(null);
   const [isolated, setIsolated] = useState(false);
   const [cutaway, setCutaway] = useState(true);
+  const [draftDimensions, setDraftDimensions] = useState<Record<string, string>>({});
+  const [draftManufacturing, setDraftManufacturing] = useState<Record<string, string>>({});
   const assemblyQuery = useQuery({
     queryKey: assemblyKey,
     queryFn: () => api.op<ComponentAssembly | null>('components.assembly.get', { spec, version }),
@@ -71,20 +91,43 @@ export function ComponentsTab({ view }: Props) {
     mutationFn: (force: boolean) => api.op<ComponentGeometry>('components.geometry', { spec, version, force }),
     onSuccess: geometry => queryClient.setQueryData(geometryKey, geometry),
   });
+  const updateMutation = useMutation({
+    mutationFn: () => {
+      if (!assembly || !selected) throw new Error('请先选择一个组件实例。');
+      const dimensions_m = Object.fromEntries(Object.entries(draftDimensions).filter(([, value]) => value.trim() !== '')
+        .map(([key, value]) => [key, Number(value) / dimensionScale(key)]));
+      const manufacturing = Object.fromEntries(Object.entries(draftManufacturing).filter(([, value]) => value.trim() !== '')
+        .map(([key, value]) => [key, Number(value)]));
+      return api.op<ComponentAssembly>('components.assembly.update', { spec, version, expected_assembly_sha256: assembly.assembly_sha256,
+        updates: [{ instance_id: selected.instance_id, ...(Object.keys(dimensions_m).length ? { dimensions_m } : {}),
+          ...(Object.keys(manufacturing).length ? { manufacturing } : {}) }] });
+    },
+    onSuccess: next => {
+      queryClient.setQueryData(assemblyKey, next);
+      void queryClient.invalidateQueries({ queryKey: geometryKey });
+    },
+  });
   const assembly = assemblyQuery.data ?? null;
   const definitions = catalogQuery.data?.definitions ?? [];
   const definitionByKey = useMemo(() => new Map(definitions.map(item => [item.component_id + '@' + item.version, item])), [definitions]);
   const unsupported = assembly?.instances.filter(instance => definitionByKey.get(instance.component_id + '@' + instance.component_version)?.geometry_capability === 'not_implemented') ?? [];
   const selected = assembly?.instances.find(instance => instance.instance_id === selectedInstance) ?? null;
-  const geometry = geometryQuery.data ?? null;
+  const geometry = geometryQuery.data?.assembly_sha256 === assemblyQuery.data?.assembly_sha256 ? geometryQuery.data : null;
   const selectedLayer = geometry?.model.layers.find(layer => layer.component_instance_id === selectedInstance);
+  useEffect(() => {
+    if (!selected) { setDraftDimensions({}); setDraftManufacturing({}); return; }
+    setDraftDimensions(Object.fromEntries(Object.entries(selected.dimensions_m).map(([key, value]) => [key, String(value * dimensionScale(key))])));
+    setDraftManufacturing(Object.fromEntries(Object.entries(selected.manufacturing).filter(([key, value]) => editableManufacturing.has(key) && typeof value === 'number')
+      .map(([key, value]) => [key, String(value)])));
+  }, [selectedInstance, assembly?.assembly_sha256]);
   const dxf = useMemo(() => {
-    try { return { text: buildCableDxf(view.entry.payload.cable_type, view.entry.payload.materials, view.spec.name), error: null as string | null }; }
+    try { return { text: buildCableDxf(materializedCable(view, assembly), view.entry.payload.materials, view.spec.name), error: null as string | null }; }
     catch (error) { return { text: null as string | null, error: errorText(error) }; }
-  }, [view.entry.payload.cable_type, view.entry.payload.materials, view.spec.name]);
+  }, [view, assembly]);
   const fileBase = (view.spec.key + '_v' + version).replace(/[^A-Za-z0-9._-]/g, '_');
   const importError = importMutation.error ? errorText(importMutation.error) : null;
   const geometryError = geometryMutation.error ? errorText(geometryMutation.error) : null;
+  const updateError = updateMutation.error ? errorText(updateMutation.error) : null;
 
   if (assemblyQuery.isLoading) return <div className="p-4 text-sm text-ink-2">正在读取组件快照…</div>;
   if (assemblyQuery.error) return <Alert variant="destructive" className="m-4"><AlertTitle>组件库读取失败</AlertTitle><AlertDescription>{errorText(assemblyQuery.error)}</AlertDescription></Alert>;
@@ -132,6 +175,26 @@ export function ComponentsTab({ view }: Props) {
           </button>;
         })}
       </div>
+      {selected && <section className="grid gap-3 rounded-lg border border-line p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-semibold">组件参数编辑</h4><p className="mt-1 text-xs text-ink-2">保存会生成新的装配修订，不改写型号原版本。尺寸输入单位为 mm；标称截面积为 mm²。</p></div>
+          <Badge variant="outline">实例 {selected.instance_id}</Badge></div>
+        {Object.keys(draftDimensions).length > 0 && <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+          {Object.entries(draftDimensions).map(([key, value]) => <label key={key} className="grid gap-1 text-xs text-ink-2">
+            <span>{dimensionNames[key] ?? key} · {key === 'nominal_area' ? 'mm²' : 'mm'}</span>
+            <Input type="number" step="any" value={value} onChange={event => setDraftDimensions(current => ({ ...current, [key]: event.target.value }))} />
+          </label>)}
+        </div>}
+        {Object.keys(draftManufacturing).length > 0 && <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+          {Object.entries(draftManufacturing).map(([key, value]) => <label key={key} className="grid gap-1 text-xs text-ink-2">
+            <span>{key} · 制造参数</span>
+            <Input type="number" step="any" value={value} onChange={event => setDraftManufacturing(current => ({ ...current, [key]: event.target.value }))} />
+          </label>)}
+        </div>}
+        {updateError && <Alert variant="destructive"><AlertTitle>组件修订保存失败</AlertTitle><AlertDescription>{updateError}</AlertDescription></Alert>}
+        <div className="flex justify-end"><Button size="sm" onClick={() => updateMutation.mutate()} disabled={updateMutation.isPending || (!Object.keys(draftDimensions).length && !Object.keys(draftManufacturing).length)}>
+          {updateMutation.isPending ? '正在保存新修订…' : '保存为新组件修订'}
+        </Button></div>
+      </section>}
       <details className="rounded-md border border-line px-3 py-2 text-xs">
         <summary className="cursor-pointer font-medium">来源与不可变摘要</summary>
         <p className="mt-2 break-words text-ink-2">{assembly.source_reference}</p>

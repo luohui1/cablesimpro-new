@@ -1,44 +1,44 @@
-# 电缆结构组件库契约
+# 电缆结构组件库
 
-## 当前边界
+## 当前实现
 
-本模块新增 `cablesim_sdk/components.py`，提供可复用组件定义、版本锁定实例、来源与核验状态，以及装配引用校验。它是组件库的领域契约与内存注册表，不是 CAD 求解器、持久化服务或 Studio 页面。现有 `cablesim.domain/1`、CAD 插件和型号库保持兼容，没有把尚未完成的组件实例化伪装成已经接通。
+组件库已接入 Studio 型号工作区，采用独立的 SQLite 扩展表保存组件定义、装配修订和 CAD 工件索引，不修改既有型号库表结构。
 
-## 定义与实例
+- `cablesim_sdk/components.py`：版本化组件定义、实例、装配快照、来源/核验状态和规范化 SHA-256。
+- `studio/host/component-library.ts`：组件目录、型号版本导入、不可变装配修订、CAD 生成和工件校验操作。
+- `studio/shared/component-types.ts`：前后端组件契约；`studio/ui/types/components-tab.tsx`：型号工作区组件树、尺寸/制造参数编辑和 CAD 预览。
+- `studio/shared/component-dxf.ts`：受限 DXF 导出。当前只支持实心圆导体和连续圆形层，其他结构明确拒绝。
 
-- 定义标识由稳定的 `component_id` 与语义版本 `version` 组成；相同 ID 的不同版本并存，禁止覆盖已注册版本。
-- 实例保存 `component_id + component_version + definition_digest`，确保组件定义后续升级不会静默改变既有型号。
-- 材料引用必须明确指向 `material/*`；尺寸使用 SI（m），不提供无来源的默认厚度、直径、密度或制造参数。
-- 来源记录类型、文档修订、页码/条款与核验人；核验状态区分未核验、厂家数据、标准依据和工程师核验。
-- 装配实例明确属于某个 core 或公共层；校验材料、芯线引用、角色唯一性、版本存在和定义摘要。
+## 版本和来源
 
-## 首批语义目录
+- 组件定义由稳定 `component_id` 与语义版本组成；相同版本禁止覆盖。
+- 实例固定 `component_id + component_version + definition_digest`，并保存 SI 尺寸、制造参数、材料引用和来源。
+- 装配快照绑定型号 ID、型号版本、原型号内容 SHA-256 和线芯位置；更新参数只创建新的装配修订，不静默修改型号版本或既有修订。
+- CAD 工件绑定装配 SHA-256 和插件 manifest SHA-256；读取时重新校验工件摘要。
 
-`component_role_catalog()` 返回的是组件类型词汇表，不是可直接用于制造的零件数据。涵盖实心圆/扇形导体、导体屏蔽、绝缘、绝缘屏蔽、金属屏蔽、金属护套、填充、阻水、包带、内衬、隔离套、钢丝/钢带铠装和外护套。没有真实参数的角色不会被填入虚构尺寸或材料。
+## CAD 几何边界
 
-几何能力是显式声明：圆形实体、同心层、轮廓偏移、螺旋丝、螺旋带、双带、显式轮廓或未实现。特别是波纹护套、中空导体、分割导体内部细节等，仍由既有 CAD 插件的能力边界决定；本目录不会因注册了一个语义组件就声称能生成相应 BRep。
+Studio 复用 `cablesim.cable-geometry` 的 CadQuery/OpenCASCADE 实体和同源 STEP，不另造 CAD 内核。几何层按插件返回的 `source_target` 映射到稳定组件实例 UID，并写入 `component_regions`。不支持的构造必须拒绝，不用圆柱或名义包络冒充真实复杂几何。
 
-## Python API
+当前严格限制：
 
-```python
-from cablesim_sdk.components import (
-    CableComponentDefinition, ComponentRegistry, validate_component_assembly,
-)
+- 支持：实心圆导体、圆绞导体（有单丝根数/丝径/节距）、显式扇形轮廓、连续同心层、显式填充、螺旋丝层、双带间隙绕包。
+- 仅包络或未实现：紧压导体、分割导体、中空导体、波纹护套、搭盖绕包金属带、未指定构造的导体；组件 CAD 生成对这些结构拒绝。
+- DXF 当前仅输出真实支持的圆形同心边界；扇形、绞线、带绕包、波纹结构不导出 DXF。
+- 二维 DXF 不是完整制造图，不包含填充线、尺寸公差、绞合细节或材料加工标注。
 
-registry = ComponentRegistry([definition])
-instance = registry.snapshot(
-    definition.component_id, definition.version,
-    instance_id="component-instance/core-1/conductor",
-    target="core", core_id="core/1",
-)
-validated = validate_component_assembly(
-    registry, [instance],
-    material_ids={"material/cu"}, core_ids={"core/1"},
-)
-```
+## Studio 操作
 
-注册表当前是进程内对象。数据库持久化、Studio 操作/API、型号工作区装配 UI、截面/三维 CAD 的实例化映射、STEP/DXF 导出及插件封签集成，均需后续任务继续接通；不能把本次 SDK 契约当成这些闭环已完成。
+- `components.catalog`：读取角色目录和已注册组件定义。
+- `components.assembly.import`：从型号的精确版本建立初始组件快照。
+- `components.assembly.get`：读取该型号版本最新装配修订。
+- `components.assembly.update`：以 expected SHA-256 乐观锁创建新修订，只修改白名单尺寸/制造参数。
+- `components.geometry` / `components.geometry.get`：生成或读取绑定装配摘要的 CAD/STEP 工件。
 
-## 轻量检查
+## 尚未完成
 
-`tests/test_component_catalog.py` 覆盖版本不可变性、摘要锁定、缺失版本、角色/几何声明、SI 尺寸与装配引用。按项目轻测试策略，不运行全仓 pytest、原生 OCCT 求解或 UI E2E；这些尚未在本提交中执行。
+- 组件定义的人工创建/完整版本发布工作流，以及可选材料变更（当前实例材料保持原型号引用）。
+- 波纹护套真实参数化 BRep、中空导体、紧压/分割导体真实丝股模型。
+- DXF 对扇形/复杂多芯/真实螺旋截面及制造标注的支持。
+- 从组件装配修订发布成新的产品型号版本；目前组件修订与产品型号版本分开保存，几何预览/STEP 导出使用装配修订输入。
+- 原生 OCCT 实体有效性、STEP 往返和 Studio 前端集成测试尚未在本轮执行。

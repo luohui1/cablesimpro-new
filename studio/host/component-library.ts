@@ -370,7 +370,10 @@ function saveGeometry(studio: Studio, record: ComponentGeometry): ComponentGeome
 async function buildGeometry(studio: Studio, assembly: ComponentAssembly, entry: LibraryEntry): Promise<ComponentGeometry> {
   const definitions = new Map(listDefinitions(studio).map(item => [`${item.component_id}@${item.version}`, item]));
   const unsupported = assembly.instances.map(instance => ({ instance, definition: definitions.get(`${instance.component_id}@${instance.component_version}`) }))
-    .filter(item => !item.definition || item.definition.geometry_capability === 'not_implemented');
+    .filter(({ instance, definition }) => !definition || definition.geometry_capability === 'not_implemented'
+      || (instance.semantic_role === 'conductor' && !['solid_round', 'stranded_round', 'sectoral'].includes(String(instance.manufacturing.form)))
+      || (instance.manufacturing.form === 'tape' && (instance.manufacturing.tape_application !== 'single_gap' && instance.manufacturing.tape_application !== 'two_tape_gap'
+        || Number(instance.manufacturing.overlap ?? 0) > 0)));
   if (unsupported.length) {
     const names = unsupported.map(item => item.definition?.name ?? item.instance.component_id).join('、');
     fail('COMPONENT_GEOMETRY_UNSUPPORTED', `以下组件已登记但尚无真实 CAD 几何实现：${names}。未生成替代实体。`);
