@@ -178,7 +178,7 @@ def air_response(case,out):
                      operating['conductor_temperature_c']+273.15,'K'))
         rows.append(('x-cablesim.iec60287.temperature.margin','temperature_margin_k',
                      operating['temperature_margin_k'],'K'))
-    results=[{'key':key,'type':'quantity','entity':'circuit/air','status':'available','value':value,'unit':unit} for key,_,value,unit in rows]
+    results=[{'key':key,'type':'quantity','entity':'circuit/c1','status':'available','value':value,'unit':unit} for key,_,value,unit in rows]
     return {'results':results,'artifacts':[{'type':'x-cablesim.iec60287-air-rating','path':'output/'+name}],
             'warnings':[{'code':'IEC60287_AIR_SCOPE','message':'; '.join(result['limitations'])}],
             'evidence':{'headline':f"空气敷设允许电流 {rated['ampacity_a']:.1f} A；{rated['iterations']} 次迭代收敛",
