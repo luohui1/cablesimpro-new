@@ -130,7 +130,10 @@ def serve(root: Path, home: Path, port: int, *, open_browser: bool = True) -> in
     def terminate(_signum, _frame):
         raise KeyboardInterrupt
 
-    for signum in (signal.SIGINT, signal.SIGTERM):
+    signals = [signal.SIGINT, signal.SIGTERM]
+    if os.name == "nt":
+        signals.append(signal.SIGBREAK)
+    for signum in signals:
         previous[signum] = signal.signal(signum, terminate)
     try:
         url = wait_ready(process, port, home)

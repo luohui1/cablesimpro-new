@@ -15,7 +15,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import release_agent, release_native, release_node_runtime, release_python_runtime
 from scripts.build_release import payload_files, wheel_lock
-from scripts.release_support import FORMAT as RELEASE_FORMAT, MANIFEST, ROOT, digest, target, utf8_output
+from scripts.release_support import FORMAT as RELEASE_FORMAT, MANIFEST, ROOT, digest, safe_relative, target, utf8_output
 from scripts.studio_release_support import ENTRY, FORMAT, MAINTENANCE, METADATA, PRODUCT, verify_node_modules
 
 # catalogue_core currently lives under backend/; plugin seals can also refer to shared backend sources.
@@ -25,7 +25,7 @@ SUPPORT = ("run_studio_release.py", "studio_release_support.py", "release_suppor
 DATA_PREFIXES = ("studio/core/", "studio/skills/")
 
 
-def studio_sources(root: Path) -> tuple[list[str], set[str]]:
+def studio_sources(root: Path, *, evidence_files: list[str] | None = None) -> tuple[list[str], set[str]]:
     """Close both runnable entries, then include runtime Python/data and sealed plugin sources."""
     tracked = set(subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0"))
     local: set[Path] = set()
@@ -41,11 +41,38 @@ def studio_sources(root: Path) -> tuple[list[str], set[str]]:
     names.update("scripts/" + name for name in SUPPORT)
     names.add("studio/README.md")
     names.add("design/tokens.css")
+    for name in evidence_files or []:
+        safe_relative(name)
+        names.add(name)
     for name in sorted(names):
         path = root / name
         if name not in tracked or path.is_symlink() or not path.is_file():
             raise RuntimeError("Studio 发行源码必须是存在的 Git 跟踪普通文件：" + name)
     return sorted(names), bare
+
+
+def validation_sources(root: Path, node: Path) -> list[str]:
+    """Keep the method page's existing evidence available after extraction, without running it."""
+    script = (
+        "import { pathToFileURL } from 'node:url'; import { resolve } from 'node:path';"
+        "const root=process.argv[1];"
+        "const {readValidationEvidence}=await import(pathToFileURL(resolve(root,'studio/host/validation-evidence.ts')).href);"
+        "const index=readValidationEvidence(root);"
+        "const paths=index.plugins.flatMap(p=>p.capabilities.flatMap(c=>c.references.flatMap(r=>r.files.flatMap("
+        "f=>f.status==='available'?[f.path]:f.status==='ambiguous'?f.candidates:[]))));"
+        "console.log(JSON.stringify([...new Set(paths)].sort()));"
+    )
+    try:
+        result = subprocess.run([str(node), "--input-type=module", "-e", script, str(root.resolve())],
+                                cwd=root, env=release_node_runtime.isolated_environment(), capture_output=True,
+                                text=True, encoding="utf-8", timeout=60, check=True)
+        paths = json.loads(result.stdout)
+        if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
+            raise ValueError("Invalid evidence file index")
+        return paths
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        detail = error.stderr[-4000:] if isinstance(error, subprocess.CalledProcessError) else str(error)
+        raise RuntimeError("无法读取 Studio 方法页的本机证据文件，发行打包已停止：\n" + detail) from error
 
 
 def validate_ui(ui: Path) -> None:
@@ -57,7 +84,8 @@ def validate_ui(ui: Path) -> None:
 
 def bundle_studio(root: Path, staged: Path, *, ui: Path, node: Path) -> dict:
     validate_ui(ui)
-    sources, bare = studio_sources(root)
+    evidence_files = validation_sources(root, node)
+    sources, bare = studio_sources(root, evidence_files=evidence_files)
     studio = root / "studio"
     package = json.loads((studio / "package.json").read_text("utf-8"))
     lock_path = studio / "package-lock.json"
@@ -100,7 +128,7 @@ def bundle_studio(root: Path, staged: Path, *, ui: Path, node: Path) -> dict:
     release_agent.prune_installed_tree(installed / "node_modules")
     sqlite = verify_node_modules(node, installed)
     metadata = {"format": FORMAT, "entry": ENTRY, "maintenance": MAINTENANCE, "ui": "dist",
-                "source_files": sources, "dependencies": dependencies,
+                "source_files": sources, "evidence_files": evidence_files, "dependencies": dependencies,
                 "studio_lock_sha256": digest(lock_path), "locked_packages": len(derived["packages"]) - 1,
                 "runtime_probe": sqlite,
                 "install": "Locked production dependencies; only better-sqlite3 lifecycle rebuilt; "

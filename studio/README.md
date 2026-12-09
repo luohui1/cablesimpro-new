@@ -28,9 +28,9 @@ npm start         # http://127.0.0.1:8200/ ，只监听本机；首页是工作�
 
 ### 独立发行包
 
-`scripts/build_studio_release.py` 打包 Cable Studio 自身的界面、宿主、计算核心和维护命令。包内包含锁定的 Node.js、CPython、生产 Node 依赖和 Python wheelhouse；保留核心实际依赖的 `backend/kernel/catalogue_core/` 及封签公共源码。构建时用随包 Node 实际打开 SQLite，并在离线安装环境中加载 Python 核心，任一步失败都不生成成品包。
+`scripts/build_studio_release.py` 打包 Cable Studio 自身的界面、宿主、计算核心和维护命令。包内包含锁定的 Node.js、CPython、生产 Node 依赖和 Python wheelhouse；保留核心实际依赖的 `backend/kernel/catalogue_core/` 及封签公共源码。方法页引用且本机存在的证据文件也随包保存，打包只读取文件，不执行其中的测试或求解器。构建时用随包 Node 实际打开 SQLite，并在离线安装环境中加载 Python 核心，任一步失败都不生成成品包。
 
-在目标系统的 64 位 CPython 3.12 环境构建；构建机 Node 版本须与 `scripts/node_runtime.lock.json` 完全一致。Windows 与 Linux 分别构建，不能互换。先在干净的已提交检出中运行：
+在目标系统的 64 位 CPython 3.12 环境构建；构建机 Node 版本须与 `scripts/node_runtime.lock.json` 完全一致。Windows 与 Linux 分别构建，不能互换。Linux 构建机使用 Debian / Ubuntu，并通过系统包管理器安装 `libgl1`、`libxrender1`；构建会核对图形库的包来源、内容摘要和许可证，只有共享库文件而缺少安装记录时会拒绝打包。先在干净的已提交检出中运行：
 
 ```sh
 npm --prefix studio ci
@@ -51,7 +51,7 @@ python scripts/build_studio_release.py --studio-dist studio/dist \
 
 一个 `CABLE_STUDIO_HOME` 同时只能由一个 Studio 宿主或维护进程使用。正常退出会等待已接收操作、Agent 和产品批任务完成落盘，再释放目录旁的独占锁。维护前先停止 Studio。
 
-快照复制整个工作区，包括型号库、工程输入与运行、计算书和规格书、上传原件、CAD 工件、对话与审阅记录，也保留空目录、权限和修改时间。SQLite 使用备份接口合并已提交的 WAL 内容。快照是 `manifest.json` 与 `data/` 组成的目录，逐文件记录 SHA-256；程序、插件安装包及工作区外的超算文件不在其中。
+快照复制整个工作区，包括型号库、工程输入与运行、计算书和规格书、上传原件、CAD 工件、对话与审阅记录，也保留空目录、文件模式位和修改时间；不复制操作系统账户所有权或 ACL。SQLite 使用备份接口合并已提交的 WAL 内容。快照是 `manifest.json` 与 `data/` 组成的目录，逐文件记录 SHA-256；程序、插件安装包及工作区外的超算文件不在其中。
 
 源码运行时在 `studio/` 下执行以下命令。`<快照摘要>` 替换为创建快照返回的 64 位 SHA-256，并将这条凭据另外保存：
 

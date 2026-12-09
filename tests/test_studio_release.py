@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import sys
@@ -116,6 +117,7 @@ def test_source_closure_includes_maintenance_python_skills_and_sealed_sources(tm
         write(tmp_path, name, "")
     write(tmp_path, "studio/fusion/server.ts", "not shipped")
     write(tmp_path, "studio/ui/development.ts", "not shipped")
+    write(tmp_path, "tests/evidence.py", "raise RuntimeError('read only evidence')")
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
     files, dependencies = builder.studio_sources(tmp_path)
@@ -123,10 +125,44 @@ def test_source_closure_includes_maintenance_python_skills_and_sealed_sources(tm
     assert {"studio/host/snapshot.ts", "studio/core/studio_core/__init__.py", "studio/skills/report/SKILL.md",
             "backend/kernel/catalogue_core/runner.py", "plugins/example/plugin.json", "studio/host/cad-data.json"} <= set(files)
     assert not {"studio/fusion/server.ts", "studio/ui/development.ts"} & set(files)
+    files, _ = builder.studio_sources(tmp_path, evidence_files=["tests/evidence.py"])
+    assert "tests/evidence.py" in files
+    write(tmp_path, "tests/untracked.py", "")
+    with pytest.raises(RuntimeError, match="Git 跟踪"):
+        builder.studio_sources(tmp_path, evidence_files=["tests/untracked.py"])
+    with pytest.raises(RuntimeError, match="不安全"):
+        builder.studio_sources(tmp_path, evidence_files=["../outside.py"])
     write(tmp_path, "studio/host/snapshot.ts", "import './untracked.ts';")
     write(tmp_path, "studio/host/untracked.ts", "")
     with pytest.raises(RuntimeError, match="Git 跟踪"):
         builder.studio_sources(tmp_path)
+
+
+def test_validation_sources_preserve_ambiguous_references_without_executing_evidence(tmp_path):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("The standalone build gate supplies the pinned Node runtime")
+    supports_typescript = subprocess.check_output([node, "-p", "Boolean(process.features.typescript)"], text=True).strip()
+    if supports_typescript != "true":
+        pytest.skip("The standalone build gate requires Node with native TypeScript support")
+    source = Path(__file__).resolve().parents[1]
+    for name in ("studio/host/validation-evidence.ts", "studio/host/core.ts", "studio/shared/validation-evidence.ts"):
+        write(tmp_path, name, (source / name).read_text("utf-8"))
+    write(tmp_path, "studio/package.json", '{"type":"module"}')
+    plugin = "cablesim.evidence-example"
+    manifest_path = f"plugins/{plugin}/plugin.json"
+    write(tmp_path, "plugins/registry.json", json.dumps({"schema_version": "cablesim.catalog/2", "plugins": [
+        {"plugin_id": plugin, "version": "1.0.0", "manifest": manifest_path, "release_digest": "a" * 64}]}))
+    write(tmp_path, manifest_path, json.dumps({"schema": "cablesim.plugin/2", "id": plugin, "version": "1.0.0", "capabilities": [
+        {"id": "reference", "title": "Reference", "validation": {"level": "interface-tested", "cases": [
+            "tests/example.py", "tests/both.py", "tests/missing.py"]}}]}))
+    expected = [f"plugins/{plugin}/tests/both.py", "tests/both.py", "tests/example.py"]
+    for name in expected:
+        write(tmp_path, name, "raise RuntimeError('evidence must never be executed during packaging')")
+    assert builder.validation_sources(tmp_path, Path(node)) == expected
+    (tmp_path / "plugins/registry.json").unlink()
+    with pytest.raises(RuntimeError, match="打包已停止"):
+        builder.validation_sources(tmp_path, Path(node))
 
 
 def test_ui_requires_standalone_entry_and_rejects_symlinks(tmp_path):
