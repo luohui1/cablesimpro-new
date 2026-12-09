@@ -4,7 +4,10 @@ import type { ComponentAssembly, ComponentCatalog, ComponentGeometry, ComponentI
 import type { SpecView } from '@shared/types';
 import { ROLE_NAMES } from '@shared/format';
 import { buildCableDxf } from '@shared/component-dxf';
+import { cableShape } from '@shared/geometry';
 import { CadViewport, download } from '@/components/product-cad';
+import { CanvasFrame } from '@/kit/workbench/canvas';
+import { SectionFigure } from './section-figure';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -124,10 +127,15 @@ export function ComponentsTab({ view }: Props) {
     setDraftManufacturing(Object.fromEntries(Object.entries(selected.manufacturing).filter(([key, value]) => editableManufacturing.has(key) && typeof value === 'number')
       .map(([key, value]) => [key, String(value)])));
   }, [selectedInstance, assembly?.assembly_sha256]);
+  const materialized = useMemo(() => materializedCable(view, assembly), [view, assembly]);
+  const section = useMemo(() => {
+    try { return { shape: cableShape(materialized, view.entry.payload.materials), error: '' }; }
+    catch (error) { return { shape: null, error: errorText(error) }; }
+  }, [materialized, view.entry.payload.materials]);
   const dxf = useMemo(() => {
-    try { return { text: buildCableDxf(materializedCable(view, assembly), view.entry.payload.materials, view.spec.name), error: null as string | null }; }
+    try { return { text: buildCableDxf(materialized, view.entry.payload.materials, view.spec.name), error: null as string | null }; }
     catch (error) { return { text: null as string | null, error: errorText(error) }; }
-  }, [view, assembly]);
+  }, [materialized, view.entry.payload.materials, view.spec.name]);
   const fileBase = (view.spec.key + '_v' + version).replace(/[^A-Za-z0-9._-]/g, '_');
   const importError = importMutation.error ? errorText(importMutation.error) : null;
   const geometryError = geometryMutation.error ? errorText(geometryMutation.error) : null;
@@ -215,6 +223,15 @@ export function ComponentsTab({ view }: Props) {
       </div>
       {dxf.error && <p className="text-xs text-ink-2">DXF 限制：{dxf.error}</p>}
       {geometryError && <Alert variant="destructive"><AlertTitle>CAD 生成失败</AlertTitle><AlertDescription>{geometryError}</AlertDescription></Alert>}
+            <section className="grid gap-2 rounded-lg border border-line p-3">
+        <div className="flex items-center justify-between gap-2"><h4 className="text-sm font-semibold">组件修订二维断面</h4><Badge variant="outline">r{assembly.revision}</Badge></div>
+        {section.shape ? <div className="h-64 overflow-hidden rounded-md border border-line bg-canvas">
+          <CanvasFrame className="h-full min-h-0" status={<><span>{view.spec.key} · 装配修订 r{assembly.revision}</span><span>单位 mm · 同心轮廓按实际声明尺寸绘制</span></>}>
+            <div className="absolute inset-6"><SectionFigure shape={section.shape} label={view.spec.key + ' 组件修订 r' + assembly.revision}
+              role={selected?.semantic_role ?? null} coreIds={selected?.target === 'core' ? [selected.core_id as string] : undefined} /></div>
+          </CanvasFrame>
+        </div> : <p className="text-xs text-ink-2">此构造暂不支持二维圆环断面绘制：{section.error}</p>}
+      </section>
       {geometry && <>
         <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">组件关联三维实体</h4>
           <div className="flex items-center gap-1"><Button size="sm" variant="ghost" onClick={() => setCutaway(value => !value)}>{cutaway ? '关闭剖切' : '开启剖切'}</Button>
