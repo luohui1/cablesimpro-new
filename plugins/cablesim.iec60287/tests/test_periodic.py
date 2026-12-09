@@ -22,7 +22,7 @@ def test_periodic_constant_load_reaches_supplied_steady_rise():
     result = calculate(value)
     assert result["periodic_steady_state"] is True
     assert result["peak_temperature_rise_k"] == 100.0
-    assert result["converged_cycles"] == 3
+    assert result["converged_cycles"] == 2
 
 
 def test_periodic_square_wave_uses_repeated_cycle_boundary():
