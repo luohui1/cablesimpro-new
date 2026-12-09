@@ -1,5 +1,5 @@
 /* 我的：主工作台内的账号与云端资源页 */
-.account-page { display: flex; flex-direction: column; gap: var(--space-5); width: 100%; max-width: calc(var(--space-12) * 34); }
+.account-page { display: flex; flex-direction: column; gap: calc(var(--space-4) + var(--space-1)); width: 100%; max-width: calc(var(--space-12) * 34); }
 .account-login-card { width: min(100%, calc(var(--space-12) * 18)); margin: clamp(var(--space-4), 6vh, var(--space-12)) auto; padding: calc(var(--space-6) + var(--space-2)); align-items: center; text-align: center; gap: var(--space-3); }
 .account-login-card h2 { font-size: var(--text-heading); }
 .account-login-card > p { max-width: 34rem; color: var(--text-secondary); }
@@ -8,12 +8,12 @@
 .account-login-mark > .icon { width: var(--space-6); height: var(--space-6); }
 .account-config-note { width: min(100%, calc(var(--space-12) * 22)); margin: 0 auto; }
 .account-error { color: var(--error) !important; }
-.account-error-panel { padding: var(--space-5); gap: var(--space-3); }
+.account-error-panel { padding: calc(var(--space-4) + var(--space-1)); gap: var(--space-3); }
 .account-error-panel p { color: var(--text-secondary); }
 .account-error-inline { margin: var(--space-3) var(--space-4); color: var(--error); font-size: var(--text-note); }
 .account-success-inline { margin: var(--space-3) var(--space-4); color: var(--success); font-size: var(--text-note); }
 .account-loading { display: flex; align-items: center; justify-content: center; gap: var(--space-3); min-height: 16rem; color: var(--text-secondary); }
-.account-loading .loading-spinner { width: var(--space-4); height: var(--space-4); border: 2px solid var(--line); border-top-color: var(--text); border-radius: 50%; animation: account-spin .8s linear infinite; }
+.account-loading .loading-spinner { width: var(--space-4); height: var(--space-4); border: 2px solid var(--line); border-top-color: var(--text); border-radius: var(--radius-pill); animation: account-spin .8s linear infinite; }
 @keyframes account-spin { to { transform: rotate(360deg); } }
 .account-profile { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(220px, 300px); align-items: center; gap: var(--space-4); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-surface); background: var(--panel); }
 .account-avatar { width: calc(var(--space-12) + var(--space-2)); height: calc(var(--space-12) + var(--space-2)); background: var(--location); color: var(--text); font-size: var(--text-heading); }
@@ -24,7 +24,7 @@
 .account-org-switch { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .account-org-switch select { width: 100%; min-width: 0; height: var(--control-standard); padding-inline: var(--space-3); border: 1px solid var(--control-border); border-radius: var(--radius-input); background: var(--panel); }
 .account-page .tabs-list { width: fit-content; max-width: 100%; overflow-x: auto; }
-.account-tab-content { display: flex; flex-direction: column; gap: var(--space-5); padding-top: var(--space-4); }
+.account-tab-content { display: flex; flex-direction: column; gap: calc(var(--space-4) + var(--space-1)); padding-top: var(--space-4); }
 .account-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
 .account-summary-card { position: relative; min-width: 0; padding: var(--space-4); gap: var(--space-2); }
 .account-summary-icon { display: grid; place-items: center; width: var(--space-8); height: var(--space-8); border-radius: var(--radius-item); background: var(--fill); color: var(--text-secondary); }
