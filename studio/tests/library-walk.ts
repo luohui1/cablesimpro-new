@@ -170,8 +170,17 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
       const cad = await response.json() as ProductCad;
       assert.equal(cad.model.step_unit, 'mm'); assert.match(cad.model.step_text, /^ISO-10303-21;/);
       assert.equal(cad.method.plugin_id, 'cablesim.cable-geometry');
-      await page.locator('[role="img"][aria-label$="CAD 实体"] canvas').waitFor();
+      const viewport = page.locator('[role="img"][aria-label$="CAD 实体"]');
+      await viewport.locator('canvas').waitFor();
+      // A mounted canvas can still be drawing the uncut assembly. Do not capture an
+      // unfinished cut, and keep the rebuilt caps visible through camera changes.
+      await viewport.and(page.locator('[data-cad-render-phase="cut"][data-cad-section="ready"]')).waitFor();
       await capture('series-solid');
+      const peel = page.getByRole('button', { name: '分层剖切（仅显示）', exact: true });
+      await peel.click();
+      await viewport.and(page.locator('[data-cad-render-phase="solid"]')).waitFor();
+      await peel.click();
+      await viewport.and(page.locator('[data-cad-render-phase="cut"]')).waitFor();
       const stepDownload = page.waitForEvent('download');
       await page.getByRole('button', { name: '下载 STEP 实体', exact: true }).click();
       await (await stepDownload).saveAs(join(out, 'YJV22-3x240-实体.step'));

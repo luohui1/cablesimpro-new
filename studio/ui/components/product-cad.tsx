@@ -110,7 +110,7 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
   const [view, setView] = useState<CadView>('iso');
   const [surfaceStatus, setSurfaceStatus] = useState<'loading' | 'textured' | 'untextured' | 'fallback'>('loading');
   const setSurface = useRef<((enabled: boolean) => void) | null>(null);
-  const [sectionStatus, setSectionStatus] = useState<'none' | 'ready' | 'partial'>('none');
+  const [sectionStatus, setSectionStatus] = useState<'none' | 'ready' | 'partial' | 'unavailable'>('none');
   const currentView = useRef<CadView>('iso');
   const lightStep = useRef(0);
   const relight = useRef<(() => void) | null>(null);
@@ -244,7 +244,18 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
             renderer.setDrawingBufferSize(width, height, ratio);
             drawnWidth = nextWidth; drawnHeight = nextHeight;
           }
-          sectionFaces.visible = Boolean(previousCut && !moving && !transitionActive && sectionCursor === sectionJobs.length);
+          if (navigation) {
+            // Publish the clipping planes and their caps in the same frame, including while orbiting.
+            // Until every cap is ready, keep the original closed assembly rather than showing hollow shells.
+            const finished = sectionCursor === sectionJobs.length;
+            const capped = Boolean(finished && !ambiguous && sectionFaces.children.length);
+            const showCut = Boolean(previousCut && capped);
+            for (const layer of renderedLayers) {
+              layer.plane.constant = showCut && layer.fraction < 1 ? length * layer.fraction : length + span / 1000;
+            }
+            sectionFaces.visible = showCut;
+            element.dataset.cadRenderPhase = !previousCut ? 'solid' : showCut ? 'cut' : finished ? 'fallback' : 'preparing';
+          }
           renderer.render(scene, camera);
         });
       };
@@ -301,7 +312,7 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
             } catch { ambiguous++; }
           } while (sectionCursor < sectionJobs.length && performance.now() < deadline);
           if (sectionCursor === sectionJobs.length) {
-            const result = ambiguous ? 'partial' : sectionFaces.children.length ? 'ready' : 'none';
+            const result = ambiguous ? 'partial' : sectionFaces.children.length ? 'ready' : 'unavailable';
             element.dataset.cadSection = result;
             setSectionStatus(result);
             element.dataset.cadSectionFaces = String(sectionFaces.children.length);
@@ -362,6 +373,13 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
         const snap = previousCut === undefined || matchMedia('(prefers-reduced-motion: reduce)').matches;
         previousCut = cut;
         transition?.stop();
+        if (navigation) {
+          transitionActive = false;
+          if (!sectionJobs.length) setSectionStatus('unavailable');
+          queueSection();
+          draw();
+          return;
+        }
         transitionActive = !snap;
         const from = renderedLayers.map(layer => layer.plane.constant);
         const update = (t: number) => {
@@ -457,7 +475,7 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       if (frame !== undefined) cancelAnimationFrame(frame);
       if (settle !== undefined) window.clearTimeout(settle);
       if (sectionTimer !== undefined) window.clearTimeout(sectionTimer);
-      delete element.dataset.cadSection; delete element.dataset.cadSectionFaces; delete element.dataset.cadLighting; delete element.dataset.cadSurface; delete element.dataset.cadTextureCount;
+      delete element.dataset.cadSection; delete element.dataset.cadSectionFaces; delete element.dataset.cadRenderPhase; delete element.dataset.cadLighting; delete element.dataset.cadSurface; delete element.dataset.cadTextureCount;
       fit.current = null; zoom.current = null; display.current = null; relight.current = null; setSurface.current = null;
       observer?.disconnect(); controls?.dispose();
       instances.forEach(item => item.dispose());
@@ -492,10 +510,10 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       <Button variant="ghost" size="sm" aria-pressed={surfaceStatus === 'textured'} disabled={surfaceStatus === 'loading' || surfaceStatus === 'fallback'}
         onClick={() => setSurface.current?.(surfaceStatus !== 'textured')}
         title={surfaceStatus === 'loading' ? '正在读取本机贴图。' : surfaceStatus === 'fallback' ? '未读到本机贴图，当前显示基础材质。' : '只改变表面质感，不改变几何与 STEP。'}>表面贴图</Button>
-      <CadDimensions model={data.model} view={view} selected={selected} isolated={isolatedEntity} single={singleWire} cutaway={cutaway} />
-      {!isolatedEntity && cutaway && sectionStatus !== 'none' && <span className="px-2 text-xs text-ink-2" title={sectionStatus === 'partial'
-        ? '开放或无法验证的轮廓不补面；下载 STEP 不受影响。' : '封面从显示网格闭环生成；下载 STEP 不受影响。'}>
-        {sectionStatus === 'partial' ? '部分轮廓未封面' : '网格剖切封面'}
+      <CadDimensions model={data.model} view={view} selected={selected} isolated={isolatedEntity} single={singleWire} cutaway={cutaway && sectionStatus === 'ready'} />
+      {!isolatedEntity && cutaway && <span className="px-2 text-xs text-ink-2" title={sectionStatus === 'ready'
+        ? '封面从显示网格闭环生成；下载 STEP 不受影响。' : '未完成封面的剖切不会显示；下载 STEP 不受影响。'}>
+        {sectionStatus === 'ready' ? '网格剖切封面' : sectionStatus === 'none' ? '正在准备剖切 · 先显示完整实体' : '无法完整封面 · 保留完整实体'}
       </span>}
     </div>}
     {error && <p role="alert" className="absolute inset-x-3 top-3 z-10 m-0 rounded-nav bg-error-fill px-3 py-2 text-sm text-error">三维显示不可用：{error}仍可下载原始 STEP 文件。</p>}
