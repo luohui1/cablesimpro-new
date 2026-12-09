@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { compact, fixed } from '@shared/format';
 import type { RatingTable, RatingTableRow } from '@shared/model-types';
 import type { RatingCondition, RatingRow, SpecView } from '@shared/types';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Disclosure } from '@/kit/disclosure';
@@ -30,22 +31,38 @@ function Reference({ view }: { view: SpecView }) {
   const first = conditions[0];
   const tier = rows.find(row => row.tier)?.tier;
   const errors = [...new Map(rows.filter(row => row.error).map(row => [row.error!.message, row])).values()];
+  const valid = rows.filter((row): row is RatingRow & { ampacity_a: number } => row.ampacity_a != null);
+  const span = valid.length ? [Math.min(...valid.map(row => row.ampacity_a)), Math.max(...valid.map(row => row.ampacity_a))] : null;
+  const rejected = rows.filter(row => row.error).length;
   return <>
-    <PropertyGroup title="基准载流量" aside={first ? <Badge variant="secondary">埋深 {compact(first.depth_m)} m · {compact(first.ambient_temperature_c)} °C</Badge> : undefined}>
-      {layouts.map(layout => <div key={layout} className="flex flex-col gap-2">
+    <PropertyGroup title="基准载流量" aside={tier ? <TierMark tier={tier.tier} /> : undefined}>
+      <dl className="m-0 grid grid-cols-3 gap-3">
+        <div className="rounded-lg bg-subtle px-3 py-2"><dt className="text-sm text-ink-2">已算工况范围</dt>
+          <dd className="m-0 text-ink tabular-nums font-semibold">{span ? `${fixed(span[0], 1)}${span[0] === span[1] ? '' : `–${fixed(span[1], 1)}`} A` : '无结果'}</dd></div>
+        {first && <><div className="rounded-lg bg-subtle px-3 py-2"><dt className="text-sm text-ink-2">埋深</dt><dd className="m-0 text-metric-sm text-ink tabular-nums">{compact(first.depth_m)} m</dd></div>
+          <div className="rounded-lg bg-subtle px-3 py-2"><dt className="text-sm text-ink-2">环境温度</dt><dd className="m-0 text-metric-sm text-ink tabular-nums">{compact(first.ambient_temperature_c)} °C</dd></div></>}
+      </dl>
+      {tier && <p className="m-0 text-sm text-ink-2">{tier.meaning}</p>}
+      {rejected > 0 && <Alert className="border-line">
+        <Icon name="status/error" className="text-error" />
+        <AlertTitle>{rejected} 个基准工况拒算</AlertTitle>
+        <AlertDescription>{errors[0]?.error?.message}</AlertDescription>
+      </Alert>}
+    </PropertyGroup>
+    <Disclosure title="基准工况明细" aside={<Badge variant="secondary">{conditions.length} 项</Badge>}>
+      <div className="space-y-4 px-4 pb-4">{layouts.map(layout => <div key={layout} className="flex flex-col gap-2">
         <h4 className="m-0 text-sm font-medium text-ink">{label(layout)}</h4>
         <PropertyList rows={soils.map(soil => {
           const row = at(soil, layout);
           return row?.ampacity_a != null ? { label: `热阻率 ${soil} K·m/W`, value: fixed(row.ampacity_a, 1), unit: 'A' } : { label: `热阻率 ${soil} K·m/W`, value: '拒算', tone: 'error' as const };
         })} />
-      </div>)}
-    </PropertyGroup>
-    {(tier || errors.length > 0) && <PropertyGroup title="可信分档与拒算">
-      {tier && <div className="flex items-start gap-3 text-sm text-ink"><TierMark tier={tier.tier} /><span>{tier.meaning}</span></div>}
-      {errors.map(row => <p key={row.error!.message} className="m-0 flex gap-2 text-sm text-ink">
-        <span className="flex h-5 shrink-0 items-center"><Icon name="status/error" className="text-error" /></span><span><b className="font-medium">{row.layout_label ?? row.id}</b>：{row.error!.message}</span>
-      </p>)}
-    </PropertyGroup>}
+      </div>)}</div>
+    </Disclosure>
+    {errors.length > 1 && <Disclosure title="全部拒算原因" aside={<Badge variant="attention">{errors.length} 种</Badge>}>
+      <ul className="m-0 space-y-2 px-4 pb-4 text-sm text-ink-2">
+        {errors.map(row => <li key={row.error!.message}><b className="font-medium text-ink">{row.layout_label ?? row.id}</b>：{row.error!.message}</li>)}
+      </ul>
+    </Disclosure>}
   </>;
 }
 
@@ -68,13 +85,13 @@ function Saved({ view }: { view: SpecView }) {
   if (tables.error) return <PropertyGroup title="写入这一版的载流量表"><p role="alert" className="m-0 text-sm text-error">{tables.error.message}</p></PropertyGroup>;
   if (!tables.data?.length) {
     return <PropertyGroup title="写入这一版的载流量表">
-      <p className="m-0 text-sm text-ink">{tables.isPending ? '正在读取…' : '这一版还没有写入载流量表。在载流量计算里按敷设条件算出后写入，规格书会印出它。'}</p>
+      <p className="m-0 text-sm text-ink">{tables.isPending ? '正在读取…' : '本版没有已写入的载流量表。'}</p>
     </PropertyGroup>;
   }
-  return <>
-    {tables.data.map((table, index) => {
+  return <Disclosure title="已写入的载流量表" aside={<Badge variant="secondary">{tables.data.length} 份</Badge>}>
+    {tables.data.map(table => {
       const tier = table.rows.find(row => row.tier_label)?.tier_label;
-      return <Disclosure key={table.id} defaultOpen={index === 0} title={table.title}
+      return <Disclosure key={table.id} title={table.title}
         aside={<span className="text-sm font-normal text-ink-2 tabular-nums">{shortTime(table.created)}</span>}>
         <DataTable columns={tableColumns} rows={table.rows} rowKey={row => row.id} />
         <p className="m-0 flex flex-wrap items-center gap-2 px-4 py-3 text-sm text-ink">
@@ -82,7 +99,7 @@ function Saved({ view }: { view: SpecView }) {
         </p>
       </Disclosure>;
     })}
-  </>;
+  </Disclosure>;
 }
 
 export function RatingTab({ view, onCompute, busy, onWorkbench }: { view: SpecView; onCompute: (() => void) | null; busy: boolean; onWorkbench: (() => void) | undefined }) {
@@ -91,7 +108,7 @@ export function RatingTab({ view, onCompute, busy, onWorkbench }: { view: SpecVi
   </PropertyGroup>;
   return <>
     <PropertyGroup title="按敷设条件细算" aside={<Button variant="outline" size="sm" disabled={!onWorkbench} onClick={onWorkbench}><Icon name="calc/ampacity" data-icon="inline-start" />算载流量</Button>}>
-      <p className="m-0 text-sm text-ink">在载流量计算里写明敷设和环境条件，逐条算出允许电流，写回这个规格。</p>
+      <p className="m-0 text-sm text-ink">在工作台按实际敷设与环境条件校核。</p>
     </PropertyGroup>
     <ResultGate result={view.results.rating} name="基准载流量" onCompute={onCompute} busy={busy}><Reference view={view} /></ResultGate>
     <Saved view={view} />

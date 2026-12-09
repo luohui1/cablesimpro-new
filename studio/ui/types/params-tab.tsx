@@ -73,7 +73,7 @@ function Conditions({ results }: { results: (ProductResult | undefined)[] }) {
   </Disclosure>;
 }
 
-export function ParamsTab({ view, onCompute, busy }: { view: SpecView; onCompute: (() => void) | null; busy: boolean }) {
+export function ParamsTab({ view, onCompute, busy, structureDetails }: { view: SpecView; onCompute: (() => void) | null; busy: boolean; structureDetails?: ReactNode }) {
   const item = (key: string) => view.structure.find(entry => entry.key === key);
   // A value from the structure table is the usual case and says nothing; one the series states, the standard gives or an engineer
   // changed says so after its name.
@@ -102,8 +102,21 @@ export function ParamsTab({ view, onCompute, busy }: { view: SpecView; onCompute
   const shortRows = shortCircuit?.current && !shortCircuit.error ? valueRows(shortCircuit) : null;
   const temperature = electrical?.current && !Array.isArray(electrical.conditions) ? electrical.conditions?.values.temperature_k : undefined;
 
+  const source = withoutHashes(view.entry.source);
+  const warnings = [...new Map(view.warnings.filter(issue => !source.includes(issue.message)).map(issue => [issue.message, issue])).values()];
+
   return <>
-    <PropertyGroup title="结构与重量"><PropertyList rows={structure} /></PropertyGroup>
+    <PropertyGroup title="结构与重量">
+      <dl className="m-0 grid grid-cols-3 gap-3">
+        {(auxiliaryArea ? structure.slice(0, 3) : [...structure.slice(0, 2), ...(weight ? structure.slice(-1) : [])]).map((metric, index) => <div key={index} className="min-w-0 rounded-lg bg-subtle px-3 py-2">
+          <dt className="text-sm text-ink-2">{metric.label}</dt>
+          <dd className="m-0 text-metric-sm text-ink tabular-nums">{metric.value} <span className="text-sm whitespace-nowrap text-ink-2">{metric.unit}</span></dd>
+        </div>)}
+      </dl>
+    </PropertyGroup>
+    <Disclosure title="完整结构参数" aside={<Badge variant="secondary">{structure.length} 项</Badge>}>
+      <PropertyList className="px-4 pb-4" rows={structure} />
+    </Disclosure>
     {view.derivation.locked_reference ? <div className="px-4 py-3">
       <Alert className="border-line">
         <Icon name="status/info" />
@@ -111,34 +124,35 @@ export function ParamsTab({ view, onCompute, busy }: { view: SpecView; onCompute
         <AlertDescription>{auxiliaryArea ? '不假定接线和厂家绞合。本版不计算载流量或电气定额。' : '本版仅在工作台试算，不写入产品额定表。'}</AlertDescription>
       </Alert>
     </div> : <ResultGate result={electrical} name="电气参数" onCompute={onCompute} busy={busy}>
-      <PropertyGroup title="每芯电气参数" aside={typeof temperature === 'number' ? <Badge variant="secondary">{conditionValue('temperature_k', temperature)}</Badge> : undefined}>
-        <PropertyList rows={electricalRows?.done ?? []} />
-      </PropertyGroup>
+      <Disclosure title="每芯电气参数" aside={typeof temperature === 'number' ? <Badge variant="secondary">{conditionValue('temperature_k', temperature)}</Badge> : undefined}>
+        <PropertyList className="px-4 pb-4" rows={electricalRows?.done ?? []} />
+      </Disclosure>
     </ResultGate>}
-    {shortRows && shortRows.done.length > 0 && <PropertyGroup title="短路容量"><PropertyList rows={shortRows.done} /></PropertyGroup>}
+    {structureDetails}
+    {shortRows && shortRows.done.length > 0 && <Disclosure title="短路容量"><PropertyList className="px-4 pb-4" rows={shortRows.done} /></Disclosure>}
     {!shortRows && electrical?.current && !electrical.error && <PropertyGroup title="短路容量">
       <p className="m-0 text-sm text-ink">{!shortCircuit ? '这一版还没有算短路容量。' : !shortCircuit.current ? '短路容量对不上现在的版本，需要重算。' : `短路容量没有算出来：${shortCircuit.error?.message ?? ''}`}</p>
     </PropertyGroup>}
-    {((electricalRows?.open.length ?? 0) + (shortRows?.open.length ?? 0)) > 0 && <PropertyGroup title="还没有算">
-      <ul className="m-0 flex list-none flex-col gap-3 p-0">
-        {[...(electricalRows?.open ?? []), ...(shortRows?.open ?? [])].map(item => <li key={item.label} className="flex flex-col text-sm">
+    {((electricalRows?.open.length ?? 0) + (shortRows?.open.length ?? 0)) > 0 && <Disclosure title="缺输入与未覆盖项目"
+      aside={<Badge variant="attention">{(electricalRows?.open.length ?? 0) + (shortRows?.open.length ?? 0)} 项</Badge>}>
+      <ul className="m-0 flex list-none flex-col gap-3 px-4 pb-4">
+        {[...(electricalRows?.open ?? []), ...(shortRows?.open ?? [])].map((item, index) => <li key={index} className="flex flex-col text-sm">
           <span className="flex items-baseline justify-between gap-3"><span className="text-ink">{item.label}</span><span className="shrink-0 text-ink-2">{item.why}</span></span>
           {item.reason && <span className="text-ink-2">{item.reason}</span>}
         </li>)}
       </ul>
-    </PropertyGroup>}
-    {view.warnings.length > 0 && !view.derivation.locked_reference && <PropertyGroup title="资料提示">
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        {view.warnings.map(issue => <li key={issue.code + issue.message} className="flex gap-2 text-sm text-ink">
-          <span className="flex h-5 shrink-0 items-center"><Icon name="status/warning" className="text-attention" /></span>{issue.message}
-        </li>)}
-      </ul>
-    </PropertyGroup>}
+    </Disclosure>}
     <Conditions results={[electrical, shortCircuit]} />
-    <PropertyGroup title="来源" aside={<Badge variant="outline">{STATE_NAMES[view.series.origin] ?? view.series.origin}</Badge>}>
-      {!view.derivation.locked_reference && <p className="m-0 text-sm text-ink">{view.derivation.note}</p>}
-      {view.derivation.locked_reference && <p className="m-0 text-sm text-ink-2">厂家原表与建模假定见下方来源说明。</p>}
-    </PropertyGroup>
-    <Disclosure title="完整来源说明"><p className="m-0 px-4 pb-4 text-sm text-ink-2">{withoutHashes(view.entry.source)}</p></Disclosure>
+    <Disclosure title="来源与建模说明" aside={<span className="flex gap-2">{warnings.length > 0 && <Badge variant="attention">{warnings.length} 条提示</Badge>}<Badge variant="outline">{STATE_NAMES[view.series.origin] ?? view.series.origin}</Badge></span>}>
+      <div className="space-y-3 px-4 pb-4 text-sm text-ink-2">
+        {warnings.length > 0 && <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          {warnings.map(issue => <li key={issue.code + issue.message} className="flex gap-2">
+            <Icon name="status/warning" className="shrink-0 text-attention" />{issue.message}
+          </li>)}
+        </ul>}
+        {!view.derivation.locked_reference && <p className="m-0">{view.derivation.note}</p>}
+        <p className="m-0">{source}</p>
+      </div>
+    </Disclosure>
   </>;
 }

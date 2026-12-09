@@ -2,6 +2,7 @@
 // not be judged come first and open; what passed and what the library does not cover stay shut until asked for.
 import type { SpecView } from '@shared/types';
 import { Badge } from '@/components/ui/badge';
+import { CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Disclosure, DisclosureMore, DisclosurePanel, DisclosureRoot } from '@/kit/disclosure';
 import { Icon } from '@/kit/icon';
 import { VERDICT, VerdictMark } from '@/kit/marks';
@@ -18,7 +19,7 @@ function Row({ item, product }: { item: Requirement; product: string | undefined
   const { required, actual } = requirementText(item);
   const where = `${item.standard} ${item.clause}${item.pdf_page ? ` · PDF 第 ${item.pdf_page} 页` : ''}${item.printed_page ? ` / 印刷第 ${item.printed_page} 页` : ''}`;
   // What failed, and what could not be judged, say how: the number found against the number asked for.
-  const values = item.verdict === 'failed' ? `实际 ${actual} · 要求 ${required}` : item.verdict === 'missing' ? `要求 ${required}${item.reason ? ` · ${item.reason}` : ''}` : '';
+  const values = item.verdict === 'failed' ? `实际 ${actual} · 要求 ${required}` : item.verdict === 'missing' ? `要求 ${required}${item.reason ? ` · ${item.reason}` : ''}` : `实际 ${actual} · 要求 ${required}`;
   return <li className="flex min-h-9 items-center gap-3 rounded-nav px-2 py-1 hover:bg-subtle" title={[item.reason, where].filter(Boolean).join('\n')}>
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="text-sm text-ink">
@@ -26,9 +27,12 @@ function Row({ item, product }: { item: Requirement; product: string | undefined
         {item.cores > 1 && <span className="ml-2 whitespace-nowrap text-ink-2">{item.cores === 3 ? '三芯' : `${item.cores} 芯`}</span>}
       </span>
       {values && <span className="text-sm text-ink-2 tabular-nums">{values}</span>}
-      <span className="sr-only">{where}{item.verdict === 'failed' && item.reason ? `。${item.reason}` : ''}</span>
+
     </span>
-    <Badge variant="outline" className="shrink-0">{clauseOf(item, product)}</Badge>
+    <DisclosureRoot className="max-w-44 shrink-0 text-right">
+      <CollapsibleTrigger className="rounded-nav focus-visible:ring-3 focus-visible:ring-ring"><Badge variant="outline">{clauseOf(item, product)}</Badge><span className="sr-only"> 条款依据</span></CollapsibleTrigger>
+      <DisclosurePanel><p className="m-0 text-xs text-ink-2">{where}{item.verdict !== 'missing' && item.reason ? ` · ${item.reason}` : ''}</p></DisclosurePanel>
+    </DisclosureRoot>
   </li>;
 }
 
@@ -61,12 +65,13 @@ export function ChecksTab({ view, onCompute, busy }: { view: SpecView; onCompute
         <dd className="m-0 text-metric-sm text-ink tabular-nums">{counts[verdict] ?? 0}</dd>
       </div>)}
     </dl>
-    <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
-      {standards.length > 0 ? standards.map(standard => <Badge key={standard} variant="outline">{standard}</Badge>) : <Badge variant="attention">没有声明执行标准</Badge>}
-    </div>
+    {standards.length === 0 && <div className="px-4 py-3"><Badge variant="attention">没有声明执行标准</Badge></div>}
     {section('failed', true)}
     {section('missing', true)}
     {section('uncovered', false)}
     {section('passed', false)}
+    {standards.length > 0 && <Disclosure title="核对依据" aside={<Badge variant="secondary">{standards.length} 项</Badge>}>
+      <div className="flex flex-wrap gap-2 px-4 pb-4">{standards.map(standard => <Badge key={standard} variant="outline">{standard}</Badge>)}</div>
+    </Disclosure>}
   </ResultGate>;
 }

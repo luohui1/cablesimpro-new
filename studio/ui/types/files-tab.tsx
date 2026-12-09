@@ -6,12 +6,12 @@ import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Disclosure } from '@/kit/disclosure';
 import { Icon } from '@/kit/icon';
 import { ReviewMark } from '@/kit/marks';
 import { PropertyGroup, PropertyList, type Property } from '@/kit/properties';
 import { DataTable, type Column } from '@/kit/workbench/data-table';
 import { useProductSpec, useSpecificationReports } from '@/state/queries';
-import { TableGroup } from './table-group';
 import { eventLabel, NEXT_STEPS, REVIEW_ACTIONS, shortTime, type ReviewAction } from './model';
 
 type Version = SpecView['versions'][number];
@@ -58,40 +58,42 @@ export function FilesTab({ view, latest, frozen, onVersion, onReview, onPreview 
       {latest && version.review === 'published' && <p className="m-0 text-sm text-ink">已发布。再改结构会出新的草稿版本，这一版保持不变。</p>}
     </PropertyGroup>
 
-    <TableGroup title="版本" aside={<Badge variant="secondary">{view.versions.length} 版</Badge>}>
+    <Disclosure title="版本记录" aside={<Badge variant="secondary">{view.versions.length} 版</Badge>}>
       <DataTable columns={COLUMNS} rows={view.versions} rowKey={item => item.id} selected={version.id}
         onSelect={frozen ? undefined : item => onVersion(item.number === view.versions[0].number ? undefined : item.number)} />
-    </TableGroup>
+    </Disclosure>
 
-    {difference.length > 0 && <PropertyGroup title={`与第 ${previousNumber} 版的差异`}>
-      <PropertyList rows={difference.map(row => ({ label: row.label, value: `${compact(previous.data!.structure.find(item => item.key === row.key)?.value)} → ${compact(row.value)}`, unit: row.unit }))} />
-    </PropertyGroup>}
+    {difference.length > 0 && <Disclosure title={`与第 ${previousNumber} 版的差异`} aside={<Badge variant="secondary">{difference.length} 项</Badge>}>
+      <PropertyList className="px-4 pb-3" rows={difference.map(row => ({ label: row.label, value: `${compact(previous.data!.structure.find(item => item.key === row.key)?.value)} → ${compact(row.value)}`, unit: row.unit }))} />
+    </Disclosure>}
 
-    <PropertyGroup title="规格书" aside={<Badge variant="secondary">{reports.data?.length ?? 0} 份</Badge>}>
-      {reports.error && <p role="alert" className="m-0 text-sm text-error">{reports.error.message}</p>}
-      {reports.data?.length === 0 && <p className="m-0 text-sm text-ink">还没有生成过。点页头的“规格书”生成这一版的 PDF。</p>}
-      <ItemGroup>
-        {reports.data?.map(report => <Item key={report.id} variant="outline" size="sm">
-          <ItemMedia variant="icon"><Icon name="object/file" /></ItemMedia>
-          <ItemContent>
-            <ItemTitle>第 {report.version} 版 · {REVIEW_NAMES[report.review]}</ItemTitle>
-            <ItemDescription>{shortTime(report.created)} · {report.by}</ItemDescription>
-          </ItemContent>
-          <ItemActions>
-            <Tooltip>
-              <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="预览规格书" onClick={() => onPreview(report)} />}><Icon name="action/visible" /></TooltipTrigger>
-              <TooltipContent side="bottom">预览</TooltipContent>
-            </Tooltip>
-            <IconLink label="下载 PDF" href={report.url} download={`${view.spec.name}.pdf`} icon="action/arrow-down" />
-            <IconLink label="下载来源快照" href={`${report.url}/snapshot`} download={`${view.spec.name}-来源快照.json`} icon="result/snapshot" />
-          </ItemActions>
-        </Item>)}
-      </ItemGroup>
-    </PropertyGroup>
+    <Disclosure title="规格书存档" aside={<Badge variant="secondary">{reports.data?.length ?? 0} 份</Badge>}>
+      <div className="px-4 pb-3">
+        {reports.error && <p role="alert" className="m-0 text-sm text-error">{reports.error.message}</p>}
+        {reports.data?.length === 0 && <p className="m-0 text-sm text-ink">没有存档。可从页头生成这一版的 PDF。</p>}
+        <ItemGroup>
+          {reports.data?.map(report => <Item key={report.id} variant="outline" size="sm">
+            <ItemMedia variant="icon"><Icon name="object/file" /></ItemMedia>
+            <ItemContent>
+              <ItemTitle>第 {report.version} 版 · {REVIEW_NAMES[report.review]}</ItemTitle>
+              <ItemDescription>{shortTime(report.created)} · {report.by}</ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              <Tooltip>
+                <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="预览规格书" onClick={() => onPreview(report)} />}><Icon name="action/visible" /></TooltipTrigger>
+                <TooltipContent side="bottom">预览</TooltipContent>
+              </Tooltip>
+              <IconLink label="下载 PDF" href={report.url} download={`${view.spec.name}.pdf`} icon="action/arrow-down" />
+              <IconLink label="下载来源快照" href={`${report.url}/snapshot`} download={`${view.spec.name}-来源快照.json`} icon="result/snapshot" />
+            </ItemActions>
+          </Item>)}
+        </ItemGroup>
+      </div>
+    </Disclosure>
 
-    <PropertyGroup title="留痕">
-      {view.events.length === 0 && <p className="m-0 text-sm text-ink">这一版还没有操作记录。修改、审核和生成规格书都会记在这里。</p>}
-      <ol className="m-0 flex list-none flex-col gap-3 p-0">
+    <Disclosure title="操作留痕" aside={<Badge variant="secondary">{view.events.length} 条</Badge>}>
+      {view.events.length === 0 && <p className="m-0 px-4 pb-3 text-sm text-ink-2">没有操作记录。</p>}
+      <ol className="m-0 flex list-none flex-col gap-3 px-4 pb-3">
         {view.events.map(event => <li key={event.id} className="flex gap-3 text-sm">
           <span className="w-24 shrink-0 text-ink-2 tabular-nums">{shortTime(event.at)}</span>
           <span className="min-w-0 flex-1 text-ink">
@@ -100,6 +102,6 @@ export function FilesTab({ view, latest, frozen, onVersion, onReview, onPreview 
           </span>
         </li>)}
       </ol>
-    </PropertyGroup>
+    </Disclosure>
   </>;
 }

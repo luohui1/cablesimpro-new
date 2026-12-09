@@ -14,6 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Disclosure } from '@/kit/disclosure';
 import { Icon } from '@/kit/icon';
 import { ReviewMark } from '@/kit/marks';
 import { CanvasFrame } from '@/kit/workbench/canvas';
@@ -85,7 +86,6 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
     ? cable.cores.filter(core => (core.conductor.nominal_area !== mainArea) === Boolean(auxiliary)).map(core => core.id)
     : undefined;
   const layers = view?.structure.filter(row => !WHOLE.has(row.key)) ?? [];
-  const wideSolid = mode === 'solid' && Boolean(view) && layers.length === 0;
 
   // The neighbours are read ahead, so stepping through the sizes does not wait; the one in view is the one the library marks.
   useEffect(() => { for (const row of [rows[index - 1], rows[index + 1]]) if (row) prefetchSpec(row.id); }, [rows, index]);
@@ -142,20 +142,31 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
     </TypeFrame>;
   }
 
-  const weight = view?.structure.find(item => item.key === 'weight');
-  const facts: [string, string][] = [];
-  if (view) facts.push(['外径', `${fixed(view.entry.summary.outer_diameter_m * 1000, 1)} mm`]);
-  if (weight) facts.push(['重量', `${compact(weight.value, 6)} kg/km`]);
+  const selectedLayer = layers.find(layer => layer.key === layerKey);
+  const structureDetails = view && <Disclosure title="分层结构"
+    aside={<span className="text-xs text-ink-2 tabular-nums">{layers.length} 项</span>}>
+    {layers.length === 0
+      ? <p className="m-0 px-4 pb-3 text-sm text-ink-2">此版无逐层尺寸表，可在模型中查看构造。</p>
+      : <>
+        <DataTable rowKey={row => row.key} rows={layers} columns={LAYER_COLUMNS} selected={layerKey}
+          onSelect={row => setPicked(layerKey === row.key ? null : { version: view.version.id, key: row.key })} />
+        {view.closure && !approximate && <p className="m-0 bg-subtle px-4 py-2 text-xs text-ink-2 tabular-nums">
+          外径闭合差 {fixed(view.closure.residual_mm, 2)} mm · 容差 {fixed(view.closure.tolerance_mm, 2)} mm
+        </p>}
+        {selectedLayer?.basis && <p className="m-0 px-4 py-3 text-xs text-ink-2">{selectedLayer.basis}</p>}
+      </>}
+  </Disclosure>;
 
   return <TypeFrame at={{ kind: 'series', id: seriesId }}>
     <PageHeader
-      trail={[{ label: '型号库', onClick: toLibrary }, { label: view?.series.name ?? series.data?.series.name ?? '…', onClick: toLibrary }]}
+      trail={[{ label: '型号库', onClick: toLibrary }, { label: view?.series.name ?? series.data?.series.name ?? '…' }]}
       title={view?.spec.name ?? '读取规格…'}
       marks={view ? <>
         <Badge variant="outline">第 {view.version.number} 版</Badge>
         <ReviewMark state={view.version.review} />
-        <Badge variant="secondary">{ORIGIN_NAMES[originOf(view.series.origin)]}</Badge>
-        {approximate && <Badge variant="outline" title="目录尺寸结合明示的构造假定，不是厂家图纸或验证的额定值。">参考样件</Badge>}
+        {approximate
+          ? <Badge variant="outline" title="目录尺寸结合明示的构造假定，不是厂家图纸或验证的额定值。">参考样件</Badge>
+          : <Badge variant="secondary">{ORIGIN_NAMES[originOf(view.series.origin)]}</Badge>}
       </> : undefined}
       actions={<>
         <Button variant="outline" disabled={!settled} onClick={() => setSheet({ open: true, report: null })}><Icon name="object/file" data-icon="inline-start" />规格书</Button>
@@ -175,10 +186,9 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
       <Icon name="status/info" className="text-ink-2" />
       <span className="text-sm text-ink">正在查看第 {view.version.number} 版（历史）。计算、修改和审核请回到最新版。</span>
     </Toolbar>}
-    <Split key={wideSolid ? 'wide-solid' : 'structure'} panes={[
-      { id: 'section', size: wideSolid ? 68 : 34, min: 24, children: <Panel title={mode === 'solid' ? '三维实体' : '结构断面'} bodyClassName="flex flex-col overflow-hidden"
+    <Split panes={[
+      { id: 'section', size: 64, min: 49, children: <Panel title="模型预览" bodyClassName="flex flex-col overflow-hidden"
         tools={<>
-          {wideSolid && <Badge variant="outline" title="该规格未录入可编辑的分层尺寸表。三维实体由已保存的结构和 CAD 插件生成，两者不是同一份数据。">仅阅 CAD</Badge>}
           <Tooltip>
             <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="上一个规格" disabled={index <= 0} onClick={() => step(-1)} />}><Icon name="action/chevron-left" /></TooltipTrigger>
             <TooltipContent side="bottom">{rows[index - 1] ? `上一个规格 ${rows[index - 1].key}` : '已是第一个规格'}</TooltipContent>
@@ -195,22 +205,16 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
         </>}>
         {!view ? <Skeleton className="m-6 flex-1" />
           : mode === 'solid' ? <Suspense fallback={<Skeleton className="m-6 flex-1" />}>{artifact && (query.isPlaceholderData || view.spec.id !== spec || view.version.number !== version) ? <Skeleton className="m-6 flex-1" /> : <SolidView key={`${view.version.id}/${artifact ?? ''}`} view={view} role={role} artifact={artifact} />}</Suspense>
-            : drawing.shape ? <CanvasFrame legend={<div className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-1 text-xs text-ink-2 shadow-menu">
-              {facts.map(([label, value], position) => <span key={label} className="flex items-center gap-1">{position > 0 && <span aria-hidden="true">·</span>}{label}<span className="font-medium text-ink tabular-nums">{value}</span></span>)}
-            </div>}>
+            : drawing.shape ? <CanvasFrame status={role && selectedLayer && <>
+              <span className="truncate">{selectedLayer.label} · {compact(selectedLayer.value)} {selectedLayer.unit}</span>
+              <Button variant="ghost" size="xs" onClick={() => setPicked(null)}>取消高亮</Button>
+            </>}>
               <div className="absolute inset-6"><SectionFigure shape={drawing.shape} label={`${view.spec.key} ${layoutLabel}`} role={role} coreIds={selectedCoreIds} /></div>
             </CanvasFrame>
               : <EmptyState icon="object/section" title="这个结构画不出断面" description={drawing.error || '结构里缺少画断面需要的尺寸。'} />}
       </Panel> },
-      ...(!wideSolid ? [{ id: 'layers', size: 30, min: 24, children: <Panel title="分层结构"
-        tools={approximate ? <Badge variant="outline">名义包络</Badge> : view?.closure ? <span className="text-sm text-ink-2 tabular-nums" title="表列外径与各层合计之差，括号外是容差">外径闭合 {fixed(view.closure.residual_mm, 2)} / {fixed(view.closure.tolerance_mm, 2)} mm</span> : undefined}>
-        {!view ? <Skeleton className="m-4 h-64" />
-          : layers.length === 0 ? <EmptyState icon="object/section" title="没有分层尺寸" description={view.derivation.note} />
-            : <DataTable rowKey={row => row.key} rows={layers} columns={LAYER_COLUMNS} selected={layerKey}
-              onSelect={row => setPicked(layerKey === row.key ? null : { version: view.version.id, key: row.key })} />}
-      </Panel> }] : []),
-      { id: 'properties', size: wideSolid ? 32 : 36, min: 30, children: <Tabs defaultValue="params" className="flex min-h-0 flex-1 flex-col gap-0 bg-surface">
-        <div className="flex h-11 shrink-0 items-end border-b border-line px-4">
+      { id: 'properties', size: 36, min: 30, children: <Tabs defaultValue="params" className="flex min-h-0 flex-1 flex-col gap-0 bg-surface">
+        <div className="flex h-11 shrink-0 items-end overflow-x-auto border-b border-line px-4">
           <TabsList variant="line" className="h-11 border-b-0">
             <TabsTrigger value="params">参数</TabsTrigger>
             <TabsTrigger value="check">标准核对</TabsTrigger>
@@ -219,7 +223,7 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
           </TabsList>
         </div>
         {view ? <>
-          <TabsContent value="params" className="min-h-0 overflow-auto"><ParamsTab view={view} onCompute={latest && !approximate ? () => compute.mutate() : null} busy={running || !settled} /></TabsContent>
+          <TabsContent value="params" className="min-h-0 overflow-auto"><ParamsTab view={view} structureDetails={structureDetails} onCompute={latest && !approximate ? () => compute.mutate() : null} busy={running || !settled} /></TabsContent>
           <TabsContent value="check" className="min-h-0 overflow-auto"><ChecksTab view={view} onCompute={latest && !approximate ? () => compute.mutate() : null} busy={running || !settled} /></TabsContent>
           <TabsContent value="rating" className="min-h-0 overflow-auto"><RatingTab view={view} onCompute={latest && !approximate ? () => compute.mutate() : null} busy={running || !settled} onWorkbench={settled ? toWorkbench : undefined} /></TabsContent>
           <TabsContent value="files" className="min-h-0 overflow-auto">

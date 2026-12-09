@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink, buttonVariants } from '@/components/ui/button';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Icon } from '@/kit/icon';
 import { EntrySearch } from '@/kit/workbench/entry';
 import { useProductLibrary } from '@/state/queries';
@@ -26,66 +26,72 @@ export function MainstreamCatalogueEntry() {
   const [query, setQuery] = useState('');
   const [voltage, setVoltage] = useState('all');
   const [evidence, setEvidence] = useState<MainstreamFamily['evidence'] | 'all'>('all');
+  const [expanded, setExpanded] = useState<string>();
   const keyword = normalize(query);
   const rows = mainstreamFamilies.filter(row => (voltage === 'all' || row.voltage === voltage)
     && (evidence === 'all' || row.evidence === evidence)
-    && (!keyword || [row.designation, row.voltage, row.cores, row.scope, row.source.label].some(value => normalize(value).includes(keyword))));
+    && (!keyword || [row.designation, row.voltage, row.cores, row.scope, row.source.label, evidenceLabel[row.evidence], cadLabel[row.cad], ...(row.seriesLinks?.map(series => series.label) ?? [])].some(value => normalize(value).includes(keyword))));
+  const groups = voltageOptions.flatMap(option => {
+    const entries = rows.filter(row => row.voltage === option.value);
+    return entries.length ? [{ voltage: option.value, entries }] : [];
+  });
   return <Sheet>
     <SheetTrigger render={<Item variant="outline" size="sm" className="mb-3 h-auto w-full max-w-md flex-nowrap justify-start whitespace-normal p-2 text-left" render={<Button variant="ghost" />} />}>
       <ItemMedia variant="tile"><Icon name="nav/library" /></ItemMedia>
       <ItemContent>
         <ItemTitle>主流型号覆盖</ItemTitle>
-        <ItemDescription className="text-xs">按电压和型号查目录来源、结构草稿及复算范围</ItemDescription>
+        <ItemDescription className="text-xs">查型号、证据和适用范围</ItemDescription>
       </ItemContent>
       <ItemActions className="ml-auto"><Icon name="action/chevron-right" /></ItemActions>
     </SheetTrigger>
     <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-3xl">
       <SheetHeader className="gap-1 px-6 pt-6 pb-4 pr-14">
         <SheetTitle className="text-xl font-semibold">主流型号覆盖</SheetTitle>
-        <SheetDescription>厂家目录、可看结构和已复算参考分开标记；复算不等于型式试验或厂家保证。</SheetDescription>
+        <SheetDescription>展开型号查看来源和适用边界。参考复算不是厂家保证值。</SheetDescription>
       </SheetHeader>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-6 pb-4">
         <div className="min-w-48 flex-1"><EntrySearch label="搜索主流型号" placeholder="搜索型号、芯数或厂商" value={query} onChange={setQuery} /></div>
         <Pick className="w-32" label="覆盖目录电压" value={voltage} options={voltageOptions} onValueChange={setVoltage} />
         <Pick className="w-36" label="覆盖目录证据" value={evidence} options={evidenceOptions} onValueChange={value => setEvidence(value as typeof evidence)} />
-        <span role="status" className="text-xs text-ink-2 tabular-nums">{rows.length} 个系列条目</span>
+        <span role="status" className="text-xs text-ink-2 tabular-nums">{rows.length} 项</span>
       </div>
-      <Table aria-label="主流型号覆盖清单" className="min-w-xl" containerClassName="min-h-0 flex-1">
-        <TableHeader className="sticky top-0 z-10">
-          <TableRow>
-            <TableHead scope="col" className="pl-6">型号 / 范围</TableHead>
-            <TableHead scope="col">计算与结构证据</TableHead>
-            <TableHead scope="col">三维</TableHead>
-            <TableHead scope="col" className="pr-6">来源 / 下一步</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map(row => <TableRow key={row.id}>
-            <TableCell className="w-2/5 py-3 pl-6 align-top whitespace-normal">
-              <p className="m-0 font-semibold text-ink">{row.designation}</p>
-              <p className="mt-1 mb-0 text-xs text-ink-2">{row.voltage} · {row.cores}</p>
-              <p className="mt-2 mb-0 text-xs leading-relaxed text-ink-2">{row.scope}</p>
-            </TableCell>
-            <TableCell className="pt-3 align-top"><Badge variant={row.evidence === 'catalogue' ? 'outline' : 'secondary'}>{evidenceLabel[row.evidence]}</Badge></TableCell>
-            <TableCell className="pt-3 align-top text-xs text-ink-2">{cadLabel[row.cad]}</TableCell>
-            <TableCell className="py-2 pr-6 align-top whitespace-normal">
-              <div className="flex flex-col items-start gap-1">
-                <ButtonLink variant="ghost" size="xs" className="max-w-full" href={row.source.url} target="_blank" rel="noreferrer">
-                  <span className="truncate">{row.source.label}</span><Icon name="action/external" data-icon="inline-end" />
-                </ButtonLink>
-                {row.seriesLinks?.filter(series => localSeries.has(series.id)).map(series => <SheetClose key={series.id} nativeButton={false}
-                  render={<Link to="/library/$seriesId" params={{ seriesId: series.id }} search={{}} className={buttonVariants({ variant: 'ghost', size: 'xs' })} />}>
-                  {series.label}<Icon name="action/chevron-right" data-icon="inline-end" />
-                </SheetClose>)}
-                {row.next === 'import' && <SheetClose nativeButton={false} render={<Link to="/library/import" className={buttonVariants({ variant: 'ghost', size: 'xs' })} />}>
-                  <Icon name="action/import" data-icon="inline-start" />打开导入页
-                </SheetClose>}
-              </div>
-            </TableCell>
-          </TableRow>)}
-          {!rows.length && <TableRow><TableCell colSpan={4} className="py-10 text-center text-ink-2">没有找到符合条件的条目</TableCell></TableRow>}
-        </TableBody>
-      </Table>
+      <div aria-label="主流型号覆盖清单" className="min-h-0 flex-1 overflow-auto px-6 pb-6">
+        {groups.map(group => <section key={group.voltage} aria-label={group.voltage} className="pb-2">
+          <h3 className="m-0 border-b border-line bg-surface pt-4 pb-2 text-xs font-semibold text-ink-2">{group.voltage}</h3>
+          {group.entries.map(row => {
+            const links = row.seriesLinks?.filter(series => localSeries.has(series.id));
+            return <Collapsible key={row.id} open={expanded === row.id} onOpenChange={next => setExpanded(next ? row.id : undefined)} className="border-b border-line">
+              <CollapsibleTrigger render={<Button variant="ghost" className="h-auto min-h-12 w-full justify-start gap-3 px-2 py-2 text-left" />}>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium text-ink">{row.designation}</span>
+                  <span className="block truncate text-xs font-normal text-ink-2">{row.cores}</span>
+                </span>
+                <Badge variant={row.evidence === 'catalogue' ? 'outline' : 'secondary'}>{evidenceLabel[row.evidence]}</Badge>
+                <Icon name="action/chevron-right" className={expanded === row.id ? 'rotate-90' : undefined} />
+              </CollapsibleTrigger>
+              <CollapsibleContent className="rounded-card bg-subtle px-3 py-3">
+                <p className="m-0 text-xs leading-relaxed text-ink">{row.scope}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="text-xs text-ink-2">三维：{cadLabel[row.cad]}</span>
+                  <ButtonLink variant="ghost" size="xs" className="max-w-full" href={row.source.url} target="_blank" rel="noreferrer">
+                    <span className="truncate">{row.source.label}</span><Icon name="action/external" data-icon="inline-end" />
+                  </ButtonLink>
+                </div>
+                {(Boolean(links?.length) || row.next === 'import') && <div className="mt-2 flex flex-wrap items-center gap-2">
+                  {links?.map(series => <SheetClose key={series.id} nativeButton={false}
+                    render={<Link to="/library/$seriesId" params={{ seriesId: series.id }} search={{}} className={buttonVariants({ variant: 'outline', size: 'xs' })} />}>
+                    {series.label}<Icon name="action/chevron-right" data-icon="inline-end" />
+                  </SheetClose>)}
+                  {row.next === 'import' && <SheetClose nativeButton={false} render={<Link to="/library/import" className={buttonVariants({ variant: 'outline', size: 'xs' })} />}>
+                    <Icon name="action/import" data-icon="inline-start" />打开导入页
+                  </SheetClose>}
+                </div>}
+              </CollapsibleContent>
+            </Collapsible>;
+          })}
+        </section>)}
+        {!groups.length && <p className="py-10 text-center text-ink-2">没有匹配的型号</p>}
+      </div>
     </SheetContent>
   </Sheet>;
 }
