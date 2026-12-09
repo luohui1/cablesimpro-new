@@ -125,6 +125,9 @@ export function ComponentsTab({ view }: Props) {
   const selected = assembly?.instances.find(instance => instance.instance_id === selectedInstance) ?? null;
   const geometry = geometryQuery.data?.assembly_sha256 === assemblyQuery.data?.assembly_sha256 ? geometryQuery.data : null;
   const selectedLayer = geometry?.model.layers.find(layer => layer.component_instance_id === selectedInstance);
+  const draftChanged = Boolean(selected && (draftMaterialRef !== selected.material_ref
+    || Object.entries(draftDimensions).some(([key, value]) => value.trim() !== '' && Number(value) / dimensionScale(key) !== selected.dimensions_m[key])
+    || Object.entries(draftManufacturing).some(([key, value]) => value.trim() !== '' && Number(value) !== Number(selected.manufacturing[key]))));
   useEffect(() => {
     if (!selected) { setDraftDimensions({}); setDraftManufacturing({}); setDraftMaterialRef(''); return; }
     setDraftMaterialRef(selected.material_ref);
@@ -196,7 +199,7 @@ export function ComponentsTab({ view }: Props) {
         <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-semibold">组件参数编辑</h4><p className="mt-1 text-xs text-ink-2">保存会生成新的装配修订，不改写型号原版本。尺寸输入单位为 mm；标称截面积为 mm²。</p></div>
           <Badge variant="outline">实例 {selected.instance_id}</Badge></div>
         <label className="grid max-w-md gap-1 text-xs text-ink-2"><span>材料引用</span>
-          <Select value={draftMaterialRef} onValueChange={setDraftMaterialRef}>
+          <Select value={draftMaterialRef} onValueChange={value => setDraftMaterialRef(value ?? '')}>
             <SelectTrigger className="w-full"><SelectValue placeholder="选择材料" /></SelectTrigger>
             <SelectContent>{view.entry.payload.materials.map(material => <SelectItem key={material.id} value={material.id}>{material.label} · {material.id}</SelectItem>)}</SelectContent>
           </Select>
@@ -214,7 +217,7 @@ export function ComponentsTab({ view }: Props) {
           </label>)}
         </div>}
         {updateError && <Alert variant="destructive"><AlertTitle>组件修订保存失败</AlertTitle><AlertDescription>{updateError}</AlertDescription></Alert>}
-        <div className="flex justify-end"><Button size="sm" onClick={() => updateMutation.mutate()} disabled={updateMutation.isPending || (draftMaterialRef === selected.material_ref && !Object.keys(draftDimensions).length && !Object.keys(draftManufacturing).length)}>
+        <div className="flex justify-end"><Button size="sm" onClick={() => updateMutation.mutate()} disabled={updateMutation.isPending || !draftChanged}>
           {updateMutation.isPending ? '正在保存新修订…' : '保存为新组件修订'}
         </Button></div>
       </section>}

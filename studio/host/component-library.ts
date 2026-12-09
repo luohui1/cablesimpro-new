@@ -292,7 +292,7 @@ function updateAssembly(studio: Studio, params: {
       if (key === 'lay_factor' && (typeof value !== 'number' || value < 1)) fail('COMPONENT_MANUFACTURING_INVALID', 'lay_factor 不得小于 1。');
       if (key === 'insulated_wires' && typeof value !== 'boolean') fail('COMPONENT_MANUFACTURING_INVALID', 'insulated_wires 必须为布尔值。');
     }
-    if (!Object.keys(update.dimensions_m ?? {}).length && !Object.keys(update.manufacturing ?? {}).length) fail('COMPONENT_UPDATE_EMPTY', '组件修改没有提供尺寸或制造参数。');
+    if (!update.material_ref && !Object.keys(update.dimensions_m ?? {}).length && !Object.keys(update.manufacturing ?? {}).length) fail('COMPONENT_UPDATE_EMPTY', '组件修改没有提供材料、尺寸或制造参数。');
   }
   const newDefinitions = new Map<string, ComponentDefinition>();
   const instances = current.instances.map(instance => {

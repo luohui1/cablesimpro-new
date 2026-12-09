@@ -34,15 +34,23 @@ test('component assembly revisions are immutable and pinned to a product version
   const insulation = original.instances.find(item => item.semantic_role === 'insulation' && item.dimensions_m.thickness);
   assert.ok(insulation, 'assembly should include a dimensioned insulation component');
   const originalThickness = insulation.dimensions_m.thickness;
+  const alternateMaterial = entry.payload.materials.find(material => material.id !== insulation.material_ref);
   const revised = await updateOperation.execute({
     spec: entry.id, version, expected_assembly_sha256: original.assembly_sha256,
-    updates: [{ instance_id: insulation.instance_id, dimensions_m: { thickness: originalThickness * 1.05 } }],
+    updates: [{ instance_id: insulation.instance_id, dimensions_m: { thickness: originalThickness * 1.05 },
+      ...(alternateMaterial ? { material_ref: alternateMaterial.id } : {}) }],
   }, { by: 'human' }) as ComponentAssembly;
 
   assert.equal(revised.revision, original.revision + 1);
   assert.notEqual(revised.assembly_sha256, original.assembly_sha256);
   assert.equal(revised.instances.find(item => item.instance_id === insulation.instance_id)?.dimensions_m.thickness,
     originalThickness * 1.05);
+  if (alternateMaterial) {
+    const changed = revised.instances.find(item => item.instance_id === insulation.instance_id)!;
+    assert.equal(changed.material_ref, alternateMaterial.id);
+    assert.notEqual(changed.component_id, insulation.component_id);
+    assert.equal(changed.definition_digest.length, 64);
+  }
 
   const storedOriginal = app.studio.library.db.prepare(
     'SELECT body FROM component_assembly WHERE spec_id = ? AND spec_version = ? AND revision = ?',
