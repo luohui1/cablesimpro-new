@@ -62,3 +62,15 @@ The compose stack listens on port 8080. Configure TLS at the ingress/reverse pro
 ## Validation
 
 Focused SQLite ledger tests live in `tests/test_ledger.py`. The PR must run the dedicated control-plane CI for Python contracts and frontend TypeScript/Vite build. A successful CI build does not substitute for OIDC, Provider or Slurm live integration checks.
+
+
+## Main workbench account entry
+
+The primary CableSimPro frontend exposes the same identity and quota data at **我的**. It uses the existing shadcn-style component system already present in `frontend/src/components/ui`, with an Authorization Code + PKCE sign-in flow and a same-origin backend bridge. The account page reads `/v1/me`, `/v1/quota`, `/v1/tasks` and `/v1/hpc/status` from this service; it does not create a second quota store.
+
+See [MAIN_APP_SETUP.md](./MAIN_APP_SETUP.md) and [main-app.env.example](./main-app.env.example) for the main host's environment configuration and IdP redirect setup. The main host requires:
+- `CABLESIM_CONTROL_PLANE_URL` (normally the Control Center Nginx `/api` route),
+- `CABLESIM_OIDC_ISSUER`, `CABLESIM_OIDC_CLIENT_ID`, and `CABLESIM_OIDC_AUDIENCE`,
+- an exact registered `CABLESIM_OIDC_REDIRECT_URI`.
+
+The local backend exposes only a narrow allowlist of account endpoints and forwards the user's bearer token to the Control Plane. It does not expose the Control Plane URL to arbitrary client requests, and does not store the user's password or OIDC tokens in the engineering database. The main app's quota display is organization-scoped and explicitly labelled as shared organization balance.

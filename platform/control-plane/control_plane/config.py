@@ -43,7 +43,8 @@ class Settings:
         )
         return cls(
             database_url=os.getenv("CABLESIM_DATABASE_URL", "sqlite:///./control-plane.sqlite"),
-            oidc_issuer=os.getenv("CABLESIM_OIDC_ISSUER", "").rstrip("/"),
+            # OIDC issuer is an exact identifier; preserve a provider's trailing slash.
+            oidc_issuer=os.getenv("CABLESIM_OIDC_ISSUER", "").strip(),
             oidc_audience=os.getenv("CABLESIM_OIDC_AUDIENCE", ""),
             oidc_jwks_url=os.getenv("CABLESIM_OIDC_JWKS_URL", ""),
             ai_base_url=os.getenv("CABLESIM_AI_BASE_URL", "").rstrip("/"),

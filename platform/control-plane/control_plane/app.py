@@ -138,9 +138,12 @@ def create_app(settings=None, *, engine=None, start_worker=True):
             with session.begin():
                 user = provision_user(session, claims, settings)
                 memberships = session.scalars(select(Membership).where(
-                    Membership.user_id == user.id, Membership.active.is_(True))).all()
+                    Membership.user_id == user.id, Membership.active.is_(True)
+                ).order_by(Membership.created_at, Membership.id)).all()
+                # A user with multiple organizations gets a stable default so
+                # /v1/me can list memberships before the SPA chooses one.
                 membership = next((m for m in memberships if m.tenant_id == tenant_id), None) if tenant_id else (
-                    memberships[0] if len(memberships) == 1 else None)
+                    memberships[0] if memberships else None)
                 if membership is None:
                     raise HTTPException(403, "X-Tenant-ID must identify an active organization membership")
                 tenant = session.get(Tenant, membership.tenant_id)
