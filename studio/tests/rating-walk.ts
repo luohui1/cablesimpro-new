@@ -244,6 +244,9 @@ export async function walkRating(browser: Browser, base: string, out: string, pr
         await page.keyboard.press('Escape');
         await page.getByRole('dialog').waitFor({ state: 'detached' });
         await result();
+        // Returning from the parameter tab remounts the conclusion disclosures.
+        const thermal = page.getByRole('button', { name: /^热阻/ });
+        if (await thermal.getAttribute('aria-expanded') !== 'true') await thermal.click();
         await page.getByText('T₄ 管内空气').waitFor();
       }
     }

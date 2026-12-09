@@ -238,7 +238,8 @@ def test_workspace_dispatch_preserves_arguments_and_uses_bundled_node(tmp_path, 
     root, home = tmp_path / 'program', tmp_path / 'workspace'
     prepared = []
     commands = []
-    monkeypatch.setattr(launcher, 'prepare', lambda app, directory, port: (prepared.append((app, directory, port)), {'bound': 'environment'}))
+    environment = {'bound': 'environment', 'CABLE_STUDIO_HOME': str(home)}
+    monkeypatch.setattr(launcher, 'prepare', lambda app, directory, port: (prepared.append((app, directory, port)), environment))
     monkeypatch.setattr(launcher.release_node_runtime, 'installed_node', lambda app: app / 'runtime/node/bin/node')
     def run(command, **kwargs):
         commands.append((command, kwargs))
@@ -248,7 +249,49 @@ def test_workspace_dispatch_preserves_arguments_and_uses_bundled_node(tmp_path, 
     assert launcher.workspace_command(root, arguments) == 7
     assert prepared == [(root, home, 8200)]
     assert commands == [([str(root / 'runtime/node/bin/node'), str(root / 'studio/scripts/workspace.ts'), *arguments],
-                         {'cwd': root, 'env': {'bound': 'environment'}})]
+                         {'cwd': Path.cwd(), 'env': environment})]
+
+
+@pytest.mark.parametrize('home_arguments', [['--home', 'workspace'], ['--home=workspace']])
+@pytest.mark.parametrize('command_name,path_option', [('restore', '--source'), ('snapshot', '--output')])
+def test_workspace_relative_paths_are_resolved_from_the_callers_directory(tmp_path, monkeypatch, home_arguments, command_name, path_option):
+    root = tmp_path / 'program'
+    caller = tmp_path / 'caller'
+    caller.mkdir()
+    monkeypatch.chdir(caller)
+    prepared = []
+    def prepare(app, home, port):
+        canonical = support.workspace_home(app, home)
+        prepared.append(canonical)
+        return {}, {'CABLE_STUDIO_HOME': str(canonical)}
+    monkeypatch.setattr(launcher, 'prepare', prepare)
+    monkeypatch.setattr(launcher.release_node_runtime, 'installed_node', lambda app: app / 'runtime/node/bin/node')
+    normalized = ['--home', str(caller / 'workspace')] if len(home_arguments) == 2 else ['--home=' + str(caller / 'workspace')]
+    def run(command, **kwargs):
+        assert kwargs['cwd'] == caller
+        assert (kwargs['cwd'] / 'workspace').resolve() == Path(kwargs['env']['CABLE_STUDIO_HOME'])
+        assert command[2:] == [command_name, *normalized, path_option, 'checkpoint']
+        assert (kwargs['cwd'] / command[command.index(path_option) + 1]).resolve() == caller / 'checkpoint'
+        return subprocess.CompletedProcess(command, 0)
+    monkeypatch.setattr(launcher.subprocess, 'run', run)
+    assert launcher.workspace_command(root, [command_name, *home_arguments, path_option, 'checkpoint']) == 0
+    assert prepared == [caller / 'workspace']
+
+
+def test_workspace_forwards_the_same_expanded_home_it_validated(tmp_path, monkeypatch):
+    validated = []
+    def prepare(root, home, port):
+        canonical = support.workspace_home(root, home)
+        validated.append(canonical)
+        return {}, {'CABLE_STUDIO_HOME': str(canonical)}
+    monkeypatch.setattr(launcher, 'prepare', prepare)
+    monkeypatch.setattr(launcher.release_node_runtime, 'installed_node', lambda app: app / 'node')
+    def run(command, **kwargs):
+        assert command[3:5] == ['--home', str(Path.home() / 'studio-maintenance-test')]
+        assert Path(command[4]) == validated[0]
+        return subprocess.CompletedProcess(command, 0)
+    monkeypatch.setattr(launcher.subprocess, 'run', run)
+    assert launcher.workspace_command(tmp_path / 'program', ['snapshot', '--home', '~/studio-maintenance-test', '--output', 'checkpoint']) == 0
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='POSIX graceful process signalling')

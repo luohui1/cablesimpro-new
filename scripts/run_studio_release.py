@@ -151,12 +151,31 @@ def workspace_command(root: Path, arguments: list[str]) -> int:
     # Keep command validation in the maintenance CLI; inspect only its actual workspace
     # option so a release cannot restore into, or snapshot over, its own program directory.
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    parser.add_argument("--home", type=Path)
+    parser.add_argument("--home")
     options, _ = parser.parse_known_args(arguments)
-    home = options.home or Path(os.environ.get("CABLE_STUDIO_HOME", "~/CableStudio-data"))
+    root = root.resolve()
+    caller = Path.cwd()
+    if options.home is not None and not options.home.strip():
+        raise RuntimeError("--home 需要非空的工作区路径。")
+    home = Path(options.home if options.home is not None else os.environ.get("CABLE_STUDIO_HOME", "~/CableStudio-data"))
     _, environment = prepare(root, home, 8200)
+    forwarded = []
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == "--":
+            forwarded.extend(arguments[index:])
+            break
+        if argument == "--home":
+            forwarded.extend([argument, environment["CABLE_STUDIO_HOME"]])
+            index += 2
+            continue
+        if argument.startswith("--home="):
+            argument = "--home=" + environment["CABLE_STUDIO_HOME"]
+        forwarded.append(argument)
+        index += 1
     return subprocess.run([str(release_node_runtime.installed_node(root)), str(root / "studio" / MAINTENANCE),
-                           *arguments], cwd=root, env=environment).returncode
+                           *forwarded], cwd=caller, env=environment).returncode
 
 
 def main(arguments: list[str] | None = None) -> int:
