@@ -199,7 +199,8 @@ export function AirRatingPage() {
             <div><h2 className="m-0 text-base font-semibold">敷设与环境热边界</h2><p className="mt-1 text-sm text-ink-2">首发范围为三根单芯电缆相切品字形，不把地下热阻或通用对流系数套用到空气。</p></div>
             <div className="grid gap-3 sm:grid-cols-2">
               <Choice id="air-support" label="支承方式" value={support} onChange={setSupport} placeholder="选择 IEC 表3条件" options={[{ value: 'ladder_cleats', label: '非连续梯架 / 夹具（表3 条件3）' }]} />
-              <FieldInput id="air-ambient" label="环境空气温度" unit="°C" value={ambient} onChange={setAmbient} />\n              <FieldInput id="air-wall-clearance" label="至相邻墙面净距" unit="m" value={wallClearance} onChange={setWallClearance} />
+              <FieldInput id="air-ambient" label="环境空气温度" unit="°C" value={ambient} onChange={setAmbient} />
+              <FieldInput id="air-wall-clearance" label="至相邻墙面净距" unit="m" value={wallClearance} onChange={setWallClearance} />
             </div>
             <Choice id="air-solar" label="日照条件" value={solar} onChange={setSolar} placeholder="选择日照边界" options={[{ value: 'protected', label: '遮阳 / 无直接日照' }, { value: 'direct', label: '直接暴露于日照' }]} />
             {solar === 'direct' && <>
