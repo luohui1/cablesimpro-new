@@ -165,13 +165,15 @@ function SegmentPeakTimeline({ rows, period }: {
   </section>;
 }
 
-function CycleTemperatureChart({ rows, period }: {
+function CycleTemperatureChart({ rows, period, assessment }: {
   rows?: PeriodicRatingRecord['result']['cycle_temperature_curve']; period: number;
+  assessment?: PeriodicRatingRecord['assessment'];
 }) {
   if (!rows || rows.length < 2) return null;
   const minTime = rows[0].time_s, maxTime = rows[rows.length - 1].time_s;
-  const minRise = Math.min(...rows.map(row => row.temperature_rise_k));
-  const maxRise = Math.max(...rows.map(row => row.temperature_rise_k));
+  const limitRise = assessment ? assessment.conductor_limit_c - assessment.ambient_temperature_c : undefined;
+  const minRise = Math.min(...rows.map(row => row.temperature_rise_k), ...(limitRise === undefined ? [] : [limitRise]));
+  const maxRise = Math.max(...rows.map(row => row.temperature_rise_k), ...(limitRise === undefined ? [] : [limitRise]));
   const timeRange = Math.max(maxTime - minTime, 1e-9);
   const riseRange = Math.max(maxRise - minRise, 1e-6);
   const plotted = rows.map(row => ({
@@ -182,26 +184,32 @@ function CycleTemperatureChart({ rows, period }: {
   const path = plotted.map((row, index) => (index ? 'L' : 'M') + row.x.toFixed(2) + ' ' + row.y.toFixed(2)).join(' ');
   return <section className="grid gap-2" aria-label="周期稳态温升随时间变化曲线">
     <div className="flex items-center justify-between gap-2">
-      <h3 className="m-0 text-sm font-semibold">周期稳态温升—时间曲线</h3>
-      <span className="text-xs text-ink-2">真实叠加响应 · K / s</span>
+      <h3 className="m-0 text-sm font-semibold">{assessment ? '周期稳态导体温度—时间曲线' : '周期稳态温升—时间曲线'}</h3>
+      <span className="text-xs text-ink-2">{assessment ? '绝对温度及导体温限 · °C / s' : '真实叠加响应 · K / s'}</span>
     </div>
     <div className="rounded-lg border border-line bg-subtle/30 p-3">
       <svg viewBox="0 0 600 150" role="img"
         aria-label={rows.map(row => `${row.time_s.toFixed(2)} 秒，温升 ${row.temperature_rise_k.toFixed(2)} K`).join('；')}
         className="h-36 w-full">
         <path d="M48 34 H568 M48 76 H568 M48 118 H568" stroke="currentColor" opacity=".12" fill="none" />
+        {limitRise !== undefined && <g>
+          <path d={`M48 ${(118 - ((limitRise - minRise) / riseRange) * 84).toFixed(2)} H568`}
+            stroke="#c47a28" strokeWidth="1.5" strokeDasharray="5 4" fill="none" />
+          <text x="568" y={(118 - ((limitRise - minRise) / riseRange) * 84 - 5).toFixed(2)}
+            textAnchor="end" fontSize="10" fill="#c47a28">导体温限 {assessment!.conductor_limit_c.toFixed(1)} °C</text>
+        </g>}
         <path d={path} stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
         {plotted.map(row => <g key={row.time_s}>
           <circle cx={row.x} cy={row.y} r="3.2" fill="currentColor">
-            <title>{row.time_s.toFixed(3)} s · {row.temperature_rise_k.toFixed(3)} K</title>
+            <title>{row.time_s.toFixed(3)} s · {row.temperature_rise_k.toFixed(3)} K{assessment ? ` · ${(assessment.ambient_temperature_c + row.temperature_rise_k).toFixed(2)} °C` : ''}</title>
           </circle>
         </g>)}
         <text x="48" y="140" fontSize="10" fill="currentColor" opacity=".65">0 s</text>
         <text x="568" y="140" textAnchor="end" fontSize="10" fill="currentColor" opacity=".65">{period.toFixed(2)} s</text>
-        <text x="48" y="24" fontSize="10" fill="currentColor" opacity=".65">{maxRise.toFixed(2)} K</text>
-        <text x="48" y="132" fontSize="10" fill="currentColor" opacity=".65">{minRise.toFixed(2)} K</text>
+        <text x="48" y="24" fontSize="10" fill="currentColor" opacity=".65">{assessment ? (assessment.ambient_temperature_c + maxRise).toFixed(1) + ' °C' : maxRise.toFixed(2) + ' K'}</text>
+        <text x="48" y="132" fontSize="10" fill="currentColor" opacity=".65">{assessment ? (assessment.ambient_temperature_c + minRise).toFixed(1) + ' °C' : minRise.toFixed(2) + ' K'}</text>
       </svg>
-      <p className="m-0 text-xs text-ink-2">曲线由阶跃响应与完整周期负荷逐段线性叠加得到；负荷切换后的温升延迟与恢复过程均保留。节点之间按输入阶跃响应的分段线性定义连接，不作未观测尾部外推。</p>
+      <p className="m-0 text-xs text-ink-2">曲线由阶跃响应与完整周期负荷逐段线性叠加得到；负荷切换后的温升延迟与恢复过程均保留。节点之间按输入阶跃响应的分段线性定义连接，不作未观测尾部外推。{assessment ? `环境 ${assessment.ambient_temperature_c.toFixed(1)} °C；虚线为 ${assessment.conductor_limit_c.toFixed(1)} °C 导体温限。` : '未提供导体温限，图中仅显示温升。'}</p>
       <p className="m-0 text-xs text-ink-2">周期首末温升差：{(rows[0].temperature_rise_k - rows[rows.length - 1].temperature_rise_k).toExponential(2)} K。</p>
     </div>
   </section>;
@@ -360,7 +368,7 @@ function Summary({ record }: { record: PeriodicRatingRecord }) {
       <div className="border-b border-line py-2"><div className="text-xs text-ink-2">负荷分段</div><div className="mt-1 text-lg font-semibold tabular-nums">{result.segment_peaks.length}</div></div>
     </div>
     <LoadCycleChart rows={record.input.load_cycle} />
-    <CycleTemperatureChart rows={result.cycle_temperature_curve ?? []} period={result.period_s} />
+    <CycleTemperatureChart rows={result.cycle_temperature_curve ?? []} period={result.period_s} assessment={record.assessment} />
     <StepResponseChart rows={record.input.rated_response} />
     <SegmentPeakTimeline rows={result.segment_peaks} period={result.period_s} />
     <SegmentPeakChart rows={result.segment_peaks} />
