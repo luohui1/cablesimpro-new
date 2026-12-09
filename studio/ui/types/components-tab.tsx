@@ -11,6 +11,7 @@ import { SectionFigure } from './section-figure';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { api } from '@/state/api';
 import { queryClient } from '@/state/queries';
@@ -65,6 +66,7 @@ export function ComponentsTab({ view }: Props) {
   const [selectedInstance, setSelectedInstance] = useState<string | null>(null);
   const [isolated, setIsolated] = useState(false);
   const [cutaway, setCutaway] = useState(true);
+  const [hiddenEntities, setHiddenEntities] = useState<string[]>([]);
   const [draftDimensions, setDraftDimensions] = useState<Record<string, string>>({});
   const [draftManufacturing, setDraftManufacturing] = useState<Record<string, string>>({});
   const assemblyQuery = useQuery({
@@ -237,10 +239,21 @@ export function ComponentsTab({ view }: Props) {
           <div className="flex items-center gap-1"><Button size="sm" variant="ghost" onClick={() => setCutaway(value => !value)}>{cutaway ? '关闭剖切' : '开启剖切'}</Button>
             <Button size="sm" variant="ghost" disabled={!selectedLayer} onClick={() => setIsolated(value => !value)}>{isolated ? '恢复全部' : '隔离选中'}</Button></div>
         </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {geometry.model.layers.map(layer => <label key={layer.entity} className="flex min-w-0 items-center gap-2 rounded-md border border-line px-2 py-1.5 text-xs">
+            <Checkbox checked={!hiddenEntities.includes(layer.entity)} onCheckedChange={checked => {
+              setHiddenEntities(current => checked ? current.filter(id => id !== layer.entity) : [...current, layer.entity]);
+              setIsolated(false);
+            }} />
+            <span className="min-w-0 flex-1 truncate">{layer.label ?? layer.role}</span>
+            <span className="shrink-0 text-ink-2">{view.entry.payload.materials.find(item => item.id === layer.material)?.label ?? layer.material}</span>
+          </label>)}
+        </div>
         <div className="relative h-72 overflow-hidden rounded-lg border border-line bg-canvas">
-          <CadViewport className="absolute inset-0" data={geometry} navigation cutaway={cutaway}
+          <CadViewport className="absolute inset-0" data={geometry} navigation cutaway={cutaway} hiddenEntities={hiddenEntities}
             selected={selected?.semantic_role ?? ''} isolatedEntity={isolated ? selectedLayer?.entity : undefined} />
         </div>
+        {hiddenEntities.length > 0 && <div className="flex justify-end"><Button size="xs" variant="ghost" onClick={() => setHiddenEntities([])}>显示全部结构层</Button></div>}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-2">
           <span>{geometry.model.layers.length} 个 BRep 实体层 · 插件 {geometry.method.plugin_version} · 方法 {geometry.method.method_version}</span>
           <span>STEP 与显示网格来自同一 CAD 工件</span>
