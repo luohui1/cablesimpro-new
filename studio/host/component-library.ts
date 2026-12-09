@@ -674,8 +674,18 @@ export function componentOperations(studio: Studio): Operation[] {
           const instance = byId.get(update.instance_id);
           if (!instance) fail('COMPONENT_INSTANCE_UNKNOWN', '审阅目标组件实例不存在：' + update.instance_id, 404);
           const rows = [] as { part: string; field: string; label: string; before: string; after: string }[];
-          if (update.component_id && update.component_version) rows.push({ part: 'component', field: 'definition', label: '组件定义版本', before: instance.component_id + '@' + instance.component_version, after: update.component_id + '@' + update.component_version });
-          if (update.material_ref) rows.push({ part: 'component', field: 'material_ref', label: '材料引用', before: instance.material_ref, after: update.material_ref });
+          if (update.component_id && update.component_version) {
+            const row = studio.library.db.prepare('SELECT body, definition_sha256 FROM component_definition WHERE component_id = ? AND version = ?')
+              .get(update.component_id, update.component_version) as { body: string; definition_sha256: string } | undefined;
+            if (!row) fail('COMPONENT_DEFINITION_NOT_FOUND', '审阅组件定义版本不存在：' + update.component_id + '@' + update.component_version, 404);
+            const definition = JSON.parse(row.body) as ComponentDefinition;
+            if (digest(definition) !== row.definition_sha256) fail('COMPONENT_DEFINITION_CORRUPT', '审阅组件定义摘要不匹配。', 409);
+            rows.push({ part: 'component', field: 'definition', label: '组件定义版本', before: instance.component_id + '@' + instance.component_version, after: update.component_id + '@' + update.component_version });
+            if (definition.material_ref !== instance.material_ref) rows.push({ part: 'component', field: 'material_ref', label: '定义默认材料', before: instance.material_ref, after: definition.material_ref });
+            for (const [key, value] of Object.entries(definition.dimensions_m)) if (instance.dimensions_m[key] !== value) rows.push({ part: 'component', field: key, label: key + '（定义尺寸 SI）', before: String(instance.dimensions_m[key] ?? '未声明'), after: String(update.dimensions_m?.[key] ?? value) + (key === 'nominal_area' ? ' m²' : ' m') });
+            for (const [key, value] of Object.entries(definition.manufacturing)) if (instance.manufacturing[key] !== value) rows.push({ part: 'component', field: key, label: key + '（定义制造参数）', before: String(instance.manufacturing[key] ?? '未声明'), after: String(update.manufacturing?.[key] ?? value) });
+          }
+          if (update.material_ref && !update.component_id) rows.push({ part: 'component', field: 'material_ref', label: '材料引用', before: instance.material_ref, after: update.material_ref });
           for (const [key, value] of Object.entries(update.dimensions_m ?? {})) rows.push({ part: 'component', field: key, label: key + '（SI）', before: String(instance.dimensions_m[key] ?? '未声明'), after: String(value) + (key === 'nominal_area' ? ' m²' : ' m') });
           for (const [key, value] of Object.entries(update.manufacturing ?? {})) rows.push({ part: 'component', field: key, label: key + '（制造参数）', before: String(instance.manufacturing[key] ?? '未声明'), after: String(value) });
           return rows;
