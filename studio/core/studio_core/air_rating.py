@@ -56,7 +56,7 @@ def run(cable, ambient_temperature_c, current_a, frequency_hz, bonding, ks, kp, 
     document['materials'] = [item for item in document['materials'] if item['id'] != 'material/soil']
     document['materials'].append({'id': 'material/air', 'label': '环境空气', 'category': 'fluid'})
     for provenance_path in tuple(document['provenance']):
-        if provenance_path.startswith('/materials/material~1soil/'):
+        if provenance_path.startswith(f'/materials/{soil_material_token}/'):
             document['provenance'].pop(provenance_path, None)
     document['provenance']['/sections/section~1s1/medium/surface_temperature'] = {
         'kind': 'user', 'reference': '空气敷设工况：环境空气温度', 'reviewed': False}
