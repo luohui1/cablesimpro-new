@@ -23,7 +23,7 @@ interface Props { view: SpecView }
 const capabilityNames: Record<string, string> = {
   solid_round: '圆形实体/包络', concentric_layer: '同心连续层', profile_offset: '轮廓偏置',
   helical_wire: '螺旋线/丝', helical_tape: '螺旋带', two_tape: '双带结构',
-  explicit_profile: '显式轮廓', not_implemented: '尚未实现',
+  explicit_profile: '显式轮廓', corrugated_shell: '周期波纹金属护套 BRep', not_implemented: '尚未实现',
 };
 const dimensionNames: Record<string, string> = {
   diameter: '外径', nominal_area: '标称截面积', thickness: '厚度', corrugation_depth: '波纹深度',

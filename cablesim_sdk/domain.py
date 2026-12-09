@@ -118,8 +118,8 @@ class Layer(StrictModel):
     material: str
     thickness: float = Field(gt=0)
     form: Literal['wires', 'tape', 'smooth', 'corrugated', 'unspecified'] | None = None
-    corrugation_depth: float | None = Field(default=None, gt=0, description='皱纹金属护套波峰至波谷的径向深度，m；不含金属壁厚 thickness。')
-    corrugation_pitch: float | None = Field(default=None, gt=0, description='相邻波峰的轴向节距，m；IEC 平均直径模型不据此推测纵向电阻修正。')
+    corrugation_depth: float | None = Field(default=None, gt=0, le=.02, description='皱纹金属护套波峰至波谷的径向深度，m；不含金属壁厚 thickness。')
+    corrugation_pitch: float | None = Field(default=None, gt=0, le=.2, description='相邻波峰的轴向节距，m；IEC 平均直径模型不据此推测纵向电阻修正。')
     wire_count: int | None = Field(default=None, ge=1)
     wire_diameter: float | None = Field(default=None, gt=0)
     lay_length: float | None = Field(default=None, gt=0)
@@ -147,7 +147,16 @@ class Layer(StrictModel):
 
     @model_validator(mode='after')
     def measurements_valid(self):
-        if self.form != 'corrugated' and (self.corrugation_depth is not None or self.corrugation_pitch is not None):
+        if self.form == 'corrugated':
+            if self.role != 'metallic_sheath':
+                raise ValueError('corrugated 仅用于 metallic_sheath；不得将其他层声明为波纹护套')
+            if self.corrugation_depth is None or self.corrugation_pitch is None:
+                raise ValueError('corrugated 金属护套必须明确提供 corrugation_depth 和 corrugation_pitch（SI）')
+            if self.corrugation_pitch < .002:
+                raise ValueError('corrugation_pitch 不得小于 2 mm')
+            if self.corrugation_depth > self.corrugation_pitch*.5:
+                raise ValueError('corrugation_depth 不得超过 corrugation_pitch 的一半')
+        elif self.corrugation_depth is not None or self.corrugation_pitch is not None:
             raise ValueError('波纹深度和节距仅用于 corrugated 金属护套')
         if self.minimum_thickness is not None and self.maximum_thickness is not None and self.minimum_thickness > self.maximum_thickness:
             raise ValueError('最薄点不得大于最大实测厚度')
