@@ -441,7 +441,7 @@ export function AirRatingPage() {
   if (!models.length) return <RatingFrame creating><EmptyState icon="object/cable" title="没有可用的单芯型号" description="请先在型号库建立或导入单芯电缆，并补齐导体、绝缘、护套和外护层材料参数。" /></RatingFrame>;
   return <RatingFrame creating>
     <PageHeader trail={[{ label: '载流量工程', onClick: () => void navigate({ to: '/workbench', search: { list: true } }) }]}
-      title="空气敷设载流量" actions={<><Badge variant="attention">IEC 方法 · 未完成独立基准验证</Badge><Button type="button" variant="outline" size="sm" onClick={() => void navigate({ to: '/periodic-rating' })}>周期负荷温升</Button></>} />
+      title="空气敷设载流量" actions={<><Badge variant="attention">IEC 方法 · 未完成独立基准验证</Badge><Button type="button" variant="outline" size="sm" onClick={() => void navigate({ to: '/periodic-rating' })}>周期负荷温升</Button><Button type="button" variant="outline" size="sm" onClick={() => void navigate({ to: '/library' })}>短路容量独立校核</Button></>} />
     <div className="min-h-0 flex-1 overflow-auto px-4 pb-8 sm:px-6">
       <div className="mx-auto grid w-full max-w-6xl gap-6 py-4 xl:grid-cols-[minmax(0,1fr)_minmax(380px,0.85fr)]">
         <form className="grid min-w-0 content-start gap-5" onSubmit={event => { event.preventDefault(); mutation.mutate(); }}>
