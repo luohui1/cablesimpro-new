@@ -351,6 +351,9 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
     await page.getByRole('textbox', { name: '型号', exact: true }).fill(declaration.designation);
     await page.getByRole('spinbutton', { name: '额定相电压 kV', exact: true }).fill(String(declaration.u0_v / 1000));
     await page.getByRole('spinbutton', { name: '额定线电压 kV', exact: true }).fill(String(declaration.u_v / 1000));
+    const highestVoltage = page.getByRole('spinbutton', { name: '系统最高电压 kV', exact: true });
+    assert.equal(await highestVoltage.inputValue(), '', 'the highest system voltage must not be inferred from U0/U');
+    if (declaration.um_v != null) await highestVoltage.fill(String(declaration.um_v / 1000));
     await page.getByRole('textbox', { name: '执行标准', exact: true }).fill(declaration.standards.join('\n'));
     if (declaration.armour_material) await choose('铠装材料类别', new RegExp(declaration.armour_material === 'steel_galvanized' ? '镀锌钢' : '非磁性不锈钢'));
     // What the series states once for all its sizes, each with its basis, part by part.
