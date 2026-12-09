@@ -15,6 +15,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { CadLayer, CadPrototype, ProductCad } from '@shared/cad';
 import { cadSection } from './cad-section';
 import { createCadMaterials } from './cad-materials';
+import { disposeCadTextureSet, loadCadTextureSet, type CadTextureSet } from './cad-textures';
 
 function unpack(text: string, kind: 'positions' | 'triangles') {
   const bytes = Uint8Array.from(atob(text), char => char.charCodeAt(0));
@@ -106,6 +107,8 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
   const container = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
   const [view, setView] = useState<CadView>('iso');
+  const [surfaceStatus, setSurfaceStatus] = useState<'loading' | 'textured' | 'untextured' | 'fallback'>('loading');
+  const setSurface = useRef<((enabled: boolean) => void) | null>(null);
   const [sectionStatus, setSectionStatus] = useState<'none' | 'ready' | 'partial'>('none');
   const currentView = useRef<CadView>('iso');
   const lightStep = useRef(0);
@@ -132,6 +135,7 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
     const geometries: THREE.BufferGeometry[] = [];
     const materials: THREE.Material[] = [];
     const surface = createCadMaterials();
+    let surfaceMaps: CadTextureSet | undefined;
     let reflections: THREE.WebGLRenderTarget | undefined;
     let studioHdr: THREE.DataTexture | undefined;
     let disposed = false;
@@ -181,12 +185,11 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
           : new THREE.MeshStandardMaterial({ color: MATERIAL_COLORS[layer.role] ?? '#8a9bb0', roughness: .65, clippingPlanes: [plane] });
         // Desktop-sized interactive CAD only: keep previews cheap and do not change the CAD artifact.
         const section = navigation && fraction > 0 && fraction < 1
-          ? new THREE.MeshStandardMaterial({ color: material.color.clone(), roughness: .78, metalness: .05, envMapIntensity: .38 }) : undefined;
+          ? surface.material(layer, undefined, source?.label, 'cap') : undefined;
         const assembly = new THREE.Group();
         object.add(assembly);
         const batches: { mesh: THREE.InstancedMesh; count: number }[] = [];
         if (!navigation) materials.push(material);
-        if (section) materials.push(section);
         for (const prototype of mesh.prototypes) {
           const geometry = meshGeometry(prototype); geometries.push(geometry);
           const list = prototype.instances.map(transform => {
@@ -245,6 +248,27 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
         });
       };
       if (navigation) {
+        const setFinish = (status: typeof surfaceStatus) => {
+          element.dataset.cadSurface = status;
+          setSurfaceStatus(status);
+        };
+        setFinish('loading');
+        setSurface.current = enabled => {
+          if (!surfaceMaps || !Object.values(surfaceMaps).some(Boolean)) return;
+          surface.setTextures(enabled ? surfaceMaps : {});
+          setFinish(enabled ? 'textured' : 'untextured');
+          draw();
+        };
+        void loadCadTextureSet(surface.textureKeys()).then(maps => {
+          if (disposed) {
+            disposeCadTextureSet(maps);
+            return;
+          }
+          surfaceMaps = maps;
+          element.dataset.cadTextureCount = String(new Set(Object.values(maps).filter(Boolean)).size);
+          if (Object.values(maps).some(Boolean)) setSurface.current?.(true);
+          else setFinish('fallback');
+        }).catch(() => { if (!disposed) setFinish('fallback'); });
         relight.current = () => {
           lightStep.current = (lightStep.current + 1) % 4;
           scene.environmentRotation.y = Math.PI / 3 + lightStep.current * Math.PI / 2;
@@ -432,12 +456,14 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
       if (frame !== undefined) cancelAnimationFrame(frame);
       if (settle !== undefined) window.clearTimeout(settle);
       if (sectionTimer !== undefined) window.clearTimeout(sectionTimer);
-      delete element.dataset.cadSection; delete element.dataset.cadSectionFaces; delete element.dataset.cadLighting;
-      fit.current = null; zoom.current = null; display.current = null; relight.current = null;
+      delete element.dataset.cadSection; delete element.dataset.cadSectionFaces; delete element.dataset.cadLighting; delete element.dataset.cadSurface; delete element.dataset.cadTextureCount;
+      fit.current = null; zoom.current = null; display.current = null; relight.current = null; setSurface.current = null;
       observer?.disconnect(); controls?.dispose();
       instances.forEach(item => item.dispose());
       geometries.forEach(item => item.dispose()); materials.forEach(item => item.dispose());
-      surface.dispose(); studioHdr?.dispose(); reflections?.dispose();
+      surface.dispose();
+      if (surfaceMaps) disposeCadTextureSet(surfaceMaps);
+      studioHdr?.dispose(); reflections?.dispose();
       renderer?.dispose(); renderer?.domElement.remove();
     };
   }, [data, background, navigation]);
@@ -462,6 +488,9 @@ export function CadViewport({ data, cutaway, selected, background, navigation = 
         <Button variant="ghost" size="sm" onClick={() => setPreset(view)}>复位视角</Button>
       </div>
       <Button variant="ghost" size="sm" onClick={() => relight.current?.()} title="只旋转摄影棚光照，不移动模型">旋转灯光</Button>
+      <Button variant="ghost" size="sm" aria-pressed={surfaceStatus === 'textured'} disabled={surfaceStatus === 'loading' || surfaceStatus === 'fallback'}
+        onClick={() => setSurface.current?.(surfaceStatus !== 'textured')}
+        title={surfaceStatus === 'loading' ? '正在读取本机贴图。' : surfaceStatus === 'fallback' ? '未读到本机贴图，当前显示基础材质。' : '只改变表面质感，不改变几何与 STEP。'}>表面贴图</Button>
       <CadDimensions model={data.model} view={view} selected={selected} isolated={isolatedEntity} single={singleWire} cutaway={cutaway} />
       {!isolatedEntity && cutaway && sectionStatus !== 'none' && <span className="px-2 text-xs text-ink-2" title={sectionStatus === 'partial'
         ? '开放或无法验证的轮廓不补面；下载 STEP 不受影响。' : '封面从显示网格闭环生成；下载 STEP 不受影响。'}>

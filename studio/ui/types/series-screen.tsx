@@ -49,7 +49,7 @@ export function SeriesScreen() {
 }
 
 function SeriesBody({ seriesId }: { seriesId: string }) {
-  const { spec, version } = route.useSearch();
+  const { spec, version, cad } = route.useSearch();
   const navigate = useNavigate();
   const router = useRouter();
   const series = useProductSeries(seriesId);
@@ -61,7 +61,7 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
   const index = rows.findIndex(row => row.id === activeId);
   const latest = view ? view.version.number === view.versions[0].number : true;
 
-  const [mode, setMode] = useState<'section' | 'solid'>('section');
+  const mode = cad ? 'solid' : 'section';
   const [picked, setPicked] = useState<{ version: string; key: string } | null>(null);
   const [dialog, setDialog] = useState<'revise' | null>(null);
   const [sheet, setSheet] = useState<{ open: boolean; report: SpecificationReport | null }>({ open: false, report: null });
@@ -97,7 +97,7 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
   const others = job.data?.state === 'running' && job.data.id !== mine;
   const failed = job.data?.state === 'failed' && job.data.series_id === seriesId;
 
-  const openSpec = (id: string | undefined, number?: number) => void navigate({ to: '/library/$seriesId', params: { seriesId }, search: { ...(id ? { spec: id } : {}), ...(number ? { version: number } : {}) } });
+  const openSpec = (id: string | undefined, number?: number) => void navigate({ to: '/library/$seriesId', params: { seriesId }, search: { ...(id ? { spec: id } : {}), ...(number ? { version: number } : {}), ...(cad ? { cad: true } : {}) } });
   const step = (offset: number) => { const next = rows[index + offset]; if (next) openSpec(next.id); };
   const toLibrary = () => void navigate({ to: '/library' });
   const toWorkbench = () => { if (view) router.history.push(`/workbench?model=${encodeURIComponent(view.spec.id)}`); };
@@ -171,7 +171,7 @@ function SeriesBody({ seriesId }: { seriesId: string }) {
             <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="下一个规格" disabled={index < 0 || index >= rows.length - 1} onClick={() => step(1)} />}><Icon name="action/chevron-right" /></TooltipTrigger>
             <TooltipContent side="bottom">{rows[index + 1] ? `下一个规格 ${rows[index + 1].key}` : '已是最后一个规格'}</TooltipContent>
           </Tooltip>
-          <ToggleGroup value={[mode]} onValueChange={value => setMode((value[0] ?? 'section') as 'section' | 'solid')} size="sm" aria-label="视图" className="ml-2">
+          <ToggleGroup value={[mode]} onValueChange={value => void navigate({ to: '/library/$seriesId', params: { seriesId }, search: { spec, version, cad: value[0] === 'solid' ? true : undefined }, replace: true })} size="sm" aria-label="视图" className="ml-2">
             <ToggleGroupItem value="section">断面</ToggleGroupItem>
             <ToggleGroupItem value="solid">三维</ToggleGroupItem>
           </ToggleGroup>

@@ -1,4 +1,5 @@
 import type { AgentProjectScope, AgentStatus, ChatAttachment, ChatSummary, ChatView, DeliveryIndexEntry, Issue, LibraryEntry, Proposal, ProjectMeta, ProjectView, RunIndexEntry, RunRecord, StudioEvent } from '@shared/types';
+import type { CadCoverageEntry } from '@shared/cad';
 import type { StructureAttachmentInput } from '@shared/fusion-types';
 
 export class ApiError extends Error {
@@ -36,6 +37,7 @@ export const api = {
   deliveries: () => request<DeliveryIndexEntry[]>('/api/delivery-index'),
   runIndex: () => request<RunIndexEntry[]>('/api/run-index'),
   project: (id: string) => request<ProjectView>(`/api/projects/${id}`),
+  cadCoverage: () => request<CadCoverageEntry[]>('/api/cad-coverage'),
   library: () => request<LibraryEntry[]>('/api/library'),
   run: (project: string, run: string) => request<RunRecord>(`/api/projects/${project}/runs/${run}`),
   /** Every action of the workbench goes through the operation layer the agent also uses. */

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import type { ChatAttachment, DeliveryIndexEntry, StudioEvent } from '../shared/types.ts';
 import { AgentService, type ModelConfig } from './agent.ts';
 import { parseProjectScope } from './agent-scope.ts';
+import { cadCoverage } from './cad-coverage.ts';
 import { designCadExamples } from './cad-examples.ts';
 import { Core, StudioError } from './core.ts';
 import { Library } from './library.ts';
@@ -19,7 +20,7 @@ const STUDIO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = resolve(STUDIO, '..');
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon',
+  '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.webp': 'image/webp', '.ico': 'image/x-icon',
 };
 
 export interface App { studio: Studio; agent: AgentService; server: Server; close(): Promise<void> }
@@ -111,6 +112,10 @@ export function createApp(options: { home?: string; runtime?: ModelConfig | null
       return send(response, 200, [...calculations, ...specifications].sort((a, b) => created(b).localeCompare(created(a))));
     }
     if (method === 'GET' && head === 'projects' && !id) return send(response, 200, await studio.invoke('project.list', {}, { by: 'human' }));
+    if (method === 'GET' && head === 'cad-coverage' && !id) {
+      await studio.ready();
+      return send(response, 200, cadCoverage(library));
+    }
     if (method === 'GET' && head === 'cad-examples' && !id) return send(response, 200, designCadExamples());
     if (method === 'GET' && head === 'library') return send(response, 200, await studio.invoke('library.list', {}, { by: 'human' }));
     if (method === 'GET' && head === 'methods') return send(response, 200, await studio.invoke('methods.list', {}, { by: 'human' }));

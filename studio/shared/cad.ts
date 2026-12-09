@@ -39,3 +39,18 @@ export interface DesignCad extends Omit<ProductCad, 'spec' | 'version'> {
   counts: { conductor_strands: number; screen_wires: number; armour_wires: number };
   step_sha256: string;
 }
+
+/** A saved product selection, not a statement that its solids have generated. */
+export interface CadCoverageEntry {
+  spec: string;
+  series: string;
+  version: number;
+  name: string;
+  u0_v: number;
+  u_v: number | null;
+  cores: number;
+  source: string;
+  status: 'reference_verified' | 'unverified' | 'missing_inputs' | 'unsupported';
+  verified_solids?: number;
+  reason?: string;
+}

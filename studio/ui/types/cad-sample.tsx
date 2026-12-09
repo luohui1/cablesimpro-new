@@ -1,13 +1,15 @@
 // Keep the CAD-only historical example outside the thermal product catalogue.
 import { lazy, Suspense, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getRouteApi, useNavigate } from '@tanstack/react-router';
-import type { CadDesignExample, CadLayer, DesignCad } from '@shared/cad';
+import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
+import type { CadCoverageEntry, CadDesignExample, CadLayer, DesignCad } from '@shared/cad';
 import { compact } from '@shared/format';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -84,11 +86,73 @@ function CadExampleBrowser() {
         <span className="text-sm font-medium text-ink">样件</span>
         <span className="text-xs text-ink-2" title="结构示意，不按比例">非比例示意</span>
       </div>
-      <div className="grid min-h-0 content-start gap-1 overflow-y-auto px-2 pb-2">
+      <div className="grid min-h-0 flex-1 content-start gap-1 overflow-y-auto px-2 pb-2">
         {examples.map(example => <SpecimenTile key={example.id} example={example} active={example.id === active.id} onSelect={() => setSelected(example.id)} />)}
       </div>
+      <div className="shrink-0 border-t border-line p-2"><CatalogCadEntry /></div>
     </aside>
     <CadSampleBody key={active.id} example={active} />
+  </>;
+}
+
+function CatalogCadEntry() {
+  return <Popover>
+    <PopoverTrigger render={<Button variant="outline" size="sm" className="w-full justify-start" />}>
+      <Icon name="tool/view-3d" data-icon="inline-start" />型号库 CAD<Icon name="action/chevron-right" className="ml-auto" />
+    </PopoverTrigger>
+    <PopoverContent side="right" align="end" sideOffset={10} className="w-104 gap-2 p-2 motion-reduce:animate-none">
+      <PopoverTitle className="sr-only">型号库 CAD</PopoverTitle>
+      <CatalogCadPicker />
+    </PopoverContent>
+  </Popover>;
+}
+
+const catalogText = (value: string) => value.toLowerCase().replace(/[x*]/g, '×').replace(/\s/g, '');
+const cableCoreName = (cores: number) => cores === 1 ? '单芯' : cores === 3 ? '三芯' : `${cores} 芯`;
+
+/** Uses the same saved spec rows as the workbench; opening a link selects a version, never starts the CAD plugin. */
+function CatalogCadPicker() {
+  const catalog = useQuery({ queryKey: ['library', 'cad-coverage'], queryFn: api.cadCoverage, staleTime: 60_000 });
+  const [search, setSearch] = useState('');
+  const term = catalogText(search.trim());
+  const groups = new Map<string, { title: string; u0: number; u: number | null; cores: number; entries: CadCoverageEntry[] }>();
+  for (const row of catalog.data ?? []) {
+    const voltage = `${compact(row.u0_v / 1000)}/${row.u_v === null ? '—' : compact(row.u_v / 1000)} kV`;
+    const label = `${voltage} · ${cableCoreName(row.cores)}`;
+    if (term && !catalogText(`${row.name} ${row.spec} ${label}`).includes(term)) continue;
+    const key = `${row.u0_v}/${row.u_v}/${row.cores}`;
+    const group = groups.get(key);
+    if (group) group.entries.push(row);
+    else groups.set(key, { title: label, u0: row.u0_v, u: row.u_v, cores: row.cores, entries: [row] });
+  }
+  const result = [...groups.values()].sort((a, b) => a.u0 - b.u0 || (a.u ?? 0) - (b.u ?? 0) || a.cores - b.cores);
+  return <>
+    <InputGroup>
+      <InputGroupAddon><Icon name="action/search" /></InputGroupAddon>
+      <InputGroupInput autoFocus aria-label="搜索 CAD 型号库" placeholder="搜索型号、电压或芯数" value={search} onChange={event => setSearch(event.target.value)} />
+    </InputGroup>
+    <div className="max-h-96 overflow-y-auto p-1">
+      {result.map(group => <section key={group.title} className="pb-1">
+        <h3 className="m-0 border-b border-line px-2 py-1 text-xs font-medium tabular-nums text-ink-2">{group.title}</h3>
+        {group.entries.map(row => <Item key={row.spec} size="xs" className="min-w-0 flex-nowrap"
+          render={<Link to="/library/$seriesId" params={{ seriesId: row.series }} search={{ spec: row.spec, version: row.version, cad: true }} />}
+          aria-description={row.reason}>
+          <ItemMedia variant="icon"><Icon name="tool/view-3d" className="text-ink-2" /></ItemMedia>
+          <ItemContent><ItemTitle className="min-w-0 truncate text-sm" title={row.name}>{row.name}</ItemTitle></ItemContent>
+          {row.status === 'reference_verified' && <Badge variant="secondary" title={`此版 STEP 已回读，${row.verified_solids} 个有效实体`}>已回读</Badge>}
+          {row.status === 'missing_inputs' && <Badge variant="attention" title={row.reason}>需补参数</Badge>}
+          {row.status === 'unsupported' && <Badge variant="outline" title={row.reason}>暂不支持</Badge>}
+          <span className="shrink-0 text-xs tabular-nums text-ink-2" title={`第 ${row.version} 版`}>v{row.version}</span>
+        </Item>)}
+      </section>)}
+      {catalog.isPending && <div aria-label="正在读取型号" role="status" className="grid gap-2 p-2"><Skeleton className="h-6 motion-reduce:animate-none" /><Skeleton className="h-6 motion-reduce:animate-none" /></div>}
+      {catalog.isError && <div className="flex items-center justify-between gap-2 px-2 py-1">
+        <span className="text-xs text-attention-ink">未能读取型号库。</span>
+        <Button size="sm" variant="ghost" onClick={() => void catalog.refetch()}>重试</Button>
+      </div>}
+      {!catalog.isPending && !catalog.isError && !result.length && <p className="m-0 px-2 py-4 text-center text-sm text-ink-2">{term ? '没有匹配的型号' : '暂无保存的型号'}</p>}
+    </div>
+    <p className="m-0 border-t border-line px-2 pt-1 text-xs text-ink-2">按保存参数手动生成，未标记不代表已验证。</p>
   </>;
 }
 
