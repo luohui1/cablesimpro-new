@@ -10,12 +10,14 @@
 [data-theme='light'] {
   /* The weakest text that still reads: 4.5:1 on white. Placeholders and quiet icons only, never content. */
   --ink-3: #767676;
-  /* Agent accents: one blue-gray family; status colours are separate from content categories. */
+  /* Agent chrome stays blue-gray. CAD and charts use a quiet teal on their tool glyphs only. */
   --activity-blue-ink: #24518f;
   --activity-blue-fill: color-mix(in oklab, #6498eb 12%, var(--panel));
   --activity-blue-line: color-mix(in oklab, #6498eb 42%, var(--panel));
   --activity-blue-strong: #2e62ae;
   --activity-blue-on: #fff;
+  --activity-teal-ink: #295d60;
+  --activity-teal-fill: color-mix(in oklab, #61a5a7 14%, var(--panel));
   --copper-strong: color-mix(in oklab, var(--copper) 84%, #000);
   --copper-fill: color-mix(in oklab, var(--copper) 8%, var(--panel));
   --copper-line: color-mix(in oklab, var(--copper) 34%, var(--panel));
@@ -40,6 +42,8 @@
   --activity-blue-line: color-mix(in oklab, #6498eb 42%, var(--panel));
   --activity-blue-strong: #a7c9ff;
   --activity-blue-on: #102443;
+  --activity-teal-ink: #a1cdce;
+  --activity-teal-fill: color-mix(in oklab, #61a5a7 18%, var(--panel));
   --copper-strong: color-mix(in oklab, var(--copper) 86%, #fff);
   --copper-fill: color-mix(in oklab, var(--copper) 14%, var(--panel));
   --copper-line: color-mix(in oklab, var(--copper) 40%, var(--panel));
@@ -97,6 +101,8 @@
   --color-activity-blue-ink: var(--activity-blue-ink);
   --color-activity-blue-fill: var(--activity-blue-fill);
   --color-activity-blue-line: var(--activity-blue-line);
+  --color-activity-teal-ink: var(--activity-teal-ink);
+  --color-activity-teal-fill: var(--activity-teal-fill);
   --color-activity-blue-strong: var(--activity-blue-strong);
   --color-activity-blue-on: var(--activity-blue-on);
   /* Drawing colours, for drawings only. */

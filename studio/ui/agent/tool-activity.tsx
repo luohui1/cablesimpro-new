@@ -23,11 +23,21 @@ const families = {
   read: '读取', compute: '计算', visualize: '查看与对比', change: '变更', deliver: '交付', other: '工具',
 } satisfies Record<ToolActionFamily, string>;
 
+// A tinted face identifies the tool family. Progress and failures still use their own labels and glyphs.
+const familyColor = {
+  read: 'bg-activity-blue-fill text-activity-blue-ink',
+  compute: 'bg-copper-fill text-copper-strong',
+  visualize: 'bg-activity-teal-fill text-activity-teal-ink',
+  change: 'bg-subtle text-activity-blue-ink',
+  deliver: 'bg-subtle text-ink',
+  other: 'bg-subtle text-ink-2',
+} satisfies Record<ToolActionFamily, string>;
+
 function ToolActionChip({ tool, active = false }: { tool: string; active?: boolean }) {
   const { icon, family } = toolAction(tool);
   return <TraceIcon title={families[family]} data-tool-family={family}
-    className={`size-6 rounded-md ${active ? 'bg-activity-blue-fill text-activity-blue-ink' : 'bg-subtle text-ink-2'}`}>
-    <Icon name={icon} className="size-3.5" data-tool-action-icon />
+    className={`size-6 rounded-md ${familyColor[family]} ${active ? 'ring-1 ring-inset ring-activity-blue-line' : ''}`}>
+    <Icon name={icon} className="size-4" data-tool-action-icon />
   </TraceIcon>;
 }
 
