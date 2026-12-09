@@ -8237,8 +8237,8 @@
     },
     {
       "path": "src/cablesim_iec60287/air.py",
-      "sha256": "d84ba790a77521324a173dc0f2947d69005cbe8f75f9c18ba707f725b6ae4a65",
-      "size_bytes": 19794
+      "sha256": "aeb922f9ed3966f5145eec9687b661775a4f72c857c8e6ddebdd8fa511879f04",
+      "size_bytes": 20186
     },
     {
       "path": "src/cablesim_iec60287/armour.py",
@@ -8262,7 +8262,7 @@
     },
     {
       "path": "src/cablesim_iec60287/domain.py",
-      "sha256": "5393fd7069d207b18a8b684549892968dfb5a71283db1314d02955814bc38a49",
+      "sha256": "3850107316cecb8d36bf918933d474667434c6766778de14f16e4c7dca767d56",
       "size_bytes": 7068
     },
     {
@@ -8312,7 +8312,7 @@
     },
     {
       "path": "src/cablesim_iec60287/main.py",
-      "sha256": "a520aa8c4f4de73f693a9db3078a87fcae17c40eb51661db3e6d743713b2c2f2",
+      "sha256": "761988f659eb0f52f68e18ff0dc9a4edb41e6de2364d4f4fffba3d8ee2ccada0",
       "size_bytes": 29347
     },
     {
@@ -8322,8 +8322,8 @@
     },
     {
       "path": "src/cablesim_iec60287/periodic.py",
-      "sha256": "5878f686a7066d501cb151ebcf8cb565fa75fe2867c22b8c57ff6e010651fbd8",
-      "size_bytes": 6868
+      "sha256": "87d75fd914082c2ca16626e3b5e0c07f9950ccde35f129a4fad6290268df9017",
+      "size_bytes": 7374
     },
     {
       "path": "src/cablesim_iec60287/rating_basis.py",
