@@ -75,6 +75,13 @@ export function ComponentsTab({ view }: Props) {
   const [draftMaterialRef, setDraftMaterialRef] = useState('');
   const [draftLayDirection, setDraftLayDirection] = useState('');
   const [publishNote, setPublishNote] = useState('根据组件装配修订');
+  const [newComponentName, setNewComponentName] = useState('');
+  const [newComponentId, setNewComponentId] = useState('component/custom-part');
+  const [newComponentVersion, setNewComponentVersion] = useState('1.0.0');
+  const [newComponentRole, setNewComponentRole] = useState('insulation');
+  const [newComponentCapability, setNewComponentCapability] = useState('concentric_layer');
+  const [newComponentMaterial, setNewComponentMaterial] = useState('');
+  const [newComponentSource, setNewComponentSource] = useState('工程师录入，待补充图纸/标准条款');
   const assemblyQuery = useQuery({
     queryKey: assemblyKey,
     queryFn: () => api.op<ComponentAssembly | null>('components.assembly.get', { spec, version }),
@@ -95,6 +102,23 @@ export function ComponentsTab({ view }: Props) {
     mutationFn: () => api.op<ComponentAssembly>('components.assembly.import', { spec, version }),
     onSuccess: assembly => {
       queryClient.setQueryData(assemblyKey, assembly);
+      void queryClient.invalidateQueries({ queryKey: ['components', 'catalog'] });
+    },
+  });
+  const registerMutation = useMutation({
+    mutationFn: () => {
+      const family = newComponentRole === 'conductor' ? 'electrical'
+        : ['metallic_screen', 'metallic_sheath', 'armour'].includes(newComponentRole) ? 'metallic'
+          : newComponentRole === 'filler' ? 'filling' : newComponentRole === 'water_blocking' ? 'barrier'
+            : ['binder', 'tape'].includes(newComponentRole) ? 'mechanical' : 'polymer';
+      return api.op<ComponentCatalog['definitions'][number]>('components.definition.register', {
+        component_id: newComponentId, version: newComponentVersion, name: newComponentName, family,
+        semantic_role: newComponentRole, geometry_capability: newComponentCapability, material_ref: newComponentMaterial,
+        source: { kind: 'engineer', reference: newComponentSource }, verification: 'unverified',
+      });
+    },
+    onSuccess: () => {
+      setNewComponentName('');
       void queryClient.invalidateQueries({ queryKey: ['components', 'catalog'] });
     },
   });
@@ -178,6 +202,20 @@ export function ComponentsTab({ view }: Props) {
         <div className="flex items-center gap-2"><h3 className="text-sm font-semibold">结构组件库</h3><Badge variant="outline">型号 v{version}</Badge></div>
         <p className="mt-1 text-xs text-ink-2">每个组件锁定定义版本、材料引用、尺寸、制造参数与来源；不修改已发布型号。</p>
       </div>
+      <section className="grid gap-3 rounded-lg border border-line p-3">
+        <div><h4 className="text-sm font-semibold">注册可复用组件定义</h4><p className="mt-1 text-xs text-ink-2">组件定义有独立语义版本；注册后不可覆盖。请填写真实来源，未核验的数据保持未核验状态。</p></div>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+          <label className="grid gap-1 text-xs text-ink-2"><span>组件名称</span><Input value={newComponentName} onChange={event => setNewComponentName(event.target.value)} placeholder="例如：交联聚乙烯绝缘层" /></label>
+          <label className="grid gap-1 text-xs text-ink-2"><span>组件 ID</span><Input value={newComponentId} onChange={event => setNewComponentId(event.target.value)} /></label>
+          <label className="grid gap-1 text-xs text-ink-2"><span>语义版本</span><Input value={newComponentVersion} onChange={event => setNewComponentVersion(event.target.value)} /></label>
+          <label className="grid gap-1 text-xs text-ink-2"><span>组件角色</span><Select value={newComponentRole} onValueChange={value => setNewComponentRole(value ?? 'insulation')}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent>{(catalogQuery.data?.roles ?? []).filter((item, index, all) => all.findIndex(other => other.semantic_role === item.semantic_role) === index).map(item => <SelectItem key={item.semantic_role} value={item.semantic_role}>{ROLE_NAMES[item.semantic_role] ?? item.semantic_role}</SelectItem>)}</SelectContent></Select></label>
+          <label className="grid gap-1 text-xs text-ink-2"><span>几何能力</span><Select value={newComponentCapability} onValueChange={value => setNewComponentCapability(value ?? 'not_implemented')}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent>{['solid_round','concentric_layer','profile_offset','helical_wire','helical_tape','two_tape','explicit_profile','not_implemented'].map(value => <SelectItem key={value} value={value}>{capabilityNames[value] ?? value}</SelectItem>)}</SelectContent></Select></label>
+          <label className="grid gap-1 text-xs text-ink-2"><span>材料引用</span><Select value={newComponentMaterial} onValueChange={value => setNewComponentMaterial(value ?? '')}><SelectTrigger className="w-full"><SelectValue placeholder="选择已登记材料" /></SelectTrigger><SelectContent>{view.entry.payload.materials.map(material => <SelectItem key={material.id} value={material.id}>{material.label} · {material.id}</SelectItem>)}</SelectContent></Select></label>
+        </div>
+        <label className="grid gap-1 text-xs text-ink-2"><span>来源文件 / 标准条款 / 图纸编号</span><Input value={newComponentSource} onChange={event => setNewComponentSource(event.target.value)} /></label>
+        {registerMutation.error && <Alert variant="destructive"><AlertTitle>组件定义注册失败</AlertTitle><AlertDescription>{errorText(registerMutation.error)}</AlertDescription></Alert>}
+        <div className="flex justify-end"><Button size="sm" onClick={() => registerMutation.mutate()} disabled={registerMutation.isPending || !newComponentName.trim() || !newComponentMaterial || !newComponentSource.trim()}>{registerMutation.isPending ? '正在注册…' : '注册新组件版本'}</Button></div>
+      </section>
       {!assembly && <Button size="sm" onClick={() => importMutation.mutate()} disabled={importMutation.isPending}>
         {importMutation.isPending ? '正在建立快照…' : '从当前型号建立组件快照'}
       </Button>}
