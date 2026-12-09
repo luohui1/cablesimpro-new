@@ -12,6 +12,7 @@ import { useAgentRuntime } from './runtime';
 import { type AgentSearch, PROJECT_TASKS, cadDraftPrompt, cadDraftSource, projectScope } from './project-draft';
 import { ProjectContext } from './project-context';
 import { Thread } from './thread';
+import { EngineeringCanvasLayout } from './engineering-canvas';
 import { WorkbenchModelDraft, WorkbenchPicker } from './workbench-picker';
 
 export function AgentPage({ sessionId, search = {} }: { sessionId?: string; search?: AgentSearch }) {
@@ -75,14 +76,16 @@ export function AgentPage({ sessionId, search = {} }: { sessionId?: string; sear
     {!sessionId && search.task && <ProjectDraft prompt={PROJECT_TASKS[search.task].prompt} />}
     {cad && cadExact && <ProjectDraft prompt={cadDraftPrompt(cad)} />}
     {!sessionId && !scope && !cad && !cadInvalid && <WorkbenchModelDraft />}
-    <section aria-label="工程 Agent 对话" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="mx-auto hidden w-full max-w-4xl shrink-0 justify-start px-6 pt-3 md:flex">
-        <WorkbenchPicker newUnbound={!sessionId && !scope && !cad && !cadInvalid} />
-      </div>
-      {cadState && <div className="mx-auto w-full max-w-4xl shrink-0 px-6 pt-2">{cadState}</div>}
-      {scope && <ProjectContext scope={scope} project={project.data} error={project.error?.message} stale={stale} blocked={blocked} savedSession={Boolean(sessionId)} />}
-      <Thread notice={notice} scoped={Boolean(scope)} blocked={blocked} />
-    </section>
+    <EngineeringCanvasLayout sessionKey={sessionId ?? `new:${scope?.projectId ?? ''}:${cad?.spec ?? ''}:${cad?.version ?? ''}`}>
+      <section aria-label="工程 Agent 对话" className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="mx-auto hidden w-full max-w-4xl shrink-0 justify-start px-6 pt-3 md:flex">
+          <WorkbenchPicker newUnbound={!sessionId && !scope && !cad && !cadInvalid} />
+        </div>
+        {cadState && <div className="mx-auto w-full max-w-4xl shrink-0 px-6 pt-2">{cadState}</div>}
+        {scope && <ProjectContext scope={scope} project={project.data} error={project.error?.message} stale={stale} blocked={blocked} savedSession={Boolean(sessionId)} />}
+        <Thread notice={notice} scoped={Boolean(scope)} blocked={blocked} />
+      </section>
+    </EngineeringCanvasLayout>
   </AssistantRuntimeProvider>;
 }
 

@@ -1,12 +1,13 @@
 // Agent execution events only: the native host owns each status, diagnostic and duration.
 import { useAuiState } from '@assistant-ui/react';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import type { ChatStep, StepStatus } from '@shared/types';
 import {
-  Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle,
+  TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle,
 } from '@/components/ui/trace';
-import { Icon, Spinner } from '@/kit/icon';
+import { Icon } from '@/kit/icon';
 import { StepCards } from './cards';
+import { RunActivity, type RunActivityStatus } from '@/components/ui/stream-activity';
 
 const status = {
   running: 'running', waiting_review: 'waiting', done: undefined, failed: 'error', rejected: 'error', interrupted: 'pending',
@@ -16,8 +17,8 @@ const stateLabel: Record<StepStatus, string> = {
   running: '进行中', waiting_review: '待审阅', done: '完成', failed: '未完成', rejected: '已拒绝', interrupted: '已中止',
 };
 
-const stepIcon = (state: StepStatus) => state === 'running' ? <Spinner /> : <Icon name={{
-  done: 'action/check', waiting_review: 'agent/proposal', failed: 'status/error', rejected: 'agent/reject', interrupted: 'action/minus',
+const stepIcon = (state: StepStatus) => <Icon name={{
+  running: 'status/pending', done: 'action/check', waiting_review: 'agent/proposal', failed: 'status/error', rejected: 'agent/reject', interrupted: 'action/minus',
 }[state]} />;
 
 const hasTiming = (value?: number): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -34,7 +35,7 @@ function TraceStep({ step }: { step: ChatStep }) {
   const elapsed = timing(step.duration_ms);
   const reason = reasonOf(step);
   const notes = step.notes ?? [];
-  const head = <TraceLine status={status[step.status]}>
+  const head = <TraceLine status={step.status === 'running' ? undefined : status[step.status]}>
     <TraceIcon>{stepIcon(step.status)}</TraceIcon>
     <TraceTitle title={[step.label, step.target].filter(Boolean).join(' · ')}>
       <span className="font-medium">{step.label}</span>{step.target && <span className="ml-2">{step.target}</span>}
@@ -53,11 +54,11 @@ function TraceStep({ step }: { step: ChatStep }) {
   </TraceCollapsible>;
 }
 
-function traceSummary(steps: ChatStep[]): { state: StepStatus; title: ReactNode; detail?: string; reason?: string } {
+function traceSummary(steps: ChatStep[]): { state: StepStatus; title: string; detail?: string; reason?: string } {
   const waiting = steps.find(step => step.status === 'waiting_review');
   if (waiting) return { state: waiting.status, title: `等你审阅：${waiting.label}` };
   const running = steps.find(step => step.status === 'running');
-  if (running) return { state: running.status, title: running.label, detail: `第 ${steps.indexOf(running) + 1} 步 · 进行中` };
+  if (running) return { state: running.status, title: /^(正在|已|未|等待|待|准备)/.test(running.label) ? running.label : `正在${running.label}` };
   const last = steps.at(-1)!;
   if (last.status === 'interrupted') return { state: last.status, title: '已中止', detail: timing(last.duration_ms), reason: reasonOf(last) };
   if (last.status === 'failed' || last.status === 'rejected') {
@@ -71,27 +72,18 @@ function traceSummary(steps: ChatStep[]): { state: StepStatus; title: ReactNode;
     detail: elapsed && (steps.length > 1 ? `步骤合计 ${elapsed}` : elapsed) };
 }
 
+const activityStatus: Record<StepStatus, RunActivityStatus> = {
+  running: 'running', waiting_review: 'requires-action', done: 'complete', failed: 'error', rejected: 'incomplete', interrupted: 'cancelled',
+};
+
 function ExecutionTrace({ steps }: { steps: ChatStep[] }) {
-  const [preferred, setPreferred] = useState<boolean>();
+  const [open, setOpen] = useState(false);
   const line = traceSummary(steps);
-  // A single status row already tells the whole story; expand active groups only when there are other steps to see.
-  const open = preferred ?? (steps.length > 1 && (line.state === 'running' || line.state === 'waiting_review'));
-  return <section aria-label="工具执行" className="min-w-0 rounded-lg border border-line bg-canvas px-3 py-2">
-    <Trace data-steps={steps.length}>
-      <TraceCollapsible open={open} onOpenChange={setPreferred}>
-        <TraceCollapsibleTrigger className="min-h-7">
-          <TraceLine status={status[line.state]}>
-            <TraceIcon>{stepIcon(line.state)}</TraceIcon>
-            <TraceTitle className="font-medium" aria-live="polite">{line.title}</TraceTitle>
-            {line.detail && <TraceDescription>{line.detail}</TraceDescription>}
-          </TraceLine>
-        </TraceCollapsibleTrigger>
-        {!open && line.reason && <p className="m-0 mt-1 pl-6 text-sm text-error">{line.reason}</p>}
-        <TraceCollapsibleContent>
-          <Trace>{steps.map(step => <TraceStep key={step.id} step={step} />)}</Trace>
-        </TraceCollapsibleContent>
-      </TraceCollapsible>
-    </Trace>
+  return <section aria-label="工具执行" data-steps={steps.length} className="min-w-0">
+    <RunActivity status={activityStatus[line.state]} statusLabel={line.title} durationLabel={line.detail || undefined}
+      open={open} onOpenChange={setOpen}
+      entries={steps.map(step => ({ id: step.id, kind: 'tool', content: <TraceStep step={step} /> }))}
+      attention={!open && line.reason && <p className="m-0 mt-1 ps-6 text-sm text-error">{line.reason}</p>} />
   </section>;
 }
 

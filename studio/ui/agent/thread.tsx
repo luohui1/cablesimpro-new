@@ -234,7 +234,7 @@ function AgentMessage() {
         {({ part }) => {
           switch (part.type) {
             case 'group-steps': return <StepGroup indices={part.indices} />;
-            case 'text': return <div className="min-w-0 rounded-2xl border border-line bg-surface px-4 py-3"><MarkdownText /></div>;
+            case 'text': return <MarkdownText />;
             case 'tool-call': return <></>;
             case 'indicator': return <AgentResponseIndicator />;
             default: return null;
@@ -242,7 +242,7 @@ function AgentMessage() {
         }}
       </MessagePrimitive.GroupedParts>
       <MessagePrimitive.Error><ChatNotice tone="error"><ErrorPrimitive.Message /></ChatNotice></MessagePrimitive.Error>
-      <ActionBarPrimitive.Root hideWhenRunning autohide="not-last" className="flex w-fit gap-1 rounded-full bg-canvas px-1">
+      <ActionBarPrimitive.Root hideWhenRunning autohide="not-last" className="flex w-fit gap-1">
         <ActionBarPrimitive.Copy render={<Button variant="ghost" size="icon-sm" aria-label="复制" title="复制" />}>
           <AuiIf condition={state => state.message.isCopied}><Icon name="action/check" /></AuiIf>
           <AuiIf condition={state => !state.message.isCopied}><Icon name="action/copy" /></AuiIf>

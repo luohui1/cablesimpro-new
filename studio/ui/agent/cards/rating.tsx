@@ -4,6 +4,9 @@ import { lazy, Suspense } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import type { CardRef, RunRecord } from '@shared/types';
 import { compact, fixed, PHASE_NAMES } from '@shared/format';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Icon } from '@/kit/icon';
 import { reportFailure } from '@/components/notice';
 import { CardAction, CardFrame, CardLoading, OpenInWorkbench, RatingCard, RefusalCard } from '@/kit/chat/cards';
 import { Disclosure } from '@/kit/disclosure';
@@ -11,6 +14,9 @@ import { Metric } from '@/kit/metric';
 import type { Tier } from '@/kit/marks';
 import { api } from '@/state/api';
 import { useRun } from '@/state/queries';
+import { useEngineeringCanvas } from '../engineering-canvas';
+import { SavedOperatingFacts } from './operating-facts';
+import { SavedRunSection } from './comparison-section';
 import { useOpen } from './open';
 import { SectionThumb } from './section-thumb';
 
@@ -36,6 +42,9 @@ export function RunResult({ card }: { card: RunRef }) {
 
 function RatingResult({ record, card }: { record: RunRecord; card: RunRef }) {
   const open = useOpen();
+  const canvas = useEngineeringCanvas();
+  const canvasId = JSON.stringify(['rating', card.project, record.id, record.inputs_sha256]);
+  const canvasOpen = canvas?.activeId === canvasId;
   const sheet = useMutation({
     mutationFn: () => api.op<{ url: string }>('report.export', { project: card.project, run: card.run }),
     onSuccess: made => { window.open(made.url, '_blank'); },
@@ -55,6 +64,9 @@ function RatingResult({ record, card }: { record: RunRecord; card: RunRef }) {
   const several = (summary.circuits?.length ?? 0) > 1;
   const name = limiting ? [PHASE_NAMES[limiting.phase] ?? limiting.phase, several ? summary.circuits?.find(item => item.id === limiting.circuit)?.label : undefined].filter(Boolean).join(' · ') : '—';
   const actions = <>
+    {canvas && <Button variant="outline" size="sm" aria-expanded={canvasOpen} onClick={() => canvasOpen ? canvas.close() : canvas.open({
+      id: canvasId, title: '载流量校核', description: `${cable} · 第 ${record.sequence} 条保存记录`, content: <RatingViews record={record} />,
+    })}><Icon name="tool/view-3d" data-icon="inline-start" />{canvasOpen ? '收起工程画布' : '打开工程画布'}</Button>}
     <CardAction icon="result/report" disabled={sheet.isPending} onClick={() => sheet.mutate()}>计算书</CardAction>
     <OpenInWorkbench onClick={() => open(card.href)} />
   </>;
@@ -76,6 +88,24 @@ function RatingResult({ record, card }: { record: RunRecord; card: RunRef }) {
       actions={actions} />
     {!held && <p className="m-0 mt-2 px-2 text-sm text-ink-2">温度取额定工况。保存负荷未得到稳态温度。</p>}
   </div>;
+}
+
+function RatingViews({ record }: { record: RunRecord }) {
+  return <Tabs defaultValue="section" className="min-h-0 flex-1 gap-0 overflow-hidden">
+    <div className="shrink-0 border-b border-line px-4 py-2">
+      <TabsList aria-label="校核视图">
+        <TabsTrigger value="section">2D 断面</TabsTrigger>
+        <TabsTrigger value="thermal">温度与损耗</TabsTrigger>
+      </TabsList>
+    </div>
+    <TabsContent value="section" className="min-h-0 overflow-y-auto px-4 py-3"><SavedRunSection record={record} /></TabsContent>
+    <TabsContent value="thermal" className="min-h-0 overflow-y-auto px-4 py-3">
+      <section className="mx-auto w-full max-w-lg rounded-card border border-line p-4">
+        <h3 className="m-0 text-sm font-semibold">保存负荷下最热电缆</h3>
+        <SavedOperatingFacts record={record} />
+      </section>
+    </TabsContent>
+  </Tabs>;
 }
 
 function RunEvidence({ record }: { record: RunRecord }) {

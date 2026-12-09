@@ -88,16 +88,18 @@ function cableBody(run: RunRecord): ReturnType<typeof drawing> {
   }
 }
 
+function bodyView(bounds: Bounds) {
+  const scale = (height - 68) / (bounds.top - bounds.bottom);
+  return { scale, x: (x: number) => width / 2 + x * scale, y: (z: number) => 82 - z * scale };
+}
+
 export function ComparisonSection({ baseline, candidate }: { baseline: RunRecord; candidate: RunRecord }) {
   const [mode, setMode] = useState<'installation' | 'cable'>('installation');
   const body = mode === 'cable';
   const a = body ? cableBody(baseline) : drawing(baseline);
   const b = body ? cableBody(candidate) : drawing(candidate);
   const bounds = a.data && b.data ? union(a.data.bounds, b.data.bounds) : a.data?.bounds ?? b.data?.bounds;
-  const view = bounds ? body ? (() => {
-    const scale = (height - 68) / (bounds.top - bounds.bottom);
-    return { scale, x: (x: number) => width / 2 + x * scale, y: (z: number) => 82 - z * scale };
-  })() : fit(bounds, width, height, { left: 14, right: 14, top: 26, bottom: 37 }) : undefined;
+  const view = bounds ? body ? bodyView(bounds) : fit(bounds, width, height, { left: 14, right: 14, top: 26, bottom: 37 }) : undefined;
   return <section aria-label="并排截面对比" className="flex min-w-0 flex-col gap-2">
     <ToggleGroup aria-label="截面范围" size="sm" variant="outline" value={[mode]}
       onValueChange={value => setMode(value[0] === 'cable' ? 'cable' : value[0] === 'installation' ? 'installation' : mode)}>
@@ -125,6 +127,28 @@ export function ComparisonSection({ baseline, candidate }: { baseline: RunRecord
         </figure>)}
     </div>
     {view && <p className="m-0 text-xs text-ink-2">{a.data && b.data ? body ? '两图同一尺寸比例。' : '两图同一比例、同一坐标基准。' : '仅显示有保存记录的一侧。'}{body ? '显示已保存的主电缆结构，不是温度场。' : '虚线框为回填或包封，不是温度场。'}</p>}
+  </section>;
+}
+
+export function SavedRunSection({ record }: { record: RunRecord }) {
+  const [mode, setMode] = useState<'installation' | 'cable'>('installation');
+  const body = mode === 'cable';
+  const saved = body ? cableBody(record) : drawing(record);
+  const data = saved.data;
+  const view = data ? body ? bodyView(data.bounds) : fit(data.bounds, width, height, { left: 14, right: 14, top: 26, bottom: 37 }) : null;
+  return <section aria-label="保存的运行断面" className="mx-auto flex w-full max-w-2xl flex-col gap-3">
+    <ToggleGroup aria-label="截面范围" size="sm" variant="outline" value={[mode]}
+      onValueChange={values => {
+        if (values[0] === 'installation' || values[0] === 'cable') setMode(values[0]);
+      }}>
+      <ToggleGroupItem value="installation">敷设断面</ToggleGroupItem>
+      <ToggleGroupItem value="cable">电缆本体</ToggleGroupItem>
+    </ToggleGroup>
+    {view && data ? <figure className="m-0 overflow-hidden rounded-card border border-line">
+      <figcaption className="px-3 py-2 text-xs text-ink-2">{data.label}</figcaption>
+      <DrawingSvg data={data} view={view} label={body ? '已保存主电缆截面' : '已保存敷设截面'} />
+      <p className="m-0 px-3 py-2 text-xs text-ink-2">{body ? '主电缆结构' : '几何与比例取自该次记录'}，不表示温度场。</p>
+    </figure> : <p className="m-0 px-3 py-2 text-sm text-ink-2">截面不可用：{saved.error}</p>}
   </section>;
 }
 

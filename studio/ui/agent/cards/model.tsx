@@ -1,5 +1,5 @@
 // Chat history reads saved artifacts only. Opening a message never builds or fetches CAD;
-// the preview dialog explicitly reads one version and mounts the same viewer as the workbench.
+// the preview explicitly reads one version and mounts the same viewer as the workbench.
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useState } from 'react';
 import type { CardRef } from '@shared/types';
@@ -12,6 +12,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { CardAction, CardFrame, OpenInWorkbench } from '@/kit/chat/cards';
 import { Icon, Spinner } from '@/kit/icon';
 import { ApiError, api } from '@/state/api';
+import { useEngineeringCanvas } from '../engineering-canvas';
 import { useOpen } from './open';
 
 const CadViewport = lazy(() => import('@/components/product-cad').then(module => ({ default: module.CadViewport })));
@@ -34,7 +35,20 @@ function workbenchHref(card: ModelRef) {
 export function ModelResult({ card, subject }: { card: ModelRef; subject?: string }) {
   const openWorkbench = useOpen();
   const [preview, setPreview] = useState(false);
+  const canvas = useEngineeringCanvas();
+  const id = JSON.stringify(['model', card.spec, card.version, card.artifact_sha256]);
   const title = `三维结构${subject ? ` · ${subject}` : ''}`;
+  if (canvas) return <CardFrame icon="tool/view-3d" title={title} data-card="model3d" data-state="archive"
+    aside={<Badge variant="outline">第 {card.version} 版</Badge>}
+    actions={<>
+      <Button size="sm" variant="outline" aria-expanded={canvas.activeId === id} onClick={() => {
+        if (canvas.activeId === id) canvas.close();
+        else canvas.open({ id, title, description: `第 ${card.version} 版 · 只读存档`, content: <ArchivedCad card={card} /> });
+      }}>
+        <Icon name="tool/view-3d" data-icon="inline-start" />查看三维存档
+      </Button>
+      <OpenInWorkbench onClick={() => openWorkbench(workbenchHref(card))} />
+    </>} />;
   return <Dialog open={preview} onOpenChange={setPreview}>
     <CardFrame icon="tool/view-3d" title={title} data-card="model3d" data-state="archive"
       aside={<Badge variant="outline">第 {card.version} 版</Badge>}
@@ -56,7 +70,9 @@ export function ModelResult({ card, subject }: { card: ModelRef; subject?: strin
 
 function WorkbenchLink({ href }: { href: string }) {
   const openWorkbench = useOpen();
-  return <DialogClose render={<OpenInWorkbench onClick={() => openWorkbench(href)} />} />;
+  const canvas = useEngineeringCanvas();
+  const link = <OpenInWorkbench onClick={() => openWorkbench(href)} />;
+  return canvas ? link : <DialogClose render={link} />;
 }
 
 function ArchiveLoading({ label = '正在读取三维存档…' }: { label?: string }) {

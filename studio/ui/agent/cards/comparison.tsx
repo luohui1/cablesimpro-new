@@ -4,7 +4,7 @@ import { fixed } from '@shared/format';
 import type { CardRef, RatingComparison, RunRecord } from '@shared/types';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { buttonVariants } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -12,9 +12,14 @@ import { CardFrame } from '@/kit/chat/cards';
 import { Disclosure } from '@/kit/disclosure';
 import { Icon } from '@/kit/icon';
 import { useRun } from '@/state/queries';
+import { useEngineeringCanvas } from '../engineering-canvas';
 import { ComparisonSection } from './comparison-section';
+import { SavedOperatingFacts } from './operating-facts';
 
 const ComparisonCad = lazy(() => import('./comparison-cad').then(module => ({ default: module.ComparisonCad })));
+
+const ComparisonBody = lazy(() => import('./comparison-cad').then(module => ({ default: module.ComparisonBody })));
+type ComparisonRef = Extract<CardRef, { kind: 'rating_comparison' }>;
 
 const sameSavedRun = (record: RunRecord, project: string, row: RatingComparison['baseline']) =>
   record.project.id === project && record.id === row.run && record.kind === 'rating' && record.status === 'succeeded'
@@ -26,21 +31,42 @@ function PreviewUnavailable() {
   </Alert>;
 }
 
-export function RatingComparisonResult({ card }: { card: Extract<CardRef, { kind: 'rating_comparison' }> }) {
-  const { baseline, candidate, delta_a, note, input_changes = [], comparison_context } = card.comparison;
+function ComparisonViews({ card, docked = false }: { card: ComparisonRef; docked?: boolean }) {
+  const { baseline, candidate } = card.comparison;
   const a = useRun(card.project, baseline.run);
   const b = useRun(card.project, candidate.run);
   const ready = a.data && b.data && sameSavedRun(a.data, card.project, baseline) && sameSavedRun(b.data, card.project, candidate)
     ? { baseline: a.data, candidate: b.data } : null;
-  const rows = [{ name: '基准', value: baseline }, { name: '对照', value: candidate }];
   const preview = (kind: '2d' | '3d' | 'thermal') => {
     if (ready) {
       if (kind === '2d') return <ComparisonSection {...ready} />;
       if (kind === 'thermal') return <ThermalSummary {...ready} />;
-      return <Suspense fallback={<Skeleton className="h-40 w-full" />}><ComparisonCad project={card.project} {...ready} /></Suspense>;
+      return <Suspense fallback={<Skeleton aria-label="正在打开三维视图" className="h-40 w-full" />}>
+        {docked ? <ComparisonBody project={card.project} {...ready} /> : <ComparisonCad project={card.project} {...ready} />}
+      </Suspense>;
     }
     return a.isPending || b.isPending ? <Skeleton aria-label="正在读取保存运行" className="h-40 w-full" /> : <PreviewUnavailable />;
   };
+  return <Tabs defaultValue="2d" className={docked ? 'min-h-0 min-w-0 flex-1 gap-0 overflow-hidden' : 'mt-3 min-w-0 gap-3'}>
+    <div className={docked ? 'shrink-0 overflow-x-auto border-b border-line px-4 py-2' : undefined}>
+      <TabsList aria-label="对比视图">
+        <TabsTrigger value="2d">2D 断面</TabsTrigger>
+        <TabsTrigger value="3d">3D 模型</TabsTrigger>
+        <TabsTrigger value="thermal">温度与损耗</TabsTrigger>
+      </TabsList>
+    </div>
+    <TabsContent value="2d" className={docked ? 'min-h-0 overflow-y-auto px-4 py-3' : undefined}>{preview('2d')}</TabsContent>
+    <TabsContent value="3d" className={docked ? 'flex min-h-0 flex-col overflow-hidden' : undefined}>{preview('3d')}</TabsContent>
+    <TabsContent value="thermal" className={docked ? 'min-h-0 overflow-y-auto px-4 py-3' : undefined}>{preview('thermal')}</TabsContent>
+  </Tabs>;
+}
+
+export function RatingComparisonResult({ card }: { card: ComparisonRef }) {
+  const { baseline, candidate, delta_a, note, input_changes = [], comparison_context } = card.comparison;
+  const canvas = useEngineeringCanvas();
+  const id = JSON.stringify(['rating-comparison', card.project, baseline.run, candidate.run, baseline.inputs_sha256, candidate.inputs_sha256]);
+  const rows = [{ name: '基准', value: baseline }, { name: '对照', value: candidate }];
+  const open = canvas?.activeId === id;
   return <CardFrame icon="action/history" title="工程校核对比" data-card="rating-comparison"
     aside={delta_a === null ? <Badge variant="attention">口径不同</Badge>
       : <Badge variant="secondary" className="tabular-nums">对照 {delta_a > 0 ? '+' : ''}{fixed(delta_a)} A</Badge>}
@@ -53,16 +79,13 @@ export function RatingComparisonResult({ card }: { card: Extract<CardRef, { kind
       </div>)}
     </div>
     {delta_a === null && <p className="mb-0 text-sm text-ink-2">{note}</p>}
-    <Tabs defaultValue="2d" className="mt-3 min-w-0 gap-3">
-      <TabsList aria-label="对比视图">
-        <TabsTrigger value="2d">2D 断面</TabsTrigger>
-        <TabsTrigger value="3d">3D 模型</TabsTrigger>
-        <TabsTrigger value="thermal">温度与损耗</TabsTrigger>
-      </TabsList>
-      <TabsContent value="2d">{preview('2d')}</TabsContent>
-      <TabsContent value="3d">{preview('3d')}</TabsContent>
-      <TabsContent value="thermal">{preview('thermal')}</TabsContent>
-    </Tabs>
+    {canvas ? <Button type="button" variant="outline" size="sm" className="mt-3" aria-expanded={open}
+      onClick={() => open ? canvas.close() : canvas.open({
+        id, title: '工程校核对比', description: `基准 #${baseline.sequence} / 对照 #${candidate.sequence} · 保存的运行快照`,
+        content: <ComparisonViews card={card} docked />,
+      })}>
+      <Icon name="tool/view-3d" data-icon="inline-start" />{open ? '收起工程画布' : '打开工程画布'}
+    </Button> : <ComparisonViews card={card} />}
     {input_changes.length > 0 && <Disclosure title="输入差异" defaultOpen={input_changes.length === 1}
       aside={<Badge variant="secondary">{input_changes.length} 项</Badge>} className="mt-3 border-t border-line">
       <Table>
@@ -89,31 +112,11 @@ export function RatingComparisonResult({ card }: { card: Extract<CardRef, { kind
   </CardFrame>;
 }
 
-const measured = (value: number | null | undefined, unit: string) =>
-  value == null || !Number.isFinite(value) ? '无结果' : `${fixed(value, 2)} ${unit}`;
-
 function ThermalSummary({ baseline, candidate }: { baseline: RunRecord; candidate: RunRecord }) {
   return <div className="grid grid-cols-2 gap-3" aria-label="保存负荷下的温度与损耗">
-    {[baseline, candidate].map((record, index) => {
-      const operating = record.summary?.operating;
-      const hot = operating?.cables.find(cable => cable.id === operating.hottest_cable);
-      const facts = hot ? [
-        ['负荷电流', measured(hot.current_a, 'A')],
-        ['导体温度 / 温限', `${measured(hot.conductor_c, '°C')} / ${measured(hot.limit_c, '°C')}`],
-        ['导体损耗', measured(hot.losses_w_m.conductor, 'W/m')],
-        ['金属屏蔽或护套损耗', measured(hot.losses_w_m.sheath, 'W/m')],
-        ...(hot.losses_w_m.armour == null ? [] : [['铠装损耗', measured(hot.losses_w_m.armour, 'W/m')]]),
-        ['介质损耗', measured(hot.losses_w_m.dielectric, 'W/m')],
-        ['总损耗', measured(hot.losses_w_m.total, 'W/m')],
-      ] : [];
-      return <section key={index} className="min-w-0 rounded-lg border border-line px-3 py-2">
-        <h4 className="m-0 text-sm font-semibold">{index === 0 ? '基准' : '对照'} #{record.sequence} · 保存负荷下最热电缆</h4>
-        {!hot ? <p className="mt-2 mb-0 text-xs text-ink-2">{operating?.error?.message ?? '没有可显示的运行温度和损耗。'}</p>
-          : <dl className="m-0 mt-2 grid gap-1 text-xs">{facts.map(([label, value]) =>
-            <div key={label} className="flex flex-wrap items-baseline justify-between gap-1">
-              <dt className="text-ink-2">{label}</dt><dd className="m-0 text-ink tabular-nums">{value}</dd>
-            </div>)}</dl>}
-      </section>;
-    })}
+    {[baseline, candidate].map((record, index) => <section key={record.id} className="min-w-0 rounded-lg border border-line px-3 py-2">
+      <h4 className="m-0 text-sm font-semibold">{index === 0 ? '基准' : '对照'} #{record.sequence} · 保存负荷下最热电缆</h4>
+      <SavedOperatingFacts record={record} />
+    </section>)}
   </div>;
 }

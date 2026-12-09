@@ -72,7 +72,7 @@ export function ComparisonCad(props: ComparisonProps) {
   </Dialog>;
 }
 
-function ComparisonBody(props: ComparisonProps) {
+export function ComparisonBody(props: ComparisonProps) {
   const [peel, setPeel] = useState(true);
   const client = useQueryClient();
   const baseline = useArchivedSide(props, 'baseline');
@@ -98,24 +98,26 @@ function ComparisonBody(props: ComparisonProps) {
         ? <Badge variant="secondary">两次记录共用同一工件</Badge>
         : comparable && <span className="text-xs text-ink-2">均从斜视打开，视角与缩放独立</span>}
     </div>
-    <div className={`grid min-h-0 flex-1 content-start gap-3 overflow-y-auto p-4 ${shared ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-2'}`} data-cad-comparison={shared ? 'shared' : 'sides'}>
-      {shared ? <Card size="sm" className="min-w-0 gap-0 py-0">
-        <CardHeader className="gap-1 px-3 py-2">
-          <CardTitle>{props.baseline.inputs.cable.name}</CardTitle>
-          <CardDescription title={`工件 SHA-256：${shared.cad.artifact_sha256}`}>
-            基准 #{props.baseline.sequence} 与对照 #{props.candidate.sequence} · 第 {shared.version} 版
-          </CardDescription>
-        </CardHeader>
-        <ArchivedViewport data={shared.cad} peel={peel} tall />
-        <CardFooter className="flex-wrap justify-end gap-2 bg-surface px-3 py-2">
-          <RunLink project={props.project} side="baseline" run={props.baseline} />
-          <RunLink project={props.project} side="candidate" run={props.candidate} />
-          <StepDownload cad={shared.cad} />
-        </CardFooter>
-      </Card> : <>
-        <ArchiveSide props={props} side="baseline" query={baseline} peel={peel} onFinished={generated} />
-        <ArchiveSide props={props} side="candidate" query={candidate} peel={peel} onFinished={generated} />
-      </>}
+    <div className="@container min-h-0 flex-1 overflow-y-auto p-4" data-cad-comparison={shared ? 'shared' : 'sides'}>
+      <div className={`grid grid-cols-1 gap-3 ${shared ? '' : '@2xl:grid-cols-2'}`}>
+        {shared ? <Card size="sm" className="min-w-0 gap-0 py-0">
+          <CardHeader className="gap-1 px-3 py-2">
+            <CardTitle>{props.baseline.inputs.cable.name}</CardTitle>
+            <CardDescription title={`工件 SHA-256：${shared.cad.artifact_sha256}`}>
+              基准 #{props.baseline.sequence} 与对照 #{props.candidate.sequence} · 第 {shared.version} 版
+            </CardDescription>
+          </CardHeader>
+          <ArchivedViewport data={shared.cad} peel={peel} tall />
+          <CardFooter className="flex-wrap justify-end gap-2 bg-surface px-3 py-2">
+            <RunLink project={props.project} side="baseline" run={props.baseline} />
+            <RunLink project={props.project} side="candidate" run={props.candidate} />
+            <StepDownload cad={shared.cad} />
+          </CardFooter>
+        </Card> : <>
+          <ArchiveSide props={props} side="baseline" query={baseline} peel={peel} onFinished={generated} />
+          <ArchiveSide props={props} side="candidate" query={candidate} peel={peel} onFinished={generated} />
+        </>}
+      </div>
     </div>
   </>;
 }
@@ -168,7 +170,7 @@ function Working({ label }: { label: string }) {
 
 function ArchivedViewport({ data, peel, tall }: { data: ProductCad; peel: boolean; tall?: boolean }) {
   return <>
-    <div className={`relative flex items-center justify-center overflow-hidden border-y border-line bg-canvas ${tall ? 'h-120' : 'h-112'}`}>
+    <div className={`relative flex items-center justify-center overflow-hidden border-y border-line bg-canvas ${tall ? 'h-120' : 'h-88'}`}>
       <Suspense fallback={<Working label="正在打开三维视图…" />}>
         <CadViewport navigation className="absolute inset-0" data={data} cutaway={peel} selected="" />
       </Suspense>
