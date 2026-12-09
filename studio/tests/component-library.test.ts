@@ -23,7 +23,7 @@ after(async () => {
 
 test('component assembly revisions are immutable and pinned to a product version', async () => {
   const entry = app.studio.library.entries().find(item =>
-    item.payload.cable_type.cores.some(core => core.layers.some(layer => layer.role === 'insulation' && layer.thickness > 0)));
+    item.payload.cable_type.construction === 'single_core' && item.payload.cable_type.cores.some(core => core.layers.some(layer => layer.role === 'insulation' && layer.thickness > 0)));
   assert.ok(entry, 'bundled product library should contain an insulated cable');
   const version = Number(entry.version);
   const registerOperation = app.studio.operations.get('components.definition.register');
@@ -59,6 +59,10 @@ test('component assembly revisions are immutable and pinned to a product version
   await assert.rejects(() => registerOperation.execute({ component_id: 'component/test-invalid-form', version: '1.0.0',
     name: '构造与几何不匹配', family: 'polymer', semantic_role: 'insulation', geometry_capability: 'concentric_layer',
     material_ref: material.id, manufacturing: { form: 'corrugated' }, source: { kind: 'engineer', reference: '图纸 INVALID' }, verification: 'unverified' }, { by: 'human' }),
+    error => (error as { code?: string }).code === 'COMPONENT_GEOMETRY_FORM_MISMATCH');
+  await assert.rejects(() => registerOperation.execute({ component_id: 'component/test-unknown-water-blocking', version: '1.0.0',
+    name: '未指定构造的阻水层', family: 'barrier', semantic_role: 'water_blocking', geometry_capability: 'concentric_layer',
+    material_ref: material.id, manufacturing: {}, source: { kind: 'engineer', reference: '图纸 INVALID' }, verification: 'unverified' }, { by: 'human' }),
     error => (error as { code?: string }).code === 'COMPONENT_GEOMETRY_FORM_MISMATCH');
   await assert.rejects(() => registerOperation.execute({ component_id: 'component/test-engineer-defined', version: '1.0.0',
     name: '不可覆盖版本', family: 'polymer', semantic_role: 'insulation', geometry_capability: 'concentric_layer',
@@ -124,4 +128,35 @@ test('component assembly revisions are immutable and pinned to a product version
     }, { by: 'human' }),
     error => (error as { code?: string }).code === 'COMPONENT_ASSEMBLY_MOVED',
   );
+
+  const published = await app.studio.invoke('components.assembly.publish', {
+    spec: entry.id, version, expected_assembly_sha256: revised.assembly_sha256, note: '组件装配集成发布验收',
+  }, { by: 'human' }) as { version: number; assembly: ComponentAssembly };
+  assert.equal(published.version, version + 1);
+  const publishedEntry = app.studio.library.entry(entry.id, published.version);
+  const publishedLayer = publishedEntry.payload.cable_type.cores.find(core => core.id === insulation.core_id)!
+    .layers.find(layer => layer.role === 'insulation')!;
+  assert.equal(publishedLayer.thickness, currentThickness);
+  if (alternateMaterial) assert.equal(publishedLayer.material, revised.instances.find(item => item.instance_id === insulation.instance_id)!.material_ref);
+  assert.notEqual(publishedEntry.content_sha256, entry.content_sha256);
+  assert.equal(published.assembly.spec_version, published.version);
+  assert.equal(published.assembly.source_content_sha256, publishedEntry.content_sha256);
+  assert.deepEqual(published.assembly.instances, revised.instances, 'publishing must preserve pinned component definitions and provenance');
+  assert.equal(app.studio.library.specView(entry.id, published.version).closure, null, 'old table closure cannot validate revised geometry');
+  assert.equal(app.studio.library.entry(entry.id, version).content_sha256, entry.content_sha256);
+
+  const latestAssemblyRow = app.studio.library.db.prepare(
+    'SELECT assembly_id FROM component_assembly WHERE spec_id = ? AND spec_version = ? ORDER BY revision DESC LIMIT 1',
+  ).get(entry.id, version) as { assembly_id: string };
+  app.studio.library.db.prepare('UPDATE component_assembly SET body = ? WHERE assembly_id = ?')
+    .run(JSON.stringify({ ...revised, created_by: 'tampered' }), latestAssemblyRow.assembly_id);
+  const getAssemblyOperation = app.studio.operations.get('components.assembly.get');
+  assert.ok(getAssemblyOperation);
+  await assert.rejects(() => getAssemblyOperation.execute({ spec: entry.id, version }, { by: 'human' }),
+    error => (error as { code?: string }).code === 'COMPONENT_ASSEMBLY_CORRUPT');
+
+  app.studio.library.db.prepare('UPDATE component_definition SET body = ? WHERE component_id = ? AND version = ?')
+    .run(JSON.stringify({ ...(registered as object), name: 'tampered' }), 'component/test-engineer-defined', '1.0.0');
+  await assert.rejects(() => catalogOperation.execute({}, { by: 'human' }),
+    error => (error as { code?: string }).code === 'COMPONENT_DEFINITION_CORRUPT');
 });

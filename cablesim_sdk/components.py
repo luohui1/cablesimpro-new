@@ -28,7 +28,7 @@ ComponentFamily = Literal[
 ]
 GeometryCapability = Literal[
     "solid_round", "concentric_layer", "profile_offset", "helical_wire",
-    "helical_tape", "two_tape", "explicit_profile", "not_implemented",
+    "helical_tape", "two_tape", "explicit_profile", "corrugated_shell", "not_implemented",
 ]
 VerificationState = Literal["unverified", "manufacturer_data", "standard_reference", "engineer_verified"]
 
@@ -94,8 +94,10 @@ class CableComponentDefinition(StrictModel):
             raise ValueError("连续绝缘/聚合物层必须声明连续层几何能力")
         if self.semantic_role == "filler" and self.geometry_capability not in ("profile_offset", "explicit_profile", "not_implemented"):
             raise ValueError("填充层必须声明轮廓偏置、显式轮廓或未实现能力")
-        if self.semantic_role == "metallic_sheath" and self.geometry_capability not in ("concentric_layer", "helical_tape", "not_implemented"):
-            raise ValueError("金属护套必须声明连续层、螺旋带或未实现能力")
+        if self.semantic_role == "metallic_sheath" and self.geometry_capability not in ("concentric_layer", "helical_tape", "corrugated_shell", "not_implemented"):
+            raise ValueError("金属护套必须声明连续层、螺旋带、真实波纹 BRep 或未实现能力")
+        if self.geometry_capability == "corrugated_shell" and self.manufacturing.get("form") != "corrugated":
+            raise ValueError("corrugated_shell 必须对应 form=corrugated 的金属护套定义")
         return self
 
 
@@ -133,6 +135,15 @@ class CableComponentInstance(StrictModel):
 
     @model_validator(mode="after")
     def target_is_explicit(self):
+        if self.manufacturing.get("form") == "corrugated":
+            if self.semantic_role != "metallic_sheath":
+                raise ValueError("corrugated 实例只能是 metallic_sheath")
+            required = ("thickness", "corrugation_depth", "corrugation_pitch")
+            if any(key not in self.dimensions_m for key in required):
+                raise ValueError("corrugated 实例必须锁定壁厚、波纹深度和波纹节距")
+            depth, pitch = self.dimensions_m["corrugation_depth"], self.dimensions_m["corrugation_pitch"]
+            if pitch < .002 or depth > pitch*.5:
+                raise ValueError("corrugated 实例的节距至少 2 mm，且峰谷深度不得超过节距一半")
         if (self.target == "core") != (self.core_id is not None):
             raise ValueError("core 组件必须明确 core_id；公共组件不得带 core_id")
         if self.source_key != "component":

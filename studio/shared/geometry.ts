@@ -95,14 +95,20 @@ export function cableShape(cable: CableType, materials: readonly Material[], opt
           size: core.conductor.diameter, core: core.id, ...(profile ? { profile, profileRadius: core.conductor.diameter / 2 } : {}) });
     for (const layer of core.layers) {
       const layerForm = layer.form ?? 'unspecified';
-      if (!options.schematic && (['tape', 'wires', 'corrugated'].includes(layerForm) || (layer.corrugation_depth ?? 0) > 0)) {
+      const corrugated = layerForm === 'corrugated';
+      const depth = corrugated ? (layer.corrugation_depth ?? 0) : 0;
+      if (corrugated && (layer.role !== 'metallic_sheath' || depth <= 0 || !(layer.corrugation_pitch && layer.corrugation_pitch > 0))) {
+        throw new Error('波纹金属护套必须有正的峰谷深度和轴向节距。');
+      }
+      if (!options.schematic && (['tape', 'wires'].includes(layerForm) || ((layer.corrugation_depth ?? 0) > 0 && !corrugated))) {
         throw new Error('二维断面尚未实现 ' + layer.role + ' 的 ' + layerForm + ' 真实轮廓，不会用圆环包络替代。');
       }
-      if (['metallic_screen', 'metallic_sheath', 'armour'].includes(layer.role) && layerForm !== 'smooth' && !options.schematic) {
+      if (['metallic_screen', 'metallic_sheath', 'armour'].includes(layer.role)
+          && layerForm !== 'smooth' && !(layer.role === 'metallic_sheath' && corrugated) && !options.schematic) {
         throw new Error(layer.role + ' 尚未提供连续轮廓，二维断面已拒绝绘制。');
       }
-      const inner = outer;
-      outer += layer.thickness + (layer.corrugation_depth ?? 0);
+      const inner = outer + depth;
+      outer += layer.thickness + depth;
       add({ id: `${core.id}/${layer.role}`, role: layer.role, material: layer.material, inner, outer, cx: core.x, cz: core.z,
             size: layer.thickness, core: core.id, ...(profile ? { profile, profileRadius: core.conductor.diameter / 2 } : {}) });
     }
@@ -121,14 +127,20 @@ export function cableShape(cable: CableType, materials: readonly Material[], opt
   let radius = envelope;
   for (const layer of cable.common_layers) {
     const form = layer.form ?? 'unspecified';
-    if (!options.schematic && (['tape', 'wires', 'corrugated'].includes(form) || (layer.corrugation_depth ?? 0) > 0)) {
+    const corrugated = form === 'corrugated';
+    const depth = corrugated ? (layer.corrugation_depth ?? 0) : 0;
+    if (corrugated && (layer.role !== 'metallic_sheath' || depth <= 0 || !(layer.corrugation_pitch && layer.corrugation_pitch > 0))) {
+      throw new Error('波纹金属护套必须有正的峰谷深度和轴向节距。');
+    }
+    if (!options.schematic && (['tape', 'wires'].includes(form) || ((layer.corrugation_depth ?? 0) > 0 && !corrugated))) {
       throw new Error('二维断面尚未实现公共层 ' + layer.role + ' 的 ' + form + ' 真实轮廓，不会用圆环包络替代。');
     }
-    if (['metallic_screen', 'metallic_sheath', 'armour'].includes(layer.role) && form !== 'smooth' && !options.schematic) {
+    if (['metallic_screen', 'metallic_sheath', 'armour'].includes(layer.role)
+        && form !== 'smooth' && !(layer.role === 'metallic_sheath' && corrugated) && !options.schematic) {
       throw new Error(layer.role + ' 尚未提供连续圆环轮廓，二维断面已拒绝绘制。');
     }
-    const inner = radius;
-    radius += layer.thickness + (layer.corrugation_depth ?? 0);
+    const inner = radius + depth;
+    radius += layer.thickness + depth;
     // The filler occupies the space between the cores, so it is drawn as a disc behind them.
     const filler = layer.role === 'filler' && cable.cores.length > 1;
     add({ id: `common/${layer.role}`, role: layer.role, material: layer.material, inner: filler ? 0 : inner, outer: radius, cx: 0, cz: 0, size: layer.thickness });
