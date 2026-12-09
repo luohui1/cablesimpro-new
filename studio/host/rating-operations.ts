@@ -214,8 +214,16 @@ export function ratingOperations(studio: Studio): Operation[] {
           const error = computed.case?.error ?? { code: 'PERIODIC_RATING_FAILED', message: '周期响应计算失败；未保存结果。' };
           throw new StudioError({ code: error.code ?? 'PERIODIC_RATING_FAILED', message: error.message ?? '周期响应计算失败。', ...(error.path ? { path: error.path } : {}) }, 422);
         }
-        if (!computed.result || !Number.isFinite(computed.result.peak_temperature_rise_k)) {
-          throw new StudioError({ code: 'PERIODIC_ARTIFACT_MISSING', message: '插件未返回有效的周期温升工件；未保存结果。' }, 500);
+        const curve = computed.result?.cycle_temperature_curve;
+        const period = computed.result?.period_s;
+        const boundaryGap = computed.result?.cycle_boundary_difference_k;
+        if (!computed.result || !Number.isFinite(computed.result.peak_temperature_rise_k)
+            || !Array.isArray(curve) || curve.length < 2 || !Number.isFinite(period) || period <= 0
+            || !Number.isFinite(boundaryGap) || curve[0]?.time_s !== 0 || curve[curve.length - 1]?.time_s !== period
+            || curve.some((row: any, index: number) => !Number.isFinite(row?.time_s)
+              || !Number.isFinite(row?.temperature_rise_k) || index > 0 && row.time_s <= curve[index - 1].time_s)
+            || boundaryGap < 0 || boundaryGap > 1e-7 * Math.max(params.steady_joule_rise_k, 1)) {
+          throw new StudioError({ code: 'PERIODIC_ARTIFACT_MISSING', message: '插件未返回闭合、有限且完整的周期温升—时间工件；未保存结果。' }, 500);
         }
         return savePeriodicRating(studio.home, {
           schema: 'cablesim.studio.periodic-rating-run/1',
