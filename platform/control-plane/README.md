@@ -10,6 +10,7 @@ A separately deployed, multi-tenant resource platform. It does not expose the lo
 - SQLAlchemy data model and Alembic migration for tenants, users, memberships, invitations, tasks, quota accounts and ledger events.
 - Database-backed grant/reserve/settle/release/adjust ledger. Conditional SQL updates and idempotency keys protect reservations from overspend; quota balances are derived from ledger-backed account state.
 - OpenAI-compatible server proxy with server-side model allowlist and API key, pre-call request/token reservation, provider usage settlement, and explicit `succeeded_usage_unknown` when the provider omits usage.
+- Mistral-compatible OCR proxy with server-side credentials, idempotent request tracking, and page-count quota settlement.
 - HPC task queue reuses CableSimPro's existing frozen plugin runtime and `HpcExecutor` / Slurm transport. Only plugin/capability allowlisted in the administrator profile can be scheduled. A configurable worker pool (`CABLESIM_HPC_WORKERS`) persists task state, resumes deterministic run identities after an uncertain disconnect, and settles from Slurm CPU seconds when available.
 - Dashboard pages for organization members, quota balances/adjustments, ledger audit, task execution, provider/Slurm status and 30-day usage trends. Charts are based on saved ledger/task data; missing integration data is shown as unavailable rather than mocked.
 - Docker Compose deployment with PostgreSQL, API migrations, Vite-built frontend and Nginx same-origin API proxy.
@@ -20,6 +21,7 @@ The service is deployable but cannot authenticate users, call an AI provider or 
 - OIDC access tokens must be signed JWTs whose audience is `CABLESIM_OIDC_AUDIENCE`; the issuer must include a verified email claim.
 - The OIDC SPA application must register the exact `VITE_OIDC_REDIRECT_URI` and post-logout URL. PKCE is handled by the browser OIDC client. Access-token revocation and user lifecycle remain controlled by the identity provider.
 - AI API keys are server-only environment secrets. Configure a model allowlist. Pricing/cost analytics are intentionally not shown until a real provider price table is configured.
+- OCR uses `CABLESIM_OCR_BASE_URL` (for example, `https://api.mistral.ai/v1`), `CABLESIM_OCR_MODEL` and the server-only secret `CABLESIM_OCR_API_KEY`.
 - `CABLESIM_SLURM_PROFILE` must point to an administrator-managed profile compatible with `backend/kernel/hpc_executor.py` and `backend/kernel/batch_slurm.py`, including `ssh_alias`, `partition`, `remote_root`, `python`, `remote_plugins` and/or `remote_capabilities`. SSH keys and the profile must never be committed.
 - Slurm jobs run through the existing sealed plugin/runtime pipeline. The API never accepts client shell scripts or arbitrary remote commands. GPU, memory-hour and storage metering require corresponding scheduler/accounting support and are not reported as measured until implemented.
 

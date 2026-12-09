@@ -6,12 +6,17 @@ from hashlib import sha256
 from pathlib import Path
 from secrets import token_urlsafe
 from threading import Event, Thread
+from typing import Literal
+from urllib.parse import urlsplit
+import asyncio
 import json
 import re
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import func, select, update, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -21,7 +26,7 @@ from .config import Settings
 from .db import make_engine, make_session_factory
 from .identity import AuthenticationError, OIDCVerifier, accept_invitation, provision_user
 from .models import AuditEvent, Base, Invitation, LedgerEvent, Membership, QuotaAccount, Task, Tenant, User, now_utc, new_id
-from .providers import OpenAICompatibleProvider, ProviderError, ProviderNotConfigured
+from .providers import OCRProvider, OpenAICompatibleProvider, ProviderError, ProviderNotConfigured
 from .scheduler import SlurmAdapter
 
 
@@ -82,6 +87,55 @@ class ChatRequest(BaseModel):
     model: str | None = None
     messages: list[ChatMessage] = Field(min_length=1, max_length=40)
     max_tokens: int = Field(default=1024, ge=1, le=32768)
+    stream: bool = False
+
+
+class OCRDocument(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["document_url", "image_url"]
+    document_url: str | None = None
+    image_url: str | None = None
+
+    @model_validator(mode="after")
+    def validate_document(self):
+        field = "document_url" if self.type == "document_url" else "image_url"
+        value = getattr(self, field)
+        other = "image_url" if field == "document_url" else "document_url"
+        if not value or getattr(self, other) is not None:
+            raise ValueError(f"document.type requires only {field}")
+        if value.strip() != value:
+            raise ValueError("document URL must not contain surrounding whitespace")
+        if value.lower().startswith("data:"):
+            if "," not in value:
+                raise ValueError("document data URI is invalid")
+            return self
+        parsed = urlsplit(value)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("document URL must use HTTPS or a data URI")
+        return self
+
+
+class OCRRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document: OCRDocument
+    pages: list[int] | None = Field(default=None, max_length=1000)
+    include_image_base64: bool = False
+
+    @model_validator(mode="after")
+    def validate_pages(self):
+        if self.pages is not None and any(page < 0 for page in self.pages):
+            raise ValueError("pages must contain non-negative page numbers")
+        return self
+
+
+MAX_OCR_REQUEST_BYTES = 50 * 1024 * 1024
+MAX_STREAM_RELAY_BYTES = 8 * 1024 * 1024
+
+
+def _sse_error(status: int, message: str) -> str:
+    payload = json.dumps({"error": {"status": status, "message": message}},
+                         ensure_ascii=False, separators=(",", ":"))
+    return f"data: {payload}\n\n"
 
 
 class HpcJobRequest(BaseModel):
@@ -114,9 +168,12 @@ def create_app(settings=None, *, engine=None, start_worker=True):
     settings = settings or Settings.from_env()
     engine = engine or make_engine(settings.database_url)
     sessions = make_session_factory(engine)
-    verifier, provider, scheduler = OIDCVerifier(settings), OpenAICompatibleProvider(settings), SlurmAdapter(settings)
+    verifier, provider, ocr_provider, scheduler = (
+        OIDCVerifier(settings), OpenAICompatibleProvider(settings), OCRProvider(settings), SlurmAdapter(settings)
+    )
     app = FastAPI(title="CableSimPro Control Plane", version="0.2.0")
     app.state.engine, app.state.sessions, app.state.settings = engine, sessions, settings
+    app.state.provider, app.state.ocr_provider = provider, ocr_provider
     bearer = HTTPBearer(auto_error=False)
     stop_event = Event()
     worker_threads = []
@@ -176,6 +233,7 @@ def create_app(settings=None, *, engine=None, start_worker=True):
         return {"status": "ready" if db_status == "ready" else "degraded", "database": db_status,
                 "oidc": "configured" if settings.oidc_configured else "not_configured",
                 "ai_provider": "configured" if settings.ai_configured else "not_configured",
+                "ocr": "configured" if settings.ocr_configured else "not_configured",
                 "slurm": slurm_state["status"]}
 
     @app.get("/v1/me")
@@ -370,13 +428,18 @@ def create_app(settings=None, *, engine=None, start_worker=True):
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
 
-        request_digest = sha256(json.dumps(body.model_dump(), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        request_payload = body.model_dump() if body.stream else body.model_dump(exclude={"stream"})
+        request_digest = sha256(json.dumps(request_payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         existing = session.scalar(select(Task).where(Task.tenant_id == context.tenant.id,
                                                        Task.idempotency_key == idempotency_key))
         if existing:
-            if (existing.kind == "ai" and existing.user_id == context.user.id
+            same_request = (existing.kind == "ai" and existing.user_id == context.user.id
                     and existing.request_metadata.get("request_sha256") == request_digest
-                    and existing.status in ("succeeded", "succeeded_usage_unknown")):
+                    and existing.status in ("succeeded", "succeeded_usage_unknown"))
+            if (same_request and body.stream and existing.request_metadata.get("stream") is True):
+                raise HTTPException(409, "stream responses cannot be replayed; start a new request")
+            if (same_request and not body.stream
+                    and "provider_response" in existing.result_metadata):
                 return existing.result_metadata["provider_response"]
             raise HTTPException(409, "idempotency key already used; request must be reconciled")
 
@@ -387,6 +450,7 @@ def create_app(settings=None, *, engine=None, start_worker=True):
         task = Task(id=task_id, tenant_id=context.tenant.id, user_id=context.user.id, kind="ai",
                     status="created", idempotency_key=idempotency_key,
                     request_metadata={"model": model, "max_tokens": body.max_tokens, "request_sha256": request_digest,
+                                      "stream": body.stream,
                                       "quota_reservation": {resource: str(value) for resource, (unit, value) in reserves.items()}})
         session.add(task)
         try:
@@ -404,6 +468,117 @@ def create_app(settings=None, *, engine=None, start_worker=True):
             raise HTTPException(409, "quota reservation or idempotency conflict") from None
 
         messages = [message.model_dump() for message in body.messages]
+        if body.stream:
+            upstream = provider.stream(model=model, messages=messages, max_tokens=body.max_tokens)
+            stream_task_id = task_id
+            stream_tenant_id, stream_user_id = context.tenant.id, context.user.id
+
+            async def stream_events():
+                relayed_bytes = 0
+                bytes_started = False
+                metadata = upstream.metadata
+
+                def result_metadata():
+                    return {"usage": metadata.usage, "model": metadata.model,
+                            "provider_request_id": metadata.provider_request_id}
+
+                async def mark_reconciliation():
+                    with sessions() as settlement_session:
+                        stream_task = settlement_session.get(Task, stream_task_id)
+                        if stream_task is not None and stream_task.status == "quota_reserved":
+                            stream_task.status = "reconciliation_required"
+                            stream_task.error_code = "AI_USAGE_UNKNOWN"
+                            stream_task.result_metadata = result_metadata()
+                            settlement_session.commit()
+
+                async def mark_failed_and_release():
+                    with sessions() as settlement_session:
+                        stream_task = settlement_session.get(Task, stream_task_id)
+                        if stream_task is None or stream_task.status != "quota_reserved":
+                            return
+                        for resource, (unit, reserved) in reserves.items():
+                            ledger.release(
+                                settlement_session, tenant_id=stream_tenant_id, user_id=stream_user_id,
+                                resource=resource, unit=unit, reserved_value=reserved,
+                                idempotency_key=f"{stream_task_id}:release:{resource}",
+                                task_id=stream_task_id, reason="provider_failed",
+                            )
+                        stream_task.status = "failed"
+                        stream_task.error_code = "AI_PROVIDER_ERROR"
+                        stream_task.result_metadata = result_metadata()
+                        settlement_session.commit()
+
+                async def settle_stream():
+                    usage = metadata.usage
+                    known = usage["usage_known"]
+                    actual = {
+                        "ai_requests": Decimal(1),
+                        "ai_input_tokens": Decimal(usage["input_tokens"]) if known else reserves["ai_input_tokens"][1],
+                        "ai_output_tokens": Decimal(usage["output_tokens"]) if known else reserves["ai_output_tokens"][1],
+                    }
+                    with sessions() as settlement_session:
+                        stream_task = settlement_session.get(Task, stream_task_id)
+                        if stream_task is None or stream_task.status != "quota_reserved":
+                            raise ValueError("stream task is no longer awaiting settlement")
+                        for resource, (unit, reserved) in reserves.items():
+                            ledger.settle(
+                                settlement_session, tenant_id=stream_tenant_id, user_id=stream_user_id,
+                                resource=resource, unit=unit, reserved_value=reserved, actual_value=actual[resource],
+                                idempotency_key=f"{stream_task_id}:settle:{resource}", task_id=stream_task_id,
+                                usage_unknown=not known,
+                            )
+                        stream_task.status = "succeeded" if known else "succeeded_usage_unknown"
+                        stream_task.external_id = metadata.provider_request_id
+                        stream_task.result_metadata = result_metadata()
+                        settlement_session.commit()
+
+                async def reconcile_after_disconnect():
+                    cleanup = asyncio.create_task(mark_reconciliation())
+                    try:
+                        await asyncio.shield(cleanup)
+                    except asyncio.CancelledError:
+                        pass
+
+                try:
+                    async for chunk in upstream:
+                        frame = (chunk.line + "\n\n").encode("utf-8")
+                        if relayed_bytes + len(frame) > MAX_STREAM_RELAY_BYTES:
+                            raise ProviderError(502, "AI provider stream exceeded the 8 MiB limit", uncertain=True)
+                        if chunk.done:
+                            try:
+                                await settle_stream()
+                            except Exception:
+                                await mark_reconciliation()
+                                yield _sse_error(502, "AI usage could not be settled; reconciliation is required")
+                                return
+                            relayed_bytes += len(frame)
+                            bytes_started = True
+                            yield frame
+                            return
+                        relayed_bytes += len(frame)
+                        bytes_started = True
+                        yield frame
+                    await mark_reconciliation()
+                    yield _sse_error(502, "AI provider stream ended before [DONE]; reconciliation is required")
+                except ProviderError as exc:
+                    if not bytes_started and exc.upstream_status is not None:
+                        try:
+                            await mark_failed_and_release()
+                        except Exception:
+                            await mark_reconciliation()
+                    else:
+                        await mark_reconciliation()
+                    yield _sse_error(exc.upstream_status or exc.status, exc.message)
+                except (asyncio.CancelledError, GeneratorExit):
+                    await reconcile_after_disconnect()
+                    raise
+                except Exception:
+                    await mark_reconciliation()
+                    yield _sse_error(502, "AI provider stream failed; reconciliation is required")
+
+            return StreamingResponse(stream_events(), media_type="text/event-stream",
+                                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
         try:
             response, usage = await provider.complete(model=model, messages=messages, max_tokens=body.max_tokens)
         except ProviderError as exc:
@@ -431,6 +606,102 @@ def create_app(settings=None, *, engine=None, start_worker=True):
         task.status = "succeeded" if known else "succeeded_usage_unknown"
         task.external_id = usage.get("provider_request_id")
         task.result_metadata = {"provider_response": response, "usage": usage}
+        session.commit()
+        return response
+
+    @app.post("/v1/ai/ocr")
+    async def ocr(request: Request, idempotency_key: str = Header(alias="Idempotency-Key"),
+                  context=Depends(context_dependency), session: Session = Depends(db_session)):
+        if not idempotency_key or len(idempotency_key) > 160:
+            raise HTTPException(422, "valid Idempotency-Key required")
+        content_length = request.headers.get("content-length")
+        if content_length:
+            try:
+                if int(content_length) > MAX_OCR_REQUEST_BYTES:
+                    raise HTTPException(413, "OCR request exceeds the 50 MiB limit")
+            except ValueError:
+                pass
+        raw = bytearray()
+        async for chunk in request.stream():
+            raw.extend(chunk)
+            if len(raw) > MAX_OCR_REQUEST_BYTES:
+                raise HTTPException(413, "OCR request exceeds the 50 MiB limit")
+        try:
+            payload = json.loads(raw)
+        except (TypeError, ValueError):
+            raise HTTPException(422, "OCR request body must be valid JSON") from None
+        try:
+            body = OCRRequest.model_validate(payload)
+        except ValidationError as exc:
+            raise RequestValidationError(exc.errors(), body=payload) from None
+        try:
+            ocr_provider.validate()
+        except ProviderNotConfigured as exc:
+            raise HTTPException(503, str(exc)) from None
+
+        request_body = body.model_dump(exclude_none=True)
+        request_digest = sha256(json.dumps(request_body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        existing = session.scalar(select(Task).where(Task.tenant_id == context.tenant.id,
+                                                      Task.idempotency_key == idempotency_key))
+        if existing:
+            if (existing.kind == "ocr" and existing.user_id == context.user.id
+                    and existing.request_metadata.get("request_sha256") == request_digest
+                    and existing.status == "succeeded"
+                    and "provider_response" in existing.result_metadata):
+                return existing.result_metadata["provider_response"]
+            raise HTTPException(409, "idempotency key already used; request must be reconciled")
+
+        task_id = new_id()
+        reservation = Decimal(1)
+        task = Task(
+            id=task_id, tenant_id=context.tenant.id, user_id=context.user.id, kind="ocr",
+            status="created", idempotency_key=idempotency_key,
+            request_metadata={"model": settings.ocr_model, "request_sha256": request_digest,
+                              "quota_reservation": {"ai_requests": str(reservation)}},
+        )
+        session.add(task)
+        try:
+            session.flush()
+            ledger.reserve(session, tenant_id=context.tenant.id, user_id=context.user.id,
+                resource="ai_requests", unit="request", value=reservation,
+                idempotency_key=f"{task_id}:reserve:ai_requests", task_id=task_id)
+            task.status = "quota_reserved"
+            session.commit()
+        except (ledger.QuotaExceeded, ValueError, IntegrityError) as exc:
+            session.rollback()
+            if isinstance(exc, ledger.QuotaExceeded):
+                raise HTTPException(402, {"code": "QUOTA_EXCEEDED", "resource": exc.resource,
+                    "available": str(exc.available), "requested": str(exc.requested)}) from None
+            raise HTTPException(409, "quota reservation or idempotency conflict") from None
+
+        try:
+            response = await ocr_provider.ocr(body=request_body)
+        except ProviderError as exc:
+            task = session.get(Task, task_id)
+            if exc.uncertain:
+                task.status, task.error_code = "reconciliation_required", "AI_USAGE_UNKNOWN"
+                task.result_metadata = {"message": exc.message, "reconciliation_required": True}
+            else:
+                ledger.release(session, tenant_id=context.tenant.id, user_id=context.user.id,
+                    resource="ai_requests", unit="request", reserved_value=reservation,
+                    idempotency_key=f"{task_id}:release:ai_requests", task_id=task_id,
+                    reason="provider_failed")
+                task.status, task.error_code = "failed", "OCR_PROVIDER_ERROR"
+            session.commit()
+            raise HTTPException(exc.status, exc.message) from None
+
+        ledger.settle(session, tenant_id=context.tenant.id, user_id=context.user.id,
+            resource="ai_requests", unit="request", reserved_value=reservation,
+            actual_value=Decimal(1), idempotency_key=f"{task_id}:settle:ai_requests",
+            task_id=task_id)
+        task = session.get(Task, task_id)
+        task.status = "succeeded"
+        result_metadata = {"provider_response": response}
+        usage_info = response.get("usage_info")
+        pages_processed = usage_info.get("pages_processed") if isinstance(usage_info, dict) else None
+        if type(pages_processed) is int and pages_processed >= 0:
+            result_metadata["pages_processed"] = pages_processed
+        task.result_metadata = result_metadata
         session.commit()
         return response
 

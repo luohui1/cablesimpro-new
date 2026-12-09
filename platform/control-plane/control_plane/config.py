@@ -26,6 +26,9 @@ class Settings:
     ai_model: str
     ai_api_key: str
     ai_allowed_models: tuple[str, ...]
+    ocr_base_url: str
+    ocr_model: str
+    ocr_api_key: str
     ai_max_input_tokens: int
     ai_max_output_tokens: int
     slurm_profile: str
@@ -51,6 +54,9 @@ class Settings:
             ai_model=os.getenv("CABLESIM_AI_MODEL", ""),
             ai_api_key=os.getenv("CABLESIM_AI_API_KEY", ""),
             ai_allowed_models=models,
+            ocr_base_url=os.getenv("CABLESIM_OCR_BASE_URL", "").rstrip("/"),
+            ocr_model=os.getenv("CABLESIM_OCR_MODEL", ""),
+            ocr_api_key=os.getenv("CABLESIM_OCR_API_KEY", ""),
             ai_max_input_tokens=_integer("CABLESIM_AI_MAX_INPUT_TOKENS", 8192, 1),
             ai_max_output_tokens=_integer("CABLESIM_AI_MAX_OUTPUT_TOKENS", 4096, 1),
             slurm_profile=os.getenv("CABLESIM_SLURM_PROFILE", ""),
@@ -75,6 +81,10 @@ class Settings:
     @property
     def ai_configured(self) -> bool:
         return bool(self.ai_base_url and self.ai_model and self.ai_api_key and self.ai_allowed_models)
+
+    @property
+    def ocr_configured(self) -> bool:
+        return bool(self.ocr_base_url and self.ocr_model and self.ocr_api_key)
 
     @property
     def slurm_configured(self) -> bool:
