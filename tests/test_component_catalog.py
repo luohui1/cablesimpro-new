@@ -101,3 +101,26 @@ def test_definition_digest_is_canonical_and_instance_source_is_pinned():
     tampered = instance.model_copy(update={"source": {"kind":"engineer","reference":"另一个来源"}})
     with pytest.raises(ValueError, match="来源"):
         validate_component_assembly(registry, [tampered], material_ids={"material/cu"}, core_ids={"core/1"})
+
+
+def test_component_assembly_snapshot_digest_and_version_binding():
+    from cablesim_sdk.components import CableComponentAssembly, component_assembly_digest
+    registry = ComponentRegistry([definition()])
+    instance = registry.snapshot("component/conductor-round", "1.0.0",
+        instance_id="component-instance/core-1/conductor", target="core", core_id="core/1",
+        dimensions_m={"diameter": .018})
+    payload = {
+        "schema_version": "cablesim.component-assembly/1",
+        "assembly_id": "assembly/system-demo-1-1", "spec_id": "system.demo", "spec_version": 1,
+        "revision": 1, "source_content_sha256": "a" * 64,
+        "source_reference": "演示结构来源：工程师录入", "construction": "single_core",
+        "core_positions": [{"core_id": "core/1", "x_m": 0.0, "z_m": 0.0}],
+        "instances": [instance.model_dump(mode="json")],
+        "created_at": "2026-12-09T00:00:00Z", "created_by": "test",
+    }
+    payload["assembly_sha256"] = component_assembly_digest(payload)
+    assembly = CableComponentAssembly.model_validate(payload)
+    assert assembly.assembly_sha256 == payload["assembly_sha256"]
+    tampered = dict(payload, source_reference="未经版本化的来源改写")
+    with pytest.raises(ValueError, match="摘要不匹配"):
+        CableComponentAssembly.model_validate(tampered)

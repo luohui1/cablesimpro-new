@@ -32,8 +32,20 @@ GeometryCapability = Literal[
 VerificationState = Literal["unverified", "manufacturer_data", "standard_reference", "engineer_verified"]
 
 
+def _normalise_numbers(value):
+    if isinstance(value, float) and (value == 0 or value.is_integer()):
+        return int(value)
+    if isinstance(value, dict):
+        return {key: _normalise_numbers(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_normalise_numbers(item) for item in value]
+    return value
+
+
 def _digest(payload) -> str:
-    return sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+    # Match the host's JSON canonicaliser, including integral floats (0.0 -> 0).
+    canonical = json.dumps(_normalise_numbers(payload), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def component_definition_digest(definition: "CableComponentDefinition") -> str:
@@ -138,6 +150,7 @@ class CableComponentAssembly(StrictModel):
     spec_version: int = Field(ge=1)
     revision: int = Field(ge=1)
     source_content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    source_reference: str = Field(min_length=1, max_length=4000)
     construction: Literal["single_core", "three_core", "multi_core"]
     core_positions: list[ComponentCorePosition] = Field(min_length=1, max_length=16)
     instances: list[CableComponentInstance] = Field(min_length=1, max_length=128)
