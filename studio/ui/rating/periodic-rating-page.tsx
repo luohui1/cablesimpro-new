@@ -45,6 +45,45 @@ function NumberField({ id, label, unit, value, onChange, placeholder }: {
       placeholder={placeholder ?? '请输入'} onChange={event => onChange(event.target.value)} />
   </div>;
 }
+function SegmentPeakChart({ rows }: { rows: PeriodicRatingRecord['result']['segment_peaks'] }) {
+  if (!rows.length) return null;
+  const width = Math.max(600, rows.length * 42 + 72);
+  const height = 210;
+  const left = 48, right = width - 16, top = 16, bottom = 166;
+  const maximum = Math.max(...rows.map(row => row.temperature_rise_k), 1e-9);
+  const slot = (right - left) / rows.length;
+  const barWidth = Math.max(5, Math.min(28, slot * 0.58));
+  const y = (value: number) => bottom - (value / maximum) * (bottom - top);
+  return <section className="grid gap-2" aria-label="周期负荷各分段峰值温升图">
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="m-0 text-sm font-semibold">周期分段峰值温升</h3>
+      <span className="text-xs text-ink-2">按阶跃响应叠加 · K</span>
+    </div>
+    <div className="overflow-x-auto rounded-lg border border-line bg-subtle/30 p-2">
+      <svg width={width} height={height} viewBox={'0 0 ' + width + ' ' + height} role="img"
+        aria-label={rows.map(row => '第' + row.segment + '段 ' + row.temperature_rise_k.toFixed(2) + ' K').join('；')}>
+        {[0, 0.25, 0.5, 0.75, 1].map(fraction => {
+          const value = maximum * fraction, yy = y(value);
+          return <g key={fraction}>
+            <line x1={left} x2={right} y1={yy} y2={yy} stroke="currentColor" opacity=".12" />
+            <text x={left - 8} y={yy + 4} textAnchor="end" fontSize="10" fill="currentColor" opacity=".65">{value.toFixed(1)}</text>
+          </g>;
+        })}
+        {rows.map((row, index) => {
+          const x = left + index * slot + (slot - barWidth) / 2;
+          const yy = y(row.temperature_rise_k);
+          return <g key={row.segment}>
+            <rect x={x} y={yy} width={barWidth} height={Math.max(0, bottom - yy)} rx="3" fill="currentColor" opacity=".72" />
+            <text x={x + barWidth / 2} y={Math.max(top + 10, yy - 5)} textAnchor="middle" fontSize="10" fill="currentColor">{row.temperature_rise_k.toFixed(1)}</text>
+            <text x={x + barWidth / 2} y={bottom + 16} textAnchor="middle" fontSize="10" fill="currentColor" opacity=".7">{row.segment}</text>
+          </g>;
+        })}
+        <text x={left} y={height - 6} fontSize="10" fill="currentColor" opacity=".6">分段序号</text>
+      </svg>
+    </div>
+  </section>;
+}
+
 function Summary({ record }: { record: PeriodicRatingRecord }) {
   const result = record.result;
   return <section className="grid min-w-0 gap-4">
@@ -62,6 +101,7 @@ function Summary({ record }: { record: PeriodicRatingRecord }) {
       <div className="border-b border-line py-2"><div className="text-xs text-ink-2">稳态焦耳温升</div><div className="mt-1 text-lg font-semibold tabular-nums">{record.input.steady_joule_rise_k.toFixed(2)} K</div></div>
       <div className="border-b border-line py-2"><div className="text-xs text-ink-2">负荷分段</div><div className="mt-1 text-lg font-semibold tabular-nums">{result.segment_peaks.length}</div></div>
     </div>
+    <SegmentPeakChart rows={result.segment_peaks} />
     <div className="overflow-x-auto rounded-lg border border-line">
       <table className="w-full min-w-[520px] text-sm">
         <thead className="bg-subtle/60 text-left text-xs text-ink-2"><tr><th className="px-3 py-2">分段</th><th className="px-3 py-2">持续时间</th><th className="px-3 py-2">电流</th><th className="px-3 py-2">分段峰值温升</th><th className="px-3 py-2">峰值时刻</th></tr></thead>
