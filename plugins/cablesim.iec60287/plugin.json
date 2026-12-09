@@ -483,11 +483,8 @@
         }
       ],
       "validation": {
-        "level": "analytical-check",
-        "cases": [
-          "恒定负荷响应达到给定稳态温升的解析极限",
-          "50%占空比方波在20 s线性阶跃响应窗内的移动平均极限"
-        ]
+        "level": "unverified",
+        "cases": []
       },
       "limitations": [
         "仅热独立回路和用户提供、来源可追溯的额定阶跃响应；不自动生成电缆/管内热网络。",
@@ -677,10 +674,10 @@
                 "$ref": "#/$defs/contract_ResponsePoint"
               },
               "maxItems": 10000,
-              "minItems": 1,
+              "minItems": 2,
               "title": "额定热响应",
               "type": "array",
-              "description": "有来源的单位阶跃温升响应；时间严格递增、温升不下降，末点必须与 steady_joule_rise_k 一致。",
+              "description": "有来源的单位阶跃温升响应，必须从(0 s, 0 K)开始并以声明稳态焦耳温升结束；时间严格递增、温升不得下降。",
               "x-unit": {
                 "si": null,
                 "display": null,
@@ -692,7 +689,7 @@
               "x-level": "advanced",
               "x-range-basis": {
                 "kind": "engineering",
-                "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
+                "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
               }
             },
             "response_source": {
@@ -758,7 +755,13 @@
                       "offset": 0
                     },
                     "x-group": "operating",
-                    "x-order": 0
+                    "x-order": 0,
+                    "x-level": "advanced",
+                    "description": "本周期分段的持续时间，必须为正值。",
+                    "x-range-basis": {
+                      "kind": "engineering",
+                      "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+                    }
                   },
                   "current_a": {
                     "type": "number",
@@ -771,12 +774,22 @@
                       "offset": 0
                     },
                     "x-group": "operating",
-                    "x-order": 1
+                    "x-order": 1,
+                    "x-level": "advanced",
+                    "description": "本周期分段的有效值电流，不能为负值。",
+                    "x-range-basis": {
+                      "kind": "engineering",
+                      "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+                    }
                   }
                 }
               },
               "x-group": "operating",
-              "x-order": 9
+              "x-order": 8,
+              "x-range-basis": {
+                "kind": "engineering",
+                "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+              }
             }
           },
           "required": [
@@ -792,14 +805,13 @@
             "response_source",
             "source"
           ],
-          "title": "Emergency",
+          "title": "Periodic",
           "type": "object",
           "$defs": {
             "contract_ResponsePoint": {
               "additionalProperties": false,
               "properties": {
                 "time_s": {
-                  "exclusiveMinimum": 0,
                   "title": "响应时间",
                   "type": "number",
                   "description": "参考热响应曲线的时间坐标。",
@@ -815,10 +827,10 @@
                   "x-range-basis": {
                     "kind": "engineering",
                     "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
-                  }
+                  },
+                  "minimum": 0
                 },
                 "rise_k": {
-                  "exclusiveMinimum": 0,
                   "title": "温升响应",
                   "type": "number",
                   "description": "相对于初始环境的温升，来自明确的暂态参考响应。",
@@ -834,7 +846,8 @@
                   "x-range-basis": {
                     "kind": "engineering",
                     "reference": "plugins/cablesim.iec60287/src 的 iec60853-emergency 输入校验；契约适用范围与显式工程输入；物理取值须附资料来源，不代表通用标准限值。"
-                  }
+                  },
+                  "minimum": 0
                 }
               },
               "required": [
@@ -851,17 +864,16 @@
       "preview_timeout_s": 8,
       "x-headline": [
         {
-          "key": "x-cablesim.emergency-current",
-          "title": "应急电流",
+          "key": "x-cablesim.periodic-temperature-rise",
+          "title": "周期稳态峰值温升",
           "unit": {
-            "si": "A",
-            "display": "A",
+            "si": "K",
+            "display": "K",
             "scale": 1,
             "offset": 0
           },
-          "aggregate": "first",
-          "artifact": "x-cablesim.headline-witness",
-          "source_artifact": "x-cablesim.iec60853-emergency"
+          "aggregate": "maximum",
+          "artifact": "x-cablesim.iec60853-periodic"
         }
       ],
       "study_tasks": []
@@ -3259,7 +3271,7 @@
               "offset": 0
             },
             "x-group": "physics",
-            "x-order": 3,
+            "x-order": 2,
             "x-level": "advanced",
             "x-range-basis": {
               "kind": "engineering",
@@ -3280,8 +3292,12 @@
               "offset": 0
             },
             "x-group": "operating",
-            "x-order": 0,
-            "x-level": "basic"
+            "x-order": 3,
+            "x-level": "basic",
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+            }
           },
           "direct_solar": {
             "type": "boolean",
@@ -3294,7 +3310,7 @@
               "offset": 0
             },
             "x-group": "operating",
-            "x-order": 1,
+            "x-order": 4,
             "x-level": "basic"
           },
           "solar_surface_material": {
@@ -3315,8 +3331,12 @@
               "offset": 0
             },
             "x-group": "materials",
-            "x-order": 0,
-            "x-level": "advanced"
+            "x-order": 5,
+            "x-level": "advanced",
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+            }
           },
           "solar_absorption_coefficient": {
             "type": "number",
@@ -3331,8 +3351,12 @@
               "offset": 0
             },
             "x-group": "physics",
-            "x-order": 2,
-            "x-level": "advanced"
+            "x-order": 6,
+            "x-level": "advanced",
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+            }
           },
           "solar_absorption_source": {
             "type": "string",
@@ -3346,8 +3370,12 @@
               "offset": 0
             },
             "x-group": "evidence",
-            "x-order": 0,
-            "x-level": "advanced"
+            "x-order": 7,
+            "x-level": "advanced",
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+            }
           },
           "solar_irradiance_w_m2": {
             "type": "number",
@@ -3363,11 +3391,15 @@
               "offset": 0
             },
             "x-group": "operating",
-            "x-order": 2,
+            "x-order": 8,
             "x-level": "advanced",
             "x-default-basis": {
               "kind": "standard",
               "reference": "IEC 60287-2-1:2023 §4.2.1.2；默认值为1000 W/m²，可被当地有来源数值覆盖。"
+            },
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
             }
           },
           "target_current_a": {
@@ -3382,8 +3414,12 @@
               "offset": 0
             },
             "x-group": "operating",
-            "x-order": 3,
-            "x-level": "basic"
+            "x-order": 9,
+            "x-level": "basic",
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+            }
           },
           "solver": {
             "$ref": "#/$defs/contract_Solver",
@@ -3396,7 +3432,7 @@
               "offset": 0
             },
             "x-group": "numerical",
-            "x-order": 4,
+            "x-order": 10,
             "x-level": "advanced"
           },
           "source": {
@@ -3411,8 +3447,12 @@
               "offset": 0
             },
             "x-group": "evidence",
-            "x-order": 1,
-            "x-level": "basic"
+            "x-order": 11,
+            "x-level": "basic",
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+            }
           },
           "wall_clearance_m": {
             "type": "number",
@@ -3426,8 +3466,12 @@
               "offset": 0
             },
             "x-group": "operating",
-            "x-order": 1,
-            "x-level": "basic"
+            "x-order": 12,
+            "x-level": "basic",
+            "x-range-basis": {
+              "kind": "engineering",
+              "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
+            }
           }
         },
         "required": [
@@ -3574,8 +3618,7 @@
       "x-headline": [
         {
           "key": "ampacity",
-          "condition": "rating",
-          "title": "允许电流",
+          "title": "空气允许电流",
           "unit": {
             "si": "A",
             "display": "A",
@@ -3583,22 +3626,7 @@
             "offset": 0
           },
           "aggregate": "minimum",
-          "artifact": "x-cablesim.headline-witness",
-          "source_artifact": "x-cablesim.iec60287-trace"
-        },
-        {
-          "key": "conductor_temperature",
-          "condition": "operating",
-          "title": "最高导体温度",
-          "unit": {
-            "si": "K",
-            "display": "°C",
-            "scale": 1,
-            "offset": -273.15
-          },
-          "aggregate": "maximum",
-          "artifact": "x-cablesim.headline-witness",
-          "source_artifact": "x-cablesim.iec60287-trace"
+          "artifact": "x-cablesim.iec60287-air-rating"
         }
       ],
       "study_tasks": [
