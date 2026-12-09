@@ -44,6 +44,14 @@ test('component assembly revisions are immutable and pinned to a product version
     material_ref: material.id, dimensions_m: { thickness: .002 }, manufacturing: { form: 'smooth' },
     source: { kind: 'engineer', reference: '工程图 TEST-001', document_revision: 'A' }, verification: 'unverified' }, { by: 'human' });
   assert.equal((registered as { component_id: string }).component_id, 'component/test-engineer-defined');
+  await assert.rejects(() => registerOperation.execute({ component_id: 'component/test-invalid-dimension', version: '1.0.0',
+    name: '无效尺寸组件', family: 'polymer', semantic_role: 'insulation', geometry_capability: 'concentric_layer',
+    material_ref: material.id, dimensions_m: { unknown_parameter: .001 }, source: { kind: 'engineer', reference: '图纸 INVALID' }, verification: 'unverified' }, { by: 'human' }),
+    error => (error as { code?: string }).code === 'COMPONENT_DIMENSION_INVALID');
+  await assert.rejects(() => registerOperation.execute({ component_id: 'component/test-invalid-role', version: '1.0.0',
+    name: '角色几何不匹配', family: 'polymer', semantic_role: 'insulation', geometry_capability: 'helical_wire',
+    material_ref: material.id, source: { kind: 'engineer', reference: '图纸 INVALID' }, verification: 'unverified' }, { by: 'human' }),
+    error => (error as { code?: string }).code === 'COMPONENT_GEOMETRY_ROLE_MISMATCH');
   await assert.rejects(() => registerOperation.execute({ component_id: 'component/test-engineer-defined', version: '1.0.0',
     name: '不可覆盖版本', family: 'polymer', semantic_role: 'insulation', geometry_capability: 'concentric_layer',
     material_ref: material.id, source: { kind: 'engineer', reference: '工程图 TEST-002' }, verification: 'unverified' }, { by: 'human' }),

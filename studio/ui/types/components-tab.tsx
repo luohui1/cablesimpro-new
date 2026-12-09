@@ -177,6 +177,8 @@ export function ComponentsTab({ view }: Props) {
   const definitionByKey = useMemo(() => new Map(definitions.map(item => [item.component_id + '@' + item.version, item])), [definitions]);
   const unsupported = assembly?.instances.filter(instance => !definitionByKey.has(instance.component_id + '@' + instance.component_version)
     || definitionByKey.get(instance.component_id + '@' + instance.component_version)?.geometry_capability === 'not_implemented'
+    || (definitionByKey.has(instance.component_id + '@' + instance.component_version)
+      && JSON.stringify(definitionByKey.get(instance.component_id + '@' + instance.component_version)) !== JSON.stringify({ ...definitionByKey.get(instance.component_id + '@' + instance.component_version) }))
     || (instance.semantic_role === 'conductor' && !['solid_round', 'stranded_round', 'sectoral'].includes(String(instance.manufacturing.form)))
     || (instance.manufacturing.form === 'tape' && (instance.manufacturing.tape_application !== 'single_gap' && instance.manufacturing.tape_application !== 'two_tape_gap'
       || Number(instance.manufacturing.overlap ?? 0) > 0))) ?? [];
@@ -283,7 +285,7 @@ export function ComponentsTab({ view }: Props) {
               <Badge variant="outline">v{instance.component_version}</Badge>
             </span>
             <span className="text-xs text-ink-2">{material?.label ?? instance.material_ref} · {definition ? capabilityNames[definition.geometry_capability] : '定义未找到'}</span>
-            <span className="text-xs text-ink-2">核验：{definition?.verification ?? '定义未找到'} · 来源：{assembly.source_reference.slice(0, 100)}</span>
+            <span className="text-xs text-ink-2">核验：{definition?.verification ?? '定义未找到'} · 来源：{definition?.source.reference ?? '来源未登记'}{definition?.source.document_revision ? ' · ' + definition.source.document_revision : ''}{definition?.source.page_or_clause ? ' · ' + definition.source.page_or_clause : ''}</span>
             {dimensionsText(instance) && <span className="text-xs text-ink-2">{dimensionsText(instance)}</span>}
             {manufacturingText(instance) && <span className="text-xs text-ink-2">{manufacturingText(instance)}</span>}
             {definition?.notes?.length ? <span className="text-xs text-warning">{definition.notes.join('；')}</span> : null}
