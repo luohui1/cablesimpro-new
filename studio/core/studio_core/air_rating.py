@@ -47,7 +47,7 @@ def run(cable, ambient_temperature_c, current_a, frequency_hz, bonding, ks, kp, 
     section['medium']['material'] = 'material/air'
     section['placements'] = [{**point, 'z': 0.0} for point in section['placements']]
     document['materials'] = [item for item in document['materials'] if item['id'] != 'material/soil']
-    document['materials'].append({'id': 'material/air', 'label': '环境空气', 'category': 'air'})
+    document['materials'].append({'id': 'material/air', 'label': '环境空气', 'category': 'fluid'})
     document['provenance'].pop('/materials/material~1soil/thermal_resistivity', None)
     document['provenance']['/sections/section~1s1/medium/surface_temperature'] = {
         'kind': 'user', 'reference': '空气敷设工况：环境空气温度', 'reviewed': False}
