@@ -12,6 +12,7 @@ import { userInfo } from 'node:os';
 import { type Core, StudioError } from './core.ts';
 import { MAINSTREAM_PACKS, type Library, type MainstreamSeriesSeed } from './library.ts';
 import { productOperations } from './products.ts';
+import { componentOperations } from './component-library.ts';
 import { renderReport } from './report.ts';
 import { inputsDigest, type Store } from './store.ts';
 import { attachTypeCards } from './type-cards.ts';
@@ -129,7 +130,7 @@ export class Studio {
     this.home = store.home;
     this.user = user;
     this.events.setMaxListeners(100);
-    for (const operation of [...this.#define(), ...productOperations(this), ...typeOperations(this), ...visualizationOperations(this)]) this.operations.set(operation.id, operation);
+    for (const operation of [...this.#define(), ...productOperations(this), ...componentOperations(this), ...typeOperations(this), ...visualizationOperations(this)]) this.operations.set(operation.id, operation);
     attachTypeCards(this);
     // The agent's writes wait for a person; one that cannot be described must never reach it.
     for (const operation of this.agentOperations()) {
