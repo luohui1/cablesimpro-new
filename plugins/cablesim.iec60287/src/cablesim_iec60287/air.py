@@ -27,6 +27,7 @@ SOLAR_ABSORPTION = {
 class AirInstallation(Strict):
     arrangement: Literal["trefoil_touching"] = "trefoil_touching"
     support: Literal["ladder_cleats"]
+    wall_clearance_m: float = Field(gt=0, description="Clearance from ladder/cleats to adjacent wall, m")
     surface_condition: Literal["served_or_nonmetallic"] = "served_or_nonmetallic"
     direct_solar: bool = False
     solar_surface_material: Literal["bitumen_jute", "cr", "pvc", "pe", "other"] | None = None
