@@ -5,7 +5,7 @@ network parameters or claim the complete IEC 60853 cyclic-rating derivation.
 """
 from __future__ import annotations
 
-from math import isfinite
+from math import ceil
 from typing import Literal
 
 from pydantic import Field, model_validator
@@ -71,6 +71,10 @@ def calculate(value):
     p = Periodic.model_validate(value)
     points = p.rated_response
     period = sum(row.duration_s for row in p.load_cycle)
+    response_horizon = points[-1].time_s
+    memory_cycles = max(1, ceil(response_horizon / period))
+    if memory_cycles > 2000:
+        raise FieldValueError('响应时间相对负荷周期过长；当前能力最多保留2000个历史周期。', 'rated_response')
     q_initial = (p.initial_current_a / p.reference_current_a) ** 2 * p.initial_to_reference_resistance_ratio
     currents = [row.current_a for row in p.load_cycle]
     q = [current * current / (p.reference_current_a ** 2) for current in currents]
@@ -82,40 +86,37 @@ def calculate(value):
     first_events = [(0.0, q[0] - q_initial), *internal_events]
     repeated_events = [(0.0, q[0] - q[-1]), *internal_events]
 
-    # A periodic profile can peak at a shifted response knot from any earlier cycle.
+    # Piecewise-linear step responses have extrema only at shifted response knots.
     sample = {0.0, period, *offsets}
     for offset in offsets:
         for point in points:
             sample.add((offset + point.time_s) % period)
     sample_times = sorted(sample)
+    if len(sample_times) > 5000:
+        raise FieldValueError('负荷分段与响应曲线组合产生过多采样节点；请先按关键拐点精简输入。', 'rated_response')
+    estimated_work = len(sample_times) * (len(first_events) + memory_cycles * len(repeated_events))
+    if estimated_work > 20_000_000:
+        raise FieldValueError('周期响应计算规模超过安全上限；请减少响应节点、负荷分段或响应时间/周期比。', 'load_cycle')
 
-    previous_profile = None
-    converged = False
-    peak, peak_time, cycle_rows = 0.0, 0.0, []
-    for cycle_index in range(1, 2001):
-        base_time = (cycle_index - 1) * period
-        rows = []
-        for local_time in sample_times:
-            absolute_time = base_time + local_time
-            rise = q_initial * p.steady_joule_rise_k
-            for event_cycle in range(cycle_index):
-                events = first_events if event_cycle == 0 else repeated_events
-                cycle_base = event_cycle * period
-                for event_offset, delta_q in events:
-                    age = absolute_time - (cycle_base + event_offset)
-                    if age >= 0:
-                        rise += delta_q * _response(points, p.steady_joule_rise_k, age)
-            rows.append((local_time, rise))
-        if previous_profile is not None:
-            residual = max(abs(current[1] - previous[1]) for current, previous in zip(rows, previous_profile))
-            if residual <= 1e-6:
-                converged = True
-                cycle_rows = rows
-                break
-        previous_profile = rows
-        cycle_rows = rows
-    if not converged:
-        raise FieldValueError('2000个周期内未达到周期稳态；请检查响应曲线时间范围和负荷周期。', 'rated_response')
+    # At this cycle, the initial state has fully decayed. Older repeated cycles
+    # contribute only their steady plateau; their step changes sum to zero.
+    cycle_index = memory_cycles + 1
+    base_time = (cycle_index - 1) * period
+    cycle_rows = []
+    for local_time in sample_times:
+        absolute_time = base_time + local_time
+        rise = q_initial * p.steady_joule_rise_k
+        for event_offset, delta_q in first_events:
+            age = absolute_time - event_offset
+            if age >= 0:
+                rise += delta_q * _response(points, p.steady_joule_rise_k, age)
+        for event_cycle in range(1, cycle_index):
+            cycle_base = event_cycle * period
+            for event_offset, delta_q in repeated_events:
+                age = absolute_time - (cycle_base + event_offset)
+                if 0 <= age <= response_horizon:
+                    rise += delta_q * _response(points, p.steady_joule_rise_k, age)
+        cycle_rows.append((local_time, rise))
 
     peak_time, peak = max(cycle_rows, key=lambda item: item[1])
     temperatures = []
@@ -134,13 +135,14 @@ def calculate(value):
         'peak_temperature_rise_k': peak,
         'peak_time_in_cycle_s': peak_time,
         'segment_peaks': temperatures,
-        'method': 'linear_superposition_of_supplied_step_response',
+        'method': 'finite_memory_linear_superposition_of_supplied_step_response',
         'scope': 'thermally_isolated_circuit_with_supplied_rated_response',
         'clauses': ['IEC 60853-2 周期负荷响应输入边界；本能力只对已提供并注明来源的额定阶跃响应作线性叠加'],
         'limitations': [
             '不从电缆结构自动生成热网络或阶跃响应；输入响应须与参考电流、稳态焦耳温升及回路口径一致。',
             '不覆盖多回路互热、管内热路推导、非线性温度相关材料参数及完整 IEC 60853 周期额定参数推导。',
-            '本结果为周期稳态温升响应，不是载流量或允许持续时间结论；需与型号温限比较后才能形成热校核结论。'
+            '本结果为周期稳态温升响应，不是载流量或允许持续时间结论；需与型号温限比较后才能形成热校核结论。',
+            '仅对已达到声明稳态值的有限阶跃响应作周期线性叠加；超出采样/计算规模上限时明确拒算。'
         ],
         'engineering_approval': False
     }
