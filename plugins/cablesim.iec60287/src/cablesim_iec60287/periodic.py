@@ -114,7 +114,7 @@ def calculate(value):
             cycle_base = event_cycle * period
             for event_offset, delta_q in repeated_events:
                 age = absolute_time - (cycle_base + event_offset)
-                if 0 <= age <= response_horizon:
+                if age >= 0:
                     rise += delta_q * _response(points, p.steady_joule_rise_k, age)
         cycle_rows.append((local_time, rise))
 
