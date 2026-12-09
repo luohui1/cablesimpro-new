@@ -16,7 +16,7 @@ import { RatingFrame } from './frame';
 
 type AirRatingRecord = {
   schema: string; id: string; created: string;
-  model: { id: string; name: string; version: string; source?: string };
+  model: { id: string; name: string; version: string; source?: string; content_sha256?: string };
   run: { plugin_version?: string; method_version?: string; manifest_sha256?: string };
   case: { evidence?: { method_basis?: string } };
   parameters: {
@@ -133,6 +133,75 @@ function ConvergenceChart({ history }: { history: AirRatingRecord['result']['rat
     <div className="flex justify-between text-xs text-ink-2 tabular-nums"><span>{min.toFixed(2)} A</span><span>{max.toFixed(2)} A</span></div>
   </div>;
 }
+function escapeReportHtml(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"']/g, character => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[character] ?? character);
+}
+
+function downloadAirReport(record: AirRatingRecord, sensitivity: AirSensitivityPoint[]) {
+  const rated = record.result.rating;
+  const summary = [
+    ['电缆型号', record.model.name],
+    ['型号版本', record.model.version],
+    ['型号来源', record.model.source ?? '未记录'],
+    ['环境空气温度', `${rated.ambient_temperature_c.toFixed(1)} °C`],
+    ['导体温度限值', `${rated.conductor_limit_c.toFixed(1)} °C`],
+    ['允许电流', `${rated.ampacity_a.toFixed(2)} A`],
+    ['外部空气热阻 T₄', `${rated.t4_air_k_m_w.toFixed(5)} K·m/W`],
+    ['内部热阻 T₁', `${rated.t1_k_m_w.toFixed(5)} K·m/W`],
+    ['外护层热阻 T₃', `${rated.t3_k_m_w.toFixed(5)} K·m/W`],
+    ['导体损耗', `${rated.conductor_loss_w_m.toFixed(4)} W/m`],
+    ['护套损耗', `${rated.sheath_loss_w_m.toFixed(4)} W/m`],
+    ['介质损耗', `${rated.dielectric_loss_w_m.toFixed(4)} W/m`],
+    ['总损耗', `${rated.total_loss_w_m.toFixed(4)} W/m`],
+    ['插件版本', record.run.plugin_version ?? '未记录'],
+    ['方法版本', record.run.method_version ?? rated && record.result.method_version ?? '未记录'],
+    ['插件清单 SHA-256', record.run.manifest_sha256 ?? '未记录'],
+    ['型号内容 SHA-256', record.model.content_sha256 ?? '未记录'],
+    ['运行记录 ID', record.id],
+    ['计算时间', record.created],
+  ];
+  const table = summary.map(([label, value]) =>
+    `<tr><th>${escapeReportHtml(label)}</th><td>${escapeReportHtml(value)}</td></tr>`).join('');
+  const limitations = record.result.limitations.map(item => `<li>${escapeReportHtml(item)}</li>`).join('');
+  const sensitivityRows = sensitivity.map(row => `<tr><td>${row.ambient_temperature_c.toFixed(1)} °C</td><td>${row.status === 'succeeded' && typeof row.ampacity_a === 'number' ? `${row.ampacity_a.toFixed(2)} A` : '拒算'}</td><td>${escapeReportHtml(row.run_id ?? row.message ?? '—')}</td></tr>`).join('');
+  const inputs = escapeReportHtml(JSON.stringify({
+    model: record.model, document: record.document, parameters: record.parameters, conditions: record.conditions,
+  }, null, 2));
+  const html = `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>空气敷设载流量计算书 · ${escapeReportHtml(record.model.name)}</title>
+<style>
+:root{color-scheme:light;font-family:Arial,"Microsoft YaHei",sans-serif;color:#24343a;background:#f4f6f5}
+body{margin:0;padding:32px}.sheet{max-width:980px;margin:auto;background:#fff;padding:42px 48px;box-shadow:0 8px 32px #18353b12}
+h1{font-size:26px;margin:0 0 8px}h2{font-size:16px;margin:30px 0 10px;border-bottom:1px solid #dce5e1;padding-bottom:8px}
+.muted{color:#66777a;font-size:12px}.notice{padding:12px 14px;background:#fff5df;border-left:4px solid #d79b39;margin:18px 0;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px 11px;border-bottom:1px solid #e8eeeb}th{width:32%;font-weight:600;color:#53686b;background:#f7f9f8}
+li{margin:7px 0;font-size:13px;line-height:1.55}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f8f7;padding:14px;font-size:11px;line-height:1.5}
+button{border:0;background:#2d7f80;color:#fff;padding:10px 16px;border-radius:7px;cursor:pointer;margin-bottom:18px}
+@media print{body{padding:0;background:#fff}.sheet{box-shadow:none;padding:12mm;max-width:none}button{display:none}h2{break-after:avoid}table,pre{break-inside:avoid}}
+</style></head><body><main class="sheet">
+<button onclick="window.print()">打印 / 另存为 PDF</button>
+<h1>IEC 60287 空气敷设载流量计算书</h1>
+<p class="muted">方法：IEC 60287-1-1:2023 + IEC 60287-2-1:2023 §4.2.1 · 记录：${escapeReportHtml(record.id)}</p>
+<div class="notice"><strong>验证状态：</strong>本空气敷设方法尚未完成独立公开基准复算。本计算书为可追溯的插件运行记录，不构成工程审批或运行许可。</div>
+<h2>一、计算结果摘要</h2><table><tbody>${table}</tbody></table>
+<h2>二、环境温度敏感性</h2>
+${sensitivity.length ? `<table><thead><tr><th>环境温度</th><th>允许电流</th><th>运行记录 / 拒算原因</th></tr></thead><tbody>${sensitivityRows}</tbody></table>` : '<p class="muted">本次未执行敏感性扫描。</p>'}
+<h2>三、方法适用限制</h2><ul>${limitations}</ul>
+<h2>四、完整输入快照</h2><pre>${inputs}</pre>
+<p class="muted">本报告由 CableSimPro Studio 根据不可变运行记录生成。数值、来源、插件版本和输入快照均应结合项目设计文件复核。</p>
+</main></body></html>`;
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `air-rating-${record.id}.html`;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function ResultView({ record, sensitivity, sensitivityPending, onRunSensitivity }: {
   record: AirRatingRecord; sensitivity: AirSensitivityPoint[]; sensitivityPending: boolean; onRunSensitivity: () => void;
 }) {
@@ -147,6 +216,9 @@ function ResultView({ record, sensitivity, sensitivityPending, onRunSensitivity 
         <Badge variant="attention">方法尚未完成独立基准验证</Badge>
         <Button type="button" variant="outline" size="sm" onClick={onRunSensitivity} disabled={sensitivityPending}>
           {sensitivityPending ? <><Icon name="status/pending" />正在逐点重算</> : '环境温度敏感性'}
+        </Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => downloadAirReport(record, sensitivity)}>
+          <Icon name="action/download" />导出计算书
         </Button>
       </div>
     </div>
