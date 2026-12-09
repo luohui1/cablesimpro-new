@@ -628,10 +628,10 @@ export function PeriodicRatingPage() {
               {comparisonComparable ? '同一热响应与温限，可比较负荷周期' : '热响应或温限边界不同，不可直接排名'}
             </Badge>}
             <div className="overflow-x-auto rounded-lg border border-line">
-              <table className="w-full min-w-[720px] text-xs">
+              <table className="w-full min-w-[920px] text-xs">
                 <thead className="bg-subtle/60 text-left text-ink-2"><tr>
                   <th className="px-3 py-2">记录 / 回路</th><th className="px-3 py-2">周期</th>
-                  <th className="px-3 py-2">峰值温升</th><th className="px-3 py-2">绝对峰值</th>
+                  <th className="px-3 py-2">负荷分段</th><th className="px-3 py-2">峰值温升</th><th className="px-3 py-2">绝对峰值</th>
                   <th className="px-3 py-2">温度裕度</th><th className="px-3 py-2">峰值时刻</th>
                 </tr></thead>
                 <tbody>{comparisonRecords.map(item => {
@@ -642,6 +642,7 @@ export function PeriodicRatingPage() {
                   return <tr key={item.id} className="border-t border-line">
                     <td className="px-3 py-2"><span className="block font-medium">{item.input.circuit_id}</span><span className="text-ink-2">{item.id.slice(0, 18)}</span></td>
                     <td className="px-3 py-2 tabular-nums">{item.result.period_s.toFixed(1)} s</td>
+                    <td className="max-w-[240px] px-3 py-2 text-ink-2">{item.input.load_cycle.map((segment, index) => `${index + 1}) ${segment.duration_s.toFixed(1)} s × ${segment.current_a.toFixed(1)} A`).join(' · ')}</td>
                     <td className="px-3 py-2 font-semibold tabular-nums">{item.result.peak_temperature_rise_k.toFixed(2)} K</td>
                     <td className="px-3 py-2 tabular-nums">{absolute === null ? '未评估' : absolute.toFixed(2) + ' °C'}</td>
                     <td className="px-3 py-2 tabular-nums">{margin === null ? '未评估' : margin.toFixed(2) + ' K'}</td>
