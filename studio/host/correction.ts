@@ -16,12 +16,13 @@ import type { MethodCard, Parts, RunRecord } from '../shared/types.ts';
 import { StudioError } from './core.ts';
 import type { Context, Operation, Studio } from './operations.ts';
 import { digest, inputsDigest } from './store.ts';
+import { airCorrectionOperation } from './air-correction.ts';
 
 const ID = /^corr-[0-9a-f]{8}$/;
 /** The method compares inputs with a tolerance of this size; so does the list of what the software checked. */
 const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-9;
 
-interface CoreCorrection {
+export interface CoreCorrection {
   plugin_id: string; plugin_version: string; capability: string; method_version: string; manifest_sha256: string; request_sha256: string; core_run_id: string;
   request: Gb50217Correction['request'];
   result: Gb50217Correction['result'];
@@ -70,9 +71,38 @@ export function correctionOperations(studio: Studio): Operation[] {
   };
 
   const header = (item: Gb50217Correction) => ({ id: item.id, created: item.created, by: item.by, baseline_run: item.baseline.run, baseline_ampacity_a: item.baseline.ampacity_a,
-    total_factor: item.total_factor, corrected_current_a: item.corrected_current_a, headline: item.headline });
+    total_factor: item.total_factor, corrected_current_a: item.corrected_current_a, headline: item.headline, arrangement: item.arrangement });
+
+  function save(meta: { id: string; name: string }, actual: Parts, context: Context, baseline: CorrectionBaseline,
+    checks: CorrectionCheck[], done: CoreCorrection, arrangement?: Gb50217Correction['arrangement']): Gb50217Correction {
+    if (inputsDigest(store.parts(meta.id)) !== inputsDigest(actual)) {
+      throw new StudioError({ code: 'CORRECTION_STALE_INPUTS', message: '计算期间工程输入已改变。请重新核对基准和敷设。' }, 409);
+    }
+    const found = done.correction;
+    const saved: Gb50217Correction = {
+      schema: 'cablesim.studio.correction/1', ...(arrangement ? { arrangement } : {}),
+      id: 'corr-' + randomBytes(4).toString('hex'), created: new Date().toISOString(), by: context.by,
+      project: { id: meta.id, name: meta.name }, baseline, inputs_sha256: inputsDigest(actual), checks, confirmed_by: studio.user,
+      coefficients: found.coefficients.map((item): CorrectionCoefficient => ({ label: item.label, condition: item.condition_text, factor: item.factor,
+        standard: `${item.record.standard}—${item.record.edition}`, clause: item.record.clause, printed_page: item.record.printed_page, pdf_page: item.record.pdf_page,
+        source_sha256: item.record.source_sha256, ...(item.formula_inputs ? { formula_inputs: item.formula_inputs } : {}) })),
+      total_factor: found.total_factor, corrected_current_a: found.corrected_current_a, clauses: found.clauses, scope: found.scope, headline: found.headline,
+      plugin_id: done.plugin_id, plugin_version: done.plugin_version, capability: done.capability, method_version: done.method_version,
+      manifest_sha256: done.manifest_sha256, request_sha256: done.request_sha256, core_run_id: done.core_run_id, request: done.request, result: done.result,
+      method_card: done.method_card,
+    };
+    // Written whole or not at all: a half-written file would make the project's whole list unreadable.
+    mkdirSync(folder(meta.id), { recursive: true });
+    const path = join(folder(meta.id), `${saved.id}.json`);
+    const staging = `${path}.${randomBytes(4).toString('hex')}.part`;
+    writeFileSync(staging, JSON.stringify(saved, null, 2) + '\n', 'utf8');
+    renameSync(staging, path);
+    studio.emit({ type: 'project', project_id: meta.id });
+    return saved;
+  }
 
   return [
+    airCorrectionOperation(studio, save),
     { id: 'correction.gb50217', tool: 'correct_ampacity_gb50217', title: '按 GB 50217 校正载流量', kind: 'run',
       description: '把一条基准运行记录的允许电流，按本工程当前的环境温度、并列敷设（三芯电缆、同深度等间距），按 GB 50217—2018 附录 D 校正：给出各项校正系数（带条款和页码）、总系数和校正后的允许电流。'
         + '基准须是本工程里单回路、环境 25 °C，且与当前同埋深、同土壤热阻率、同系统电压、同频率、同护套接地方式的一条载流量校核。适用范围：10 kV 及以下；表外条件拒绝，不插值。分档为“参考”。'
@@ -117,26 +147,7 @@ export function correctionOperations(studio: Studio): Operation[] {
         const done = await core.call<CoreCorrection>('correction.gb50217', { scene: studio.scene(meta.name, actual), baseline: {
           current_a: baseline.ampacity_a, ambient_c: baseline.ambient_c, soil_thermal_resistivity: baseline.soil_thermal_resistivity, depth_m: baseline.depth_m,
           source: baseline.source, sha256: baseline.record_digest, page: 1, confirmed: true } });
-        const found = done.correction;
-        const saved: Gb50217Correction = {
-          schema: 'cablesim.studio.correction/1', id: 'corr-' + randomBytes(4).toString('hex'), created: new Date().toISOString(), by: context.by,
-          project: { id: meta.id, name: meta.name }, baseline, inputs_sha256: inputsDigest(actual), checks, confirmed_by: studio.user,
-          coefficients: found.coefficients.map((item): CorrectionCoefficient => ({ label: item.label, condition: item.condition_text, factor: item.factor,
-            standard: `${item.record.standard}—${item.record.edition}`, clause: item.record.clause, printed_page: item.record.printed_page, pdf_page: item.record.pdf_page,
-            source_sha256: item.record.source_sha256, ...(item.formula_inputs ? { formula_inputs: item.formula_inputs } : {}) })),
-          total_factor: found.total_factor, corrected_current_a: found.corrected_current_a, clauses: found.clauses, scope: found.scope, headline: found.headline,
-          plugin_id: done.plugin_id, plugin_version: done.plugin_version, capability: done.capability, method_version: done.method_version,
-          manifest_sha256: done.manifest_sha256, request_sha256: done.request_sha256, core_run_id: done.core_run_id, request: done.request, result: done.result,
-          method_card: done.method_card,
-        };
-        // Written whole or not at all: a half-written file would make the project's whole list unreadable.
-        mkdirSync(folder(params.project), { recursive: true });
-        const path = join(folder(params.project), `${saved.id}.json`);
-        const staging = `${path}.${randomBytes(4).toString('hex')}.part`;
-        writeFileSync(staging, JSON.stringify(saved, null, 2) + '\n', 'utf8');
-        renameSync(staging, path);
-        studio.emit({ type: 'project', project_id: params.project });
-        return saved;
+        return save(meta, actual, context, baseline, checks, done);
       },
       brief: (result: Gb50217Correction | CorrectionPending) => 'needs_confirmation' in result
         ? { needs_confirmation: true, baseline: { run: result.baseline.run, ampacity_a: result.baseline.ampacity_a }, checks: result.checks.map(item => `${item.passed ? '✓' : '✗'} ${item.item}：${item.detail}`),
@@ -155,10 +166,62 @@ export function correctionOperations(studio: Studio): Operation[] {
           .sort((a, b) => b.created.localeCompare(a.created));
       } },
 
+    { id: 'correction.export', title: '导出校正计算书', kind: 'read',
+      description: '从原校正记录导出 HTML 计算书；不重新计算，不使用当前工程数据。',
+      parameters: obj({ project, correction: str({ description: '校正记录标识' }) }),
+      execute: async (params: { project: string; correction: string }) => {
+        const saved = read(params.project, params.correction);
+        return { filename: `ampacity-${saved.id}.html`, html: correctionReport(saved) };
+      } },
     { id: 'correction.get', tool: 'get_correction', title: '读取校正记录', kind: 'read', parameters: obj({ project, correction: str({ description: '校正记录标识，例如 corr-1a2b3c4d' }) }),
       description: '读取一条 GB 50217 校正记录：基准、各项系数（带条款和页码）、总系数、校正后的允许电流、方法卡。',
       execute: async (params: { project: string; correction: string }) => read(params.project, params.correction),
       brief: (item: Gb50217Correction) => ({ ...header(item), coefficients: item.coefficients.map(coefficient => `${coefficient.label} ${coefficient.factor}：${coefficient.standard} ${coefficient.clause}，第 ${coefficient.printed_page} 页`),
         tier: item.method_card.tier.label, scope: item.scope }) },
   ];
+}
+
+const AIR_LAYOUT: Record<NonNullable<Gb50217Correction['arrangement']>, string> = {
+  single: '空气中单根', group: '空气单层水平并列', ladder: '梯架', tray: '托盘', outdoor: '户外明敷无遮阳',
+};
+function correctionReport(record: Gb50217Correction): string {
+  const escaped = (value: unknown) => String(value ?? '不适用').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
+  const table = (headers: string[], rows: unknown[][]) => `<table><thead><tr>${headers.map(h => `<th>${escaped(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(v => `<td>${escaped(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const snapshot = record.request.cases[0]?.input as {
+    sections?: { kind?: string; medium?: { air_temperature?: number; surface_temperature?: number; ventilation?: string };
+      placements?: { cable?: string; enclosure?: string; x?: number; z?: number }[] }[];
+    circuits?: { system?: { voltage?: number; frequency?: number } }[];
+    provenance?: Record<string, { reference?: string }>;
+  } | undefined;
+  const section = snapshot?.sections?.[0];
+  const system = snapshot?.circuits?.[0]?.system;
+  const temperatureK = section?.medium?.air_temperature ?? section?.medium?.surface_temperature;
+  const source = snapshot?.provenance?.['/sections/0']?.reference;
+  const facts = [
+    ['工程与记录', `${record.project.name} · ${record.id}`], ['生成时间', record.created], ['核对人', record.confirmed_by],
+    ['型号快照', snapshot?.provenance?.['/cable_types/0']?.reference ?? record.checks.find(check => check.item.includes('型号'))?.detail],
+    ['基准电流 (A)', record.baseline.ampacity_a], ['基准环境 (°C)', record.baseline.ambient_c],
+    ['基准出处', record.baseline.source], ['基准原件页码', record.baseline.printed_page],
+    ['原件或运行记录 SHA-256' + (record.arrangement ? '（人工提供，未比对原件）' : ''), record.baseline.record_digest],
+    ['敷设', record.arrangement ? AIR_LAYOUT[record.arrangement] : '直埋'],
+    ['实际布局出处', source], ['实际环境 (°C)', temperatureK === undefined ? null : temperatureK - 273.15],
+    ['线电压 (V)', system?.voltage], ['频率 (Hz)', system?.frequency],
+    ['通风', section?.medium?.ventilation === 'natural' ? '自然通风' : section?.medium?.ventilation],
+    ['总系数', record.total_factor], ['校正后每回路允许电流 (A)', record.corrected_current_a],
+    ['方法版本', `${record.plugin_id} ${record.plugin_version} / ${record.capability} ${record.method_version}`],
+    ['方法清单 SHA-256', record.manifest_sha256], ['输入 SHA-256', record.request_sha256],
+  ];
+  if (!record.arrangement) {
+    facts.splice(10, 0, ['基准埋深 (m)', record.baseline.depth_m], ['基准土壤热阻率 (K·m/W)', record.baseline.soil_thermal_resistivity]);
+  }
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>载流量校正计算书 · ${escaped(record.id)}</title>
+<style>body{font:15px/1.6 system-ui,sans-serif;max-width:960px;margin:48px auto;padding:0 24px;color:#17232f}h1,h2{line-height:1.2}th,td{padding:8px;text-align:left;border-bottom:1px solid #ccd7e2;overflow-wrap:anywhere}thead{background:#eff4f8}table{width:100%;border-collapse:collapse}.note{background:#f0f5f9;padding:14px}@media print{body{margin:0;padding:0}tr{break-inside:avoid}}</style></head>
+<body><h1>载流量校正计算书</h1><p>${escaped(record.headline)}</p>
+<p class="note">参考校正，只对有出处的空气或地下基准使用指定的标准系数。这不是独立热路计算、厂家保证值或工程批准。</p>
+<h2>输入与证据</h2>${table(['项目', '保存值'], facts)}
+<h2>校正系数</h2>${table(['项目', '条件', '系数', '条款', '原件页', '依据 SHA-256'],
+    record.coefficients.map(x => [x.label, x.condition, x.factor, `${x.standard} ${x.clause}`, x.printed_page, x.source_sha256]))}
+<h2>实际电缆中心位置</h2>${table(['电缆', '容纳结构', 'x (m)', 'z (m)'], (section?.placements ?? []).map(x => [x.cable, x.enclosure, x.x, x.z]))}
+<h2>适用范围</h2><p>${escaped(record.scope)}</p>
+<ul>${record.method_card.tier.basis.map(x => `<li>${escaped(x)}</li>`).join('')}</ul></body></html>`;
 }

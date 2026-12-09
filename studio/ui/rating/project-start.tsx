@@ -1,10 +1,10 @@
 // The start of a calculation: choose a cable of the library, choose how it is laid, give the conditions. The host says what
 // each of them starts from; the form sends only what the engineer changed, so the project begins as the method would.
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useRef, useState, type FormEvent } from 'react';
 import { reportFailure } from '@/components/notice';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -139,7 +139,7 @@ export function StartScreen({ model: asked }: { model?: string }) {
 
   return <>
     <PageHeader title="新建工程" marks={start.data && <Badge variant="outline">{start.data.model.name}</Badge>}
-      primary={<Button type="submit" form="new-project" disabled={!start.data}>创建工程</Button>} />
+      primary={<><Link to="/workbench/lv-reference" className={buttonVariants({ variant: 'outline' })}>低压目录载流量</Link><Button type="submit" form="new-project" disabled={!start.data}>创建工程</Button></>} />
     <Split panes={[
       { id: 'models', size: 56, min: 36, children: <Panel title="选一款型号" bodyClassName="flex flex-col">
         <ModelTable entries={entries} selected={model} onSelect={entry => setModel(entry.id)} />

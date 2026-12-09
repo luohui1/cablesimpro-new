@@ -21,5 +21,10 @@ export function ratingRoutes<Parent extends AnyRoute>(parent: Parent) {
     validateSearch: validateProjectSearch,
     component: lazyRouteComponent(() => import('./project-page'), 'ProjectPage'),
   });
-  return [entry, project] as const;
+  const lowVoltage = createRoute({
+    getParentRoute: () => parent,
+    path: '/workbench/lv-reference',
+    component: lazyRouteComponent(() => import('./lv-reference-page'), 'LvReferencePage'),
+  });
+  return [entry, project, lowVoltage] as const;
 }

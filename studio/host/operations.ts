@@ -1,5 +1,6 @@
 // The operation layer: every action of the workbench exists once here. A button calls an
 // operation over HTTP; the agent calls the same operation as a tool.
+import { lvReferenceOperations } from './lv-reference.ts';
 import { EventEmitter } from 'node:events';
 import { arr, bool, compile, int, nullable, num, obj, oneOf, opt, str, type Schema } from '@earendil-works/pi-schema';
 import { circuitPair } from '../shared/circuit-layouts.ts';
@@ -117,7 +118,7 @@ export class Studio {
     this.home = store.home;
     this.user = user;
     this.events.setMaxListeners(100);
-    for (const operation of [...this.#define(), ...productOperations(this), ...typeOperations(this), ...visualizationOperations(this)]) this.operations.set(operation.id, operation);
+    for (const operation of [...this.#define(), ...productOperations(this), ...typeOperations(this), ...visualizationOperations(this), ...lvReferenceOperations(this)]) this.operations.set(operation.id, operation);
     attachTypeCards(this);
     // The agent's writes wait for a person; one that cannot be described must never reach it.
     for (const operation of this.agentOperations()) {

@@ -150,11 +150,12 @@ export interface CorrectionBaseline {
   sequence: number;
   ampacity_a: number;
   ambient_c: number;
-  depth_m: number;
-  soil_thermal_resistivity: number;
-  /** Digest of the saved run record the baseline stands on. */
+  depth_m: number | null;
+  soil_thermal_resistivity: number | null;
+  /** SHA-256 of the source document, or digest of the saved local run. */
   record_digest: string;
   source: string;
+  printed_page?: number;
 }
 
 export interface CorrectionCoefficient {
@@ -172,6 +173,8 @@ export interface CorrectionCoefficient {
 /** A correction written once and never changed, like a run record. */
 export interface Gb50217Correction {
   schema: 'cablesim.studio.correction/1';
+  /** Air geometry is an explicit, read-only snapshot bound to this report, not the underground project section. */
+  arrangement?: 'single' | 'group' | 'ladder' | 'tray' | 'outdoor';
   id: string;
   created: string;
   by: 'human' | 'agent';
@@ -203,6 +206,7 @@ export interface Gb50217Correction {
 /** What the correction answers while a person has not confirmed the baseline: the checks, and no number. */
 export interface CorrectionPending {
   needs_confirmation: true;
+  confirmation_sha256?: string;
   baseline: CorrectionBaseline;
   checks: CorrectionCheck[];
   message: string;
