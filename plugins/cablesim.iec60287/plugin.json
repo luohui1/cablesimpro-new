@@ -789,7 +789,14 @@
               "x-range-basis": {
                 "kind": "engineering",
                 "reference": "插件运行输入边界；范围只限定可接受数据格式，不替代对应电缆/材料/安装条件的工程来源。"
-              }
+              },
+              "x-unit": {
+                "si": null,
+                "display": null,
+                "scale": 1,
+                "offset": 0
+              },
+              "x-level": "advanced"
             }
           },
           "required": [
