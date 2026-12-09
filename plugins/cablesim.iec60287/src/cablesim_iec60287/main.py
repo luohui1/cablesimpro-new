@@ -102,6 +102,10 @@ def steady_rating(case: dict, out: Path) -> dict:
 
 
 def prepare_case(case):
+    if case['input'].get('schema_version')=='cablesim.iec60853-periodic/1':
+        from cablesim_iec60287.periodic import Periodic
+        if case.get('parameters'):raise ValueError('IEC60853周期响应子集使用完整SI输入，不接受额外参数。')
+        return Periodic.model_validate(case['input'])
     if case['input'].get('schema_version')=='cablesim.iec60853-emergency/1':
         from cablesim_iec60287.emergency import Emergency
         if case.get('parameters'):raise ValueError('IEC60853应急子集使用完整SI输入，不接受额外参数。')
