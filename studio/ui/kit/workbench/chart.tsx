@@ -38,14 +38,15 @@ export function CurveChart<Row extends object>({ data, x, y, at, limit, reasonKe
   const reason = (row: object) => reasonKey ? (row as Record<string, unknown>)[reasonKey] as string | undefined : undefined;
   const point = at && shown.find(row => num(row, x.key) === at.value && num(row, y.key) !== null);
   const config = { [y.key]: { label: y.label, color: 'var(--text)' } } satisfies ChartConfig;
-  return <div className={cn('h-80 w-full', className)} role="img" aria-label={`${y.label}随${x.label}变化的曲线`}>
-    <ChartContainer config={config} className="aspect-auto size-full text-sm">
-      <LineChart data={shown} margin={{ top: 16, right: 24, bottom: 28, left: 8 }}>
+  return <div className={cn('flex h-80 w-full flex-col', className)} role="img" aria-label={`${y.label}随${x.label}变化的曲线`}>
+    {sampled && <span className="shrink-0 px-2 text-xs text-ink-2">{y.label}（{y.unit}）</span>}
+    <ChartContainer config={config} className="aspect-auto min-h-0 w-full flex-1 text-sm">
+      <LineChart data={shown} margin={{ top: sampled ? 12 : 16, right: 24, bottom: 28, left: 8 }}>
         <CartesianGrid vertical={false} />
         <XAxis dataKey={x.key} type="number" domain={["dataMin", "dataMax"]} tick={TICK} tickFormatter={value => fx(value)} axisLine={false} tickLine={false} tickMargin={8}
           tickCount={6} ticks={sampled ? undefined : shown.map(row => num(row, x.key) as number)} label={{ value: `${x.label}（${x.unit}）`, position: 'insideBottom', offset: -20, fontSize: 13, fill: 'var(--text-secondary)' }} />
         <YAxis tick={TICK} axisLine={false} tickLine={false} tickMargin={8} width={56} domain={['auto', 'auto']}
-          label={{ value: sampled ? `${y.label}（${y.unit}）` : y.unit, position: 'insideTopLeft', offset: 0, dy: -12, fontSize: 13, fill: 'var(--text-secondary)' }} />
+          label={sampled ? undefined : { value: y.unit, position: 'insideTopLeft', offset: 0, dy: -12, fontSize: 13, fill: 'var(--text-secondary)' }} />
         {limit && <ReferenceLine y={limit.value} ifOverflow="extendDomain" stroke="var(--attention)" strokeDasharray="4 4"
           label={{ value: limit.label, position: 'insideBottomLeft', fontSize: 13, fill: 'var(--attention)' }} />}
         {refused.map((row, index) => <ReferenceLine key={`refused-${num(row, x.key)}-${index}`} x={num(row, x.key) as number} stroke="var(--error)" strokeDasharray="2 3"
