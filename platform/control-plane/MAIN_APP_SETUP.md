@@ -24,7 +24,7 @@ The main workbench stores tokens only in the current browser session. Its local 
 ## User experience
 
 - Sidebar **我的** opens the main-app account page.
-- Login/registration is handled by the organization's OIDC provider.
+- Accounts are created by an administrator; users sign in through the organization's OIDC provider. Self-signup is disabled.
 - The account page reads the user's identity and organization membership, lets the user select an organization, and displays AI request/input/output quotas, HPC CPU/GPU/memory quota accounts, storage quota, recent user tasks and real Slurm integration status.
 - Organization invitations can be accepted from the account settings tab.
 - Theme, local AI model and local compute-location preferences continue to use the existing main-app settings page.

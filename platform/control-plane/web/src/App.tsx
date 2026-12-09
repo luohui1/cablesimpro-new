@@ -266,7 +266,7 @@ function QuotasPage({ quota, onRefresh }: { quota: QuotaAccount[]; onRefresh: ()
     <Card>
       <CardHeader><CardTitle>额度账户</CardTitle><CardDescription>余额按账本计算；预留额度不会被重复分配。</CardDescription></CardHeader>
       <CardContent>
-        {quota.length ? <Table><THead><Tr><Th>资源</Th><Th>单位</Th><Th>已授予</Th><Th>已预留</Th><Th>已消耗</Th><Th>可用</Th></Tr></THead><TBody>{quota.map(q => <Tr key={q.resource}><Td className="font-medium">{resourceName(q.resource)}</Td><Td>{q.unit}</Td><Td className="tabular-nums">{formatNumber(q.granted, 2)}</Td><Td className="tabular-nums">{formatNumber(q.reserved, 2)}</Td><Td className="tabular-nums">{formatNumber(q.consumed, 2)}</Td><Td className="font-semibold tabular-nums">{formatNumber(q.available, 2)}</Td></Tr>)}</TBody></Table> : <Empty title="尚无额度账户" description="组织计划配置后，额度账户会在首次注册时由服务端自动建立。" />}
+        {quota.length ? <Table><THead><Tr><Th>资源</Th><Th>单位</Th><Th>已授予</Th><Th>已预留</Th><Th>已消耗</Th><Th>可用</Th></Tr></THead><TBody>{quota.map(q => <Tr key={q.resource}><Td className="font-medium">{resourceName(q.resource)}</Td><Td>{q.unit}</Td><Td className="tabular-nums">{formatNumber(q.granted, 2)}</Td><Td className="tabular-nums">{formatNumber(q.reserved, 2)}</Td><Td className="tabular-nums">{formatNumber(q.consumed, 2)}</Td><Td className="font-semibold tabular-nums">{formatNumber(q.available, 2)}</Td></Tr>)}</TBody></Table> : <Empty title="尚无额度账户" description="账号由管理员创建；组织计划配置后，额度账户由服务端自动建立。" />}
       </CardContent>
     </Card>
     <Card>

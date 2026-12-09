@@ -127,7 +127,7 @@ function LoginPanel({ configMessage, onLogin, busy, error }: {
     <p>登录后同步组织身份、AI 额度、超算额度与云端任务记录。账号由组织身份服务统一管理。</p>
     {error && <p className="account-error" role="alert">{error}</p>}
     <Button variant="primary" onClick={onLogin} disabled={busy}>
-      <Icon name="action/external" /> 登录 / 注册
+      <Icon name="action/external" /> 登录
     </Button>
     <small>{configMessage || "使用组织账号安全登录；主程序不会保存你的账号密码。"}</small>
   </section>;
@@ -274,7 +274,7 @@ export function AccountPage() {
   if (!auth.accessToken) {
     return <CatalogShell title="我的" status={<Badge variant="outline">未登录</Badge>}>
       <div className="account-page">
-        <LoginPanel configMessage="支持组织账号登录；首次注册后的组织和额度由服务端按计划自动分配。" onLogin={() => void login()} busy={loginBusy} error={localError || auth.error} />
+        <LoginPanel configMessage="账号由管理员创建；首次登录后自动分配组织和额度。" onLogin={() => void login()} busy={loginBusy} error={localError || auth.error} />
       </div>
     </CatalogShell>;
   }
