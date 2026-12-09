@@ -1,6 +1,6 @@
 // The cable in section, to scale, drawn from the layers of the saved version with the canvas's own glyph. A layer picked in
 // the table is outlined in the selection colour.
-import type { CableShape } from '@shared/geometry';
+import { sectorRingPath, type CableShape } from '@shared/geometry';
 import { CableGlyph } from '@/canvas/cable-glyph';
 
 const SIZE = 240;
@@ -14,8 +14,7 @@ export function SectionFigure({ shape, label, role, coreIds }: { shape: CableSha
       const x = SIZE / 2 + ring.cx * scale;
       const y = SIZE / 2 - ring.cz * scale;
       return <g key={ring.id} fill="none" stroke="var(--copper)" strokeWidth={1.5}>
-        {ring.inner > 0 && <circle cx={x} cy={y} r={ring.inner * scale} />}
-        <circle cx={x} cy={y} r={ring.outer * scale} />
+        {ring.profile ? <path d={sectorRingPath(ring, SIZE / 2, SIZE / 2, scale)} /> : <>{ring.inner > 0 && <circle cx={x} cy={y} r={ring.inner * scale} />}<circle cx={x} cy={y} r={ring.outer * scale} /></>}
       </g>;
     })}
   </svg>;
