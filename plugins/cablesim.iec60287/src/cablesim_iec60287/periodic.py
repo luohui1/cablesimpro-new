@@ -14,7 +14,7 @@ from cablesim_sdk.validation import FieldValueError
 
 
 class ResponsePoint(StrictModel):
-    time_s: float = Field(gt=0)
+    time_s: float = Field(ge=0)
     rise_k: float = Field(ge=0)
 
 
@@ -39,6 +39,8 @@ class Periodic(StrictModel):
     @model_validator(mode='after')
     def applicable(self):
         points = self.rated_response
+        if points[0].time_s != 0 or points[0].rise_k != 0:
+            raise FieldValueError('阶跃响应必须从时间0、温升0开始；不隐含未记录的初始响应。', 'rated_response')
         if any(a.time_s >= b.time_s or a.rise_k > b.rise_k for a, b in zip(points, points[1:])):
             raise FieldValueError('阶跃响应时间须严格递增，温升不得下降。', 'rated_response')
         if abs(points[-1].rise_k - self.steady_joule_rise_k) > 1e-6 * max(self.steady_joule_rise_k, 1.0):
