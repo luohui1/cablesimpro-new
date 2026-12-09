@@ -31,7 +31,6 @@ type TokenSet = {
 
 type Transaction = {
   state: string;
-  nonce: string;
   verifier: string;
   redirect_uri: string;
 };
@@ -92,6 +91,9 @@ async function jsonResponse(response: Response, label: string): Promise<Record<s
   return payload as Record<string, unknown>;
 }
 
+// The browser never trusts ID-token claims for account authorization. The Control Plane
+// verifies the signed JWT access token (issuer, audience, expiry and verified email)
+// before it returns the user's account or provisions an organization.
 function toTokenSet(payload: Record<string, unknown>, previous?: TokenSet): TokenSet {
   const access = payload.access_token;
   if (typeof access !== "string" || !access) throw new Error("身份提供方没有返回 access_token");
@@ -202,9 +204,8 @@ export function AccountAuthProvider({ children }: { children: ReactNode }) {
     const verifier = randomValue(48);
     const challenge = base64Url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
     const state = randomValue(32);
-    const nonce = randomValue(32);
     const callback = redirectUri(cfg);
-    const transaction: Transaction = { state, nonce, verifier, redirect_uri: callback };
+    const transaction: Transaction = { state, verifier, redirect_uri: callback };
     sessionStorage.removeItem(PROCESSING_KEY);
     sessionStorage.setItem(TRANSACTION_KEY, JSON.stringify(transaction));
     const url = new URL(metadata.authorization_endpoint);
@@ -213,7 +214,6 @@ export function AccountAuthProvider({ children }: { children: ReactNode }) {
     url.searchParams.set("response_type", "code");
     url.searchParams.set("scope", cfg.scope || "openid profile email offline_access");
     url.searchParams.set("state", state);
-    url.searchParams.set("nonce", nonce);
     url.searchParams.set("code_challenge", challenge);
     url.searchParams.set("code_challenge_method", "S256");
     if (cfg.audience) url.searchParams.set("audience", cfg.audience);
