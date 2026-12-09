@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Browser, Locator } from 'playwright';
+import { expect } from 'playwright/test';
 import type { RatingTable } from '../shared/model-types.ts';
 import type { ProductCad } from '../shared/cad.ts';
 import type { LibraryJob, SeriesSummary, SeriesView, SpecificationReport, SpecView } from '../shared/types.ts';
@@ -136,14 +137,15 @@ export async function walkLibrary(browser: Browser, base: string, home: string, 
     await page.goto(`${base}/library`);
     await title('型号库');
     await page.getByRole('textbox', { name: '搜索型号库' }).fill(importedPrefix);
-    assert.equal(await page.locator('tr[data-group]').count(), 3, 'the search finds the three imported series');
+    // Input events finish before React necessarily commits the filtered rows.
+    await expect(page.locator('tr[data-group]'), 'the search finds the three imported series').toHaveCount(3);
     await page.getByRole('button', { name: '公开资料', exact: true }).click();
-    assert.equal(await page.locator('tr[data-group]').count(), 3, 'all three are published tables');
+    await expect(page.locator('tr[data-group]'), 'all three are published tables').toHaveCount(3);
     await page.getByRole('button', { name: '演示结构', exact: true }).click();
     await page.getByText('没有符合条件的规格').waitFor();
     await page.getByRole('button', { name: '清除筛选', exact: true }).click();
     await page.getByRole('textbox', { name: '搜索型号库' }).fill(armoured.name);
-    assert.equal(await page.locator('tr[data-group]').count(), 1);
+    await expect(page.locator('tr[data-group]'), 'the exact name finds the imported armoured series').toHaveCount(1);
     await page.getByRole('row', { name: /^3×240/ }).waitFor();
     assert.equal(await page.getByRole('row', { name: /^3×240/ }).getByText('第 1 版').count(), 1);
     await capture('library-overview');
