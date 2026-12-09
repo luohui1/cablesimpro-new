@@ -4,7 +4,7 @@ This module composes the selected, versioned cable-library entry into the same
 cablesim.domain/1 document used by the buried rating workflow, then delegates
 all physics to the sealed IEC plugin.
 """
-from copy import deepcopy
+from math import sqrt
 
 from . import CoreError
 from . import methods, runner, scene
@@ -29,7 +29,7 @@ def run(cable, ambient_temperature_c, current_a, frequency_hz, bonding, ks, kp, 
         'source': source.strip(), 'target_current_a': current_a,
     }
     params = {key: value for key, value in params.items() if value is not None}
-    solver = {'initial_sheath_temperature_k': ambient_temperature_c + 278.15}
+    solver = {'initial_sheath_temperature_c': ambient_temperature_c + 5.0}
     params['solver'] = solver
     installation = {
         'layout': 'trefoil', 'depth_m': 0.5, 'spacing_m': None, 'duct': None,
@@ -52,13 +52,12 @@ def run(cable, ambient_temperature_c, current_a, frequency_hz, bonding, ks, kp, 
     section = document['sections'][0]
     section['kind'] = 'air'
     section['medium']['material'] = 'material/air'
-    section['placements'] = [{**point, 'z': 0.0} for point in section['placements']]
+    section['medium'].pop('surface_temperature', None)
+    section['medium']['air_temperature'] = ambient_temperature_c + 273.15
     document['materials'] = [item for item in document['materials'] if item['id'] != 'material/soil']
     document['materials'].append({'id': 'material/air', 'label': '环境空气', 'category': 'fluid'})
-    for provenance_path in tuple(document['provenance']):
-        if provenance_path.startswith(f'/materials/{soil_material_token}/'):
-            document['provenance'].pop(provenance_path, None)
-    document['provenance']['/sections/section~1s1/medium/surface_temperature'] = {
+    document['provenance'].pop('/materials/material~1soil/thermal_resistivity', None)
+    document['provenance']['/sections/section~1s1/medium/air_temperature'] = {
         'kind': 'user', 'reference': '空气敷设工况：环境空气温度', 'reviewed': False}
     document['provenance']['/sections/section~1s1/placements'] = {
         'kind': 'user', 'reference': 'IEC 60287-2-1:2023 Table 3：三根单芯电缆接触品字形自由空气布置', 'reviewed': False}
