@@ -79,19 +79,20 @@ def calculate(value):
     for row in p.load_cycle:
         offsets.append(cursor)
         cursor += row.duration_s
-    transitions = [(offsets[0], q[0] - q_initial)]
-    transitions.extend((offsets[i], q[i] - q[i - 1]) for i in range(1, len(q)))
-    # Evaluate all load breakpoints and all shifted response knots inside each segment.
-    sample = {0.0, period}
+    internal_events = [(offsets[i], q[i] - q[i - 1]) for i in range(1, len(q))]
+    first_events = [(0.0, q[0] - q_initial), *internal_events]
+    repeated_events = [(0.0, q[0] - q[-1]), *internal_events]
+
+    # A periodic profile can peak at a shifted response knot from any earlier cycle.
+    sample = {0.0, period, *offsets}
     for offset in offsets:
-        sample.add(offset)
-        sample.update(offset + point.time_s for point in points if offset + point.time_s < period)
-    sample.update(min(period, offset + p.load_cycle[i].duration_s) for i, offset in enumerate(offsets))
+        for point in points:
+            sample.add((offset + point.time_s) % period)
     sample_times = sorted(sample)
-    previous_peak = None
+
+    previous_profile = None
     converged = False
     peak, peak_time, cycle_rows = 0.0, 0.0, []
-    # Build successively longer prehistories until the periodic cycle converges.
     for cycle_index in range(1, 2001):
         base_time = (cycle_index - 1) * period
         rows = []
@@ -99,20 +100,25 @@ def calculate(value):
             absolute_time = base_time + local_time
             rise = q_initial * p.steady_joule_rise_k
             for event_cycle in range(cycle_index):
+                events = first_events if event_cycle == 0 else repeated_events
                 cycle_base = event_cycle * period
-                for event_offset, delta_q in transitions:
+                for event_offset, delta_q in events:
                     age = absolute_time - (cycle_base + event_offset)
                     if age >= 0:
                         rise += delta_q * _response(points, p.steady_joule_rise_k, age)
             rows.append((local_time, rise))
-        cycle_peak_time, cycle_peak = max(rows, key=lambda item: item[1])
-        if previous_peak is not None and abs(cycle_peak - previous_peak) <= 1e-6:
-            peak, peak_time, cycle_rows, converged = cycle_peak, cycle_peak_time, rows, True
-            break
-        previous_peak = cycle_peak
-        peak, peak_time, cycle_rows = cycle_peak, cycle_peak_time, rows
+        if previous_profile is not None:
+            residual = max(abs(current[1] - previous[1]) for current, previous in zip(rows, previous_profile))
+            if residual <= 1e-6:
+                converged = True
+                cycle_rows = rows
+                break
+        previous_profile = rows
+        cycle_rows = rows
     if not converged:
         raise FieldValueError('2000个周期内未达到周期稳态；请检查响应曲线时间范围和负荷周期。', 'rated_response')
+
+    peak_time, peak = max(cycle_rows, key=lambda item: item[1])
     temperatures = []
     for i, row in enumerate(p.load_cycle):
         start, end = offsets[i], offsets[i] + row.duration_s
