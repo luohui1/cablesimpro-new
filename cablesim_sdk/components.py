@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 from typing import Literal
-import re
 
 from pydantic import Field, field_validator, model_validator
 
@@ -162,3 +161,34 @@ def component_role_catalog() -> list[dict[str, str]]:
          "family": family, "geometry_capability": geometry}
         for slug, name, role, family, geometry in BUILTIN_COMPONENT_ROLES
     ]
+
+
+def validate_component_assembly(registry: ComponentRegistry, instances: list[CableComponentInstance],
+                                *, material_ids: set[str], core_ids: set[str]) -> list[CableComponentInstance]:
+    """Resolve and validate a pinned assembly without mutating its source definitions."""
+    seen_ids: set[str] = set()
+    seen_roles: set[tuple[str, str]] = set()
+    validated: list[CableComponentInstance] = []
+    for instance in instances:
+        if instance.instance_id in seen_ids:
+            raise ValueError(f"组件实例 ID 重复：{instance.instance_id}")
+        seen_ids.add(instance.instance_id)
+        if instance.material_ref not in material_ids:
+            raise ValueError(f"{instance.instance_id}.material_ref：材料不存在")
+        if instance.target == "core" and instance.core_id not in core_ids:
+            raise ValueError(f"{instance.instance_id}.core_id：线芯不存在")
+        target = instance.core_id if instance.target == "core" else "common"
+        role_key = (target or "common", instance.semantic_role)
+        if role_key in seen_roles:
+            raise ValueError(f"组件装配重复角色：{role_key[0]}/{role_key[1]}")
+        seen_roles.add(role_key)
+        definition = registry.resolve(instance.component_id, instance.component_version)
+        expected = registry.snapshot(instance.component_id, instance.component_version,
+            instance_id=instance.instance_id, target=instance.target, core_id=instance.core_id,
+            dimensions_m=instance.dimensions_m, manufacturing=instance.manufacturing)
+        if definition.semantic_role != instance.semantic_role or definition.material_ref != instance.material_ref:
+            raise ValueError(f"{instance.instance_id}：实例语义或材料与锁定组件版本不一致")
+        if expected.definition_digest != instance.definition_digest:
+            raise ValueError(f"{instance.instance_id}：组件定义摘要不匹配")
+        validated.append(instance.model_copy(deep=True))
+    return validated
