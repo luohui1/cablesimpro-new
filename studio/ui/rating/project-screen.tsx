@@ -245,6 +245,7 @@ export function ProjectScreen({ projectId, runId, input, expectedRevision }: {
         </Button>}
       actions={view && <>
         <Button variant="outline" size="sm" onClick={() => void navigate({ to: '/air-rating' })}>空气敷设计算</Button>
+        <Button variant="outline" size="sm" onClick={() => void navigate({ to: '/periodic-rating' })}>周期负荷温升</Button>
         <IconAction label="撤销上一次改动（Ctrl+Z）" icon="action/undo" disabled={!history.past[projectId]?.length || history.busy} onClick={() => stepBack(false)} />
         <IconAction label="重做（Ctrl+Y）" icon="action/redo" disabled={!history.future[projectId]?.length || history.busy} onClick={() => stepBack(true)} />
         <Popover open={tools} onOpenChange={setTools}>
