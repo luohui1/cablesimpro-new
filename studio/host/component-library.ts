@@ -128,7 +128,7 @@ function capabilityFor(role: string, form: string, raw: Raw): GeometryCapability
     // Helical-overlap metal tape is currently a cylindrical design envelope, not a true tape BRep.
     return 'not_implemented';
   }
-  if (role === 'armour' || role === 'binder' || role === 'metallic_sheath') return 'not_implemented';
+  if (role === 'armour' || role === 'binder' || (role === 'metallic_sheath' && form !== 'smooth')) return 'not_implemented';
   if (role === 'metallic_screen' && form !== 'smooth') return 'not_implemented';
   if (role === 'filler') return 'profile_offset';
   if (form === 'smooth' || form === 'unspecified') return 'concentric_layer';

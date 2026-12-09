@@ -29,7 +29,7 @@ function dimensionsText(instance: ComponentInstance): string {
     : (dimensionNames[key] ?? key) + ' ' + (value * 1000).toFixed(3) + ' mm').join(' · ');
 }
 function manufacturingText(instance: ComponentInstance): string {
-  const keys = ['form', 'wire_count', 'lay_direction', 'tape_application', 'tape_count', 'overlap', 'lay_factor'];
+  const keys = ['form', 'wire_count', 'lay_direction', 'tape_application', 'tape_count', 'overlap', 'lay_factor', 'tape_gap', 'minimum_overlap', 'reverse_binder_count'];
   return Object.entries(instance.manufacturing).filter(([key]) => keys.includes(key))
     .map(([key, value]) => key + ': ' + String(value)).join(' · ');
 }
@@ -110,7 +110,8 @@ export function ComponentsTab({ view }: Props) {
   const assembly = assemblyQuery.data ?? null;
   const definitions = catalogQuery.data?.definitions ?? [];
   const definitionByKey = useMemo(() => new Map(definitions.map(item => [item.component_id + '@' + item.version, item])), [definitions]);
-  const unsupported = assembly?.instances.filter(instance => definitionByKey.get(instance.component_id + '@' + instance.component_version)?.geometry_capability === 'not_implemented'
+  const unsupported = assembly?.instances.filter(instance => !definitionByKey.has(instance.component_id + '@' + instance.component_version)
+    || definitionByKey.get(instance.component_id + '@' + instance.component_version)?.geometry_capability === 'not_implemented'
     || (instance.semantic_role === 'conductor' && !['solid_round', 'stranded_round', 'sectoral'].includes(String(instance.manufacturing.form)))
     || (instance.manufacturing.form === 'tape' && (instance.manufacturing.tape_application !== 'single_gap' && instance.manufacturing.tape_application !== 'two_tape_gap'
       || Number(instance.manufacturing.overlap ?? 0) > 0))) ?? [];
