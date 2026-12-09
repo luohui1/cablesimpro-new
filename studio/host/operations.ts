@@ -18,6 +18,7 @@ import { typeOperations } from './type-operations.ts';
 import { ratingOperations } from './rating-operations.ts';
 import { designCadOperation } from './cad-examples.ts';
 import { visualizationOperations } from './agent-visualization.ts';
+import { runComparisonCad } from './run-comparison-cad.ts';
 import { compareSavedRatingInputs } from './rating-input-diff.ts';
 
 /** Who runs an operation. For the agent, task_id is the conversation and signal ends a long wait when the person stops it. */
@@ -671,6 +672,10 @@ export class Studio {
         },
         card: (params: { project: string }, comparison: RatingComparison): CardRef =>
           ({ kind: 'rating_comparison', project: params.project, comparison }) },
+      { id: 'run.comparison_cad', title: '读取或生成保存校核的原版三维', kind: 'run', human_only: true,
+        description: '按同一工程两条保存运行的型号、版本和内容摘要读取 CAD；仅在工程师主动请求时生成对应版本，不能替换为当前版本。',
+        parameters: obj({ project, baseline: str(), candidate: str(), side: oneOf(['baseline', 'candidate']), generate: opt(bool()) }),
+        execute: async params => runComparisonCad(this, params) },
       { id: 'report.export', tool: 'export_report', title: '导出计算书', kind: 'run',
         description: '把一条运行记录导出为计算书（可打印的 HTML 文件），保存在工程的 reports 文件夹。',
         parameters: obj({ project, run: str(), open: opt(bool()) }),

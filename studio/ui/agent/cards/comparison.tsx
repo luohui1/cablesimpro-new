@@ -1,34 +1,70 @@
+import { lazy, Suspense } from 'react';
 import { Link } from '@tanstack/react-router';
 import { fixed } from '@shared/format';
-import type { CardRef } from '@shared/types';
+import type { CardRef, RatingComparison, RunRecord } from '@shared/types';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CardFrame } from '@/kit/chat/cards';
 import { Disclosure } from '@/kit/disclosure';
 import { Icon } from '@/kit/icon';
+import { useRun } from '@/state/queries';
+import { ComparisonSection } from './comparison-section';
+
+const ComparisonCad = lazy(() => import('./comparison-cad').then(module => ({ default: module.ComparisonCad })));
+
+const sameSavedRun = (record: RunRecord, project: string, row: RatingComparison['baseline']) =>
+  record.project.id === project && record.id === row.run && record.kind === 'rating' && record.status === 'succeeded'
+  && record.inputs_sha256 === row.inputs_sha256 && record.manifest_sha256 === row.manifest_sha256;
+
+function PreviewUnavailable() {
+  return <Alert variant="destructive"><Icon name="status/error" /><AlertTitle>无法读取对应运行快照</AlertTitle>
+    <AlertDescription>不会用当前工程的输入替代。请打开下方对应运行核对。</AlertDescription>
+  </Alert>;
+}
 
 export function RatingComparisonResult({ card }: { card: Extract<CardRef, { kind: 'rating_comparison' }> }) {
   const { baseline, candidate, delta_a, note, input_changes = [], comparison_context } = card.comparison;
+  const a = useRun(card.project, baseline.run);
+  const b = useRun(card.project, candidate.run);
+  const ready = a.data && b.data && sameSavedRun(a.data, card.project, baseline) && sameSavedRun(b.data, card.project, candidate)
+    ? { baseline: a.data, candidate: b.data } : null;
   const rows = [{ name: '基准', value: baseline }, { name: '对照', value: candidate }];
-  return <CardFrame icon="action/history" title="已保存校核记录比较" data-card="rating-comparison"
+  const preview = (kind: '2d' | '3d' | 'thermal') => {
+    if (ready) {
+      if (kind === '2d') return <ComparisonSection {...ready} />;
+      if (kind === 'thermal') return <ThermalSummary {...ready} />;
+      return <Suspense fallback={<Skeleton className="h-40 w-full" />}><ComparisonCad project={card.project} {...ready} /></Suspense>;
+    }
+    return a.isPending || b.isPending ? <Skeleton aria-label="正在读取保存运行" className="h-40 w-full" /> : <PreviewUnavailable />;
+  };
+  return <CardFrame icon="action/history" title="工程校核对比" data-card="rating-comparison"
+    aside={delta_a === null ? <Badge variant="attention">口径不同</Badge>
+      : <Badge variant="secondary" className="tabular-nums">对照 {delta_a > 0 ? '+' : ''}{fixed(delta_a)} A</Badge>}
     actions={rows.map(({ name, value }) => <Link key={name} to="/p/$projectId" params={{ projectId: card.project }} search={{ run: value.run }}
       className={buttonVariants({ variant: 'ghost', size: 'sm' })}><Icon name="action/external" data-icon="inline-start" />打开{name} #{value.sequence}</Link>)}>
-    <Table>
-      <TableHeader><TableRow><TableHead>记录</TableHead><TableHead>口径</TableHead><TableHead numeric>允许电流（A）</TableHead></TableRow></TableHeader>
-      <TableBody>{rows.map(({ name, value }) => <TableRow key={name}>
-        <TableCell>{name} #{value.sequence}</TableCell>
-        <TableCell>{value.basis_name || value.basis}</TableCell>
-        <TableCell numeric>{fixed(value.value_a)}</TableCell>
-      </TableRow>)}</TableBody>
-    </Table>
-    <p className="mt-3 mb-1 text-sm text-ink">
-      {delta_a === null ? '不计算差值' : <>对照 − 基准：<strong className="tabular-nums">{delta_a > 0 ? '+' : ''}{fixed(delta_a)} A</strong></>}
-    </p>
-    <p className="m-0 text-sm text-ink-2">{note}</p>
-    {comparison_context && <p className="mt-2 mb-0 text-sm text-ink-2">{comparison_context}</p>}
+    <div className="grid grid-cols-2 divide-x divide-line rounded-lg border border-line bg-subtle">
+      {rows.map(({ name, value }) => <div key={name} className="min-w-0 px-3 py-2">
+        <span className="text-xs text-ink-2">{name} #{value.sequence} · {value.basis_name || value.basis}</span>
+        <p className="m-0 text-xl font-semibold text-ink tabular-nums">{fixed(value.value_a)} <span className="text-sm font-normal text-ink-2">A</span></p>
+      </div>)}
+    </div>
+    {delta_a === null && <p className="mb-0 text-sm text-ink-2">{note}</p>}
+    <Tabs defaultValue="2d" className="mt-3 min-w-0 gap-3">
+      <TabsList aria-label="对比视图">
+        <TabsTrigger value="2d">2D 断面</TabsTrigger>
+        <TabsTrigger value="3d">3D 模型</TabsTrigger>
+        <TabsTrigger value="thermal">温度与损耗</TabsTrigger>
+      </TabsList>
+      <TabsContent value="2d">{preview('2d')}</TabsContent>
+      <TabsContent value="3d">{preview('3d')}</TabsContent>
+      <TabsContent value="thermal">{preview('thermal')}</TabsContent>
+    </Tabs>
     {input_changes.length > 0 && <Disclosure title="输入差异" defaultOpen={input_changes.length === 1}
-      aside={<Badge variant="secondary">{input_changes.length} 项</Badge>} className="mt-2 border-t border-line">
+      aside={<Badge variant="secondary">{input_changes.length} 项</Badge>} className="mt-3 border-t border-line">
       <Table>
         <TableHeader><TableRow><TableHead>参数</TableHead><TableHead>基准</TableHead><TableHead>对照</TableHead></TableRow></TableHeader>
         <TableBody>{input_changes.map(({ label, before, after }, index) => <TableRow key={`${label}/${index}`}>
@@ -37,7 +73,9 @@ export function RatingComparisonResult({ card }: { card: Extract<CardRef, { kind
           <TableCell className="whitespace-normal font-medium tabular-nums">{after}</TableCell>
         </TableRow>)}</TableBody>
       </Table>
+      {comparison_context && <p className="m-0 px-4 py-2 text-xs text-ink-2">{comparison_context}</p>}
     </Disclosure>}
+    {!input_changes.length && comparison_context && <p className="mt-3 mb-0 text-xs text-ink-2">{comparison_context}</p>}
     <Disclosure title="记录来源与版本" className="mt-2 border-t border-line">
       <dl className="m-0 flex flex-col gap-2 px-4 pb-2 text-sm">
         {rows.map(({ name, value }) => <div key={name}>
@@ -49,4 +87,33 @@ export function RatingComparisonResult({ card }: { card: Extract<CardRef, { kind
       </dl>
     </Disclosure>
   </CardFrame>;
+}
+
+const measured = (value: number | null | undefined, unit: string) =>
+  value == null || !Number.isFinite(value) ? '无结果' : `${fixed(value, 2)} ${unit}`;
+
+function ThermalSummary({ baseline, candidate }: { baseline: RunRecord; candidate: RunRecord }) {
+  return <div className="grid grid-cols-2 gap-3" aria-label="保存负荷下的温度与损耗">
+    {[baseline, candidate].map((record, index) => {
+      const operating = record.summary?.operating;
+      const hot = operating?.cables.find(cable => cable.id === operating.hottest_cable);
+      const facts = hot ? [
+        ['负荷电流', measured(hot.current_a, 'A')],
+        ['导体温度 / 温限', `${measured(hot.conductor_c, '°C')} / ${measured(hot.limit_c, '°C')}`],
+        ['导体损耗', measured(hot.losses_w_m.conductor, 'W/m')],
+        ['金属屏蔽或护套损耗', measured(hot.losses_w_m.sheath, 'W/m')],
+        ...(hot.losses_w_m.armour == null ? [] : [['铠装损耗', measured(hot.losses_w_m.armour, 'W/m')]]),
+        ['介质损耗', measured(hot.losses_w_m.dielectric, 'W/m')],
+        ['总损耗', measured(hot.losses_w_m.total, 'W/m')],
+      ] : [];
+      return <section key={index} className="min-w-0 rounded-lg border border-line px-3 py-2">
+        <h4 className="m-0 text-sm font-semibold">{index === 0 ? '基准' : '对照'} #{record.sequence} · 保存负荷下最热电缆</h4>
+        {!hot ? <p className="mt-2 mb-0 text-xs text-ink-2">{operating?.error?.message ?? '没有可显示的运行温度和损耗。'}</p>
+          : <dl className="m-0 mt-2 grid gap-1 text-xs">{facts.map(([label, value]) =>
+            <div key={label} className="flex flex-wrap items-baseline justify-between gap-1">
+              <dt className="text-ink-2">{label}</dt><dd className="m-0 text-ink tabular-nums">{value}</dd>
+            </div>)}</dl>}
+      </section>;
+    })}
+  </div>;
 }
