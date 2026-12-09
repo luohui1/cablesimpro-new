@@ -277,6 +277,7 @@ export function EmergencyRatingPage() {
     onError: reportFailure,
   });
   const loadReferenceExample = () => {
+    setRecord(null);
     setCircuitId('circuit/reference');
     setReferenceCurrent('1550');
     setInitialCurrent('1195.05');
