@@ -1,4 +1,4 @@
-"""IEC 60287-2-1:2023 free-air thermal boundary for a three-core trefoil group.
+"""IEC 60287-2-1:2023 free-air thermal boundary for three single-core cables in trefoil.
 
 The first admitted configuration is three equally loaded single-core cables in
 touching trefoil on non-continuous ladder/cleat supports, with at least 0.5 D*e
