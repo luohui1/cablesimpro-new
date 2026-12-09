@@ -225,8 +225,15 @@ jobs:
           path: |
             .data/workbench-walk/after/research/
             .data/workbench-walk/logs/research.log
-      - name: Walk type design at both screen sizes
+      - name: Prepare the real Agent for type navigation
         if: ${{ !cancelled() && steps.workbench-environment.outcome == 'success' && matrix.task == 'walks' }}
+        id: workbench-agent
+        run: |
+          npm --prefix studio ci --ignore-scripts
+          npm --prefix studio run build:fusion
+          .venv/bin/python -m pytest -n 0 tests/test_harness_sidecar_launch.py
+      - name: Walk type design at both screen sizes
+        if: ${{ !cancelled() && steps.workbench-environment.outcome == 'success' && steps.workbench-agent.outcome == 'success' && matrix.task == 'walks' }}
         working-directory: frontend
         env:
           WORKBENCH_PHASE: after

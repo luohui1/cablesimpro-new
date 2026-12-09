@@ -4,7 +4,7 @@ import path from "node:path";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -23,6 +23,8 @@ if (realUseScript && (['agent', 'history', 'undo-history'].includes(process.env.
   throw Error('旧 Agent 浏览器场景已迁移，请运行 cd studio && npm run walk:fusion；真实模型验收另行记录。');
 const formsUseScript = ['verify-form-real-use.mjs', 'verify-client-real-use.mjs', 'verify-public-read-use.mjs', 'verify-read-path.mjs'].includes(script);
 const apiGenerationScript = script === 'generate-api.mjs';
+// This walk opens the real Agent tab before locating an input again.
+const fusionScript = script === 'verify-workbench-types.mjs';
 const serverTrace = script === 'verify-loading-trace.mjs' || script === 'verify-performance.mjs' && !!process.env.LOADING_SERVER_TRACE;
 const source = path.resolve(
   process.env.E2E_DATABASE_SOURCE ||
@@ -109,7 +111,8 @@ async function ready(url, child, output = () => backendOutput) {
     if (child.exitCode !== null)
       throw Error("临时服务启动失败：" + output().slice(-3000));
     try {
-      if ((await fetch(url, { signal: AbortSignal.timeout(2000) })).ok) return;
+      const response = await fetch(url, { signal: AbortSignal.timeout(2000) });
+      if (response.ok) return response;
     } catch {}
     await delay(250);
   }
@@ -118,6 +121,9 @@ async function ready(url, child, output = () => backendOutput) {
 try {
   await fs.mkdir(scratch, { recursive: true });
   console.log('本任务隔离目录：' + scratch);
+  if (fusionScript && (!existsSync(path.join(root, 'studio/node_modules'))
+      || !existsSync(path.join(root, 'studio/dist-fusion/fusion.html'))))
+    throw Error('型号走查需要真实 Agent：请先在 studio 运行 npm ci --ignore-scripts 和 npm run build:fusion。');
   await run(
     python,
     [
@@ -148,6 +154,22 @@ try {
     BACKEND_URL: "http://127.0.0.1:" + backendPort,
     E2E_SEED_RECEIPT: seedReceipt,
   };
+  if (fusionScript) {
+    const sidecarPort = await port();
+    servicePorts.push(sidecarPort);
+    // Navigation needs the actual service, but no model credentials or existing conversations.
+    for (const name of Object.keys(environment))
+      if (/^(CABLESIM_LLM_|CABLE_STUDIO_MODEL_)/.test(name)) delete environment[name];
+    Object.assign(environment, {
+      CABLESIM_AGENT_SIDECAR_TOKEN: randomBytes(32).toString('base64url'),
+      CABLESIM_AGENT_SIDECAR_URL: 'http://127.0.0.1:' + sidecarPort,
+      CABLESIM_AGENT_UI: path.join(root, 'studio/dist-fusion'),
+      FUSION_PORT: String(sidecarPort),
+      FUSION_BACKEND_URL: environment.BACKEND_URL,
+      FUSION_HOME: path.join(scratch, 'agent'),
+    });
+    console.log('本任务真实 Agent 服务端口：' + sidecarPort + '；对话目录随临时库清理。');
+  }
   if (serverTrace) {
     const output = path.resolve(process.env.LOADING_TRACE_OUTPUT || path.join(root, '.data/fix-round/shared-shell/loading-path/trace'));
     environment.LOADING_TRACE_OUTPUT = output;
@@ -181,7 +203,7 @@ try {
       [path.join(frontend, "scripts/seed-research-fixtures.py")],
       { env: environment, stdio: "inherit" },
     );
-  const isolatedCad = visibleTextScript || realUseScript || formsUseScript || apiGenerationScript || ["verify-accessibility.mjs", "verify-research-refinement.mjs", "verify-expansion.mjs", "verify-expansion-states.mjs", "verify-display-names.mjs"].includes(script);
+  const isolatedCad = fusionScript || visibleTextScript || realUseScript || formsUseScript || apiGenerationScript || ["verify-accessibility.mjs", "verify-research-refinement.mjs", "verify-expansion.mjs", "verify-expansion-states.mjs", "verify-display-names.mjs"].includes(script);
   const launchArgs = isolatedCad
     ? [
         "-c",
@@ -257,7 +279,17 @@ try {
             "            item['index_read']=get_index(original_app.state.research).last_read",
             "        with open(os.environ['LOADING_SERVER_TRACE'],'a',encoding='utf-8') as log: log.write(json.dumps(item)+'\\n')",
           ] : []),
-          `uvicorn.run(${serverTrace ? 'traced_app' : 'app'},host='127.0.0.1',port=${backendPort})`,
+          ...(fusionScript ? [
+            // Reuse the demo launcher's credential filtering and child lifecycle.
+            'from studio.fusion.launch import running',
+            // Uvicorn replays SIGTERM after shutdown; keep it inside Python so
+            // the launcher's context closes Node instead of orphaning it.
+            'import signal',
+            'def stop_owned_agent(signum, frame): raise SystemExit(0)',
+            'signal.signal(signal.SIGTERM, stop_owned_agent)',
+            'with running(Path.cwd(), dict(os.environ)):',
+          ] : []),
+          `${fusionScript ? '    ' : ''}uvicorn.run(${serverTrace ? 'traced_app' : 'app'},host='127.0.0.1',port=${backendPort})`,
         ].join("\n"),
       ]
     : [
@@ -308,6 +340,10 @@ try {
   const previewDist = suppliedPreview && suppliedPreview !== sharedDist ? suppliedPreview : path.join(scratch, 'preview-dist');
   if ((visibleTextScript || realUseScript || formsUseScript) && process.env.E2E_DEV !== '1')
     if (previewDist === path.join(scratch, 'preview-dist')) await fs.cp(sharedDist, previewDist, { recursive: true });
+  const frontendEnvironment = { ...environment };
+  if (fusionScript)
+    for (const name of Object.keys(frontendEnvironment))
+      if (/^(CABLESIM_LLM_|CABLE_STUDIO_MODEL_|CABLESIM_AGENT_SIDECAR_|FUSION_)/.test(name)) delete frontendEnvironment[name];
   const preview = spawn(
     process.execPath,
     [
@@ -320,17 +356,24 @@ try {
       String(frontendPort),
       "--strictPort",
     ],
-    { cwd: frontend, env: environment, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
+    { cwd: frontend, env: frontendEnvironment, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
   );
   owned.push(preview);
   for (const stream of [preview.stdout, preview.stderr]) stream.on('data', chunk => { previewOutput = (previewOutput + chunk.toString()).slice(-12000); });
   console.log(`隔离服务：后端 PID ${backend.pid} / ${backendPort}；预览 PID ${preview.pid} / ${frontendPort}`);
   const url = "http://127.0.0.1:" + frontendPort;
   await ready(url, preview, () => previewOutput);
+  if (fusionScript) {
+    const status = await (await ready(url + '/agent-sidecar/api/status', backend)).json();
+    if (status.agent?.configured !== false)
+      throw Error('隔离型号走查应使用未配置模型的真实 Agent 服务。');
+    await ready(url + '/agent-app/fusion.html', backend);
+    console.log('真实 Agent 状态和融合界面已通过同源代理就绪；未配置模型。');
+  }
   console.log("独立临时验收数据库已启动；来源库仅用于只读备份。");
   await run(process.execPath, [path.join(frontend, "scripts", script)], {
     cwd: frontend,
-    env: { ...environment, FRONTEND_URL: url, E2E_ISOLATED: "1" },
+    env: { ...frontendEnvironment, FRONTEND_URL: url, E2E_ISOLATED: "1" },
     stdio: "inherit",
   });
   }
