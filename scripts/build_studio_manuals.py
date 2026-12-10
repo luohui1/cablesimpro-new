@@ -26,7 +26,7 @@ TECH_PDF = OUT / "CableSimPro_Technical_Manual_CN.pdf"
 LOGO_SVG = ASSETS / "cablesimpro-mark.svg"
 LOGO_PNG = OUT / "cablesimpro-official-mark.png"
 
-MAIN_SHA = os.environ.get("GITHUB_SHA", "da06a0ad88e3f03a6cfe04435bae6a17bd334822")
+MAIN_SHA = "da06a0ad88e3f03a6cfe04435bae6a17bd334822"
 MAIN_SHORT = MAIN_SHA[:7]
 SCREENSHOT_BASE = "6b872c7"
 
