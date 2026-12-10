@@ -281,7 +281,7 @@ def build_user():
             "npm start",
             "浏览器访问 http://127.0.0.1:8200/"
         ]),
-        bullets([
+        *bullets([
             "源码运行需要 Python 3.11+、Node.js 22.19+ 和 Git。",
             "默认宿主端口为 8200，只监听本机回环地址；开发热更新界面默认使用 8201。",
             "发行包应使用与操作系统一致的版本：Linux 运行 start.sh，Windows 运行 start.cmd。不要混用两个平台的发行包。",
@@ -301,7 +301,7 @@ def build_user():
         figure("user-guide/02-model-library.png","图 2. 型号库：按系列和规格浏览；区分公开资料、结构演示和可用于计算的输入。"),
         Spacer(1,3*mm),
         figure("pages/08-create-project.png","图 3. 新建工程：左侧选择型号，右侧设置工程名称、敷设方式和工况。截图内数值属于演示输入。",max_h=87*mm),
-        bullets([
+        *bullets([
             "新建工程时选择具体型号版本，再选敷设模板并填写环境与负荷参数。",
             "截图中的 1 m 埋深、1 K.m/W 土壤热阻率、25 C 环境温度和 300 A 负荷是演示值，不是软件通用默认值或工程建议值。",
             "一个工程可以包含多项研究；研究应明确引用型号版本和工程模型。"
@@ -312,7 +312,7 @@ def build_user():
         pair("pages/09-create-model.png","图 4. 新建型号：系列、制造商、规格、电压、芯数、来源及结构参数。",
              "pages/10-import-structure-table.png","图 5. 导入结构表：文件、工作表、列映射、系列声明和预览。",max_h=63*mm),
         H2("手工建立型号"),
-        bullets([
+        *bullets([
             "先选择已有系列，或创建新系列；填写制造商、型号标识、U0 / U / Um、芯数、来源和执行标准。",
             "结构参数应按实际层次录入。尺寸、电阻、材料物性和温限均应有单位及出处。",
             "如果采用标准参考值，必须明确声明所依据的标准和版本；不要把标准上限写成厂家实测值。",
@@ -337,7 +337,7 @@ def build_user():
         pair("model-details/22-standard-checks.png","图 8. 标准核对结果。",
              "model-details/23-ampacity-table.png","图 9. 型号载流量表。",max_h=57*mm),
         H2("核对和版本管理"),
-        bullets([
+        *bullets([
             "检查结构层顺序、尺寸、材料、导体参数和来源是否完整。",
             "标准核对结果应逐项区分通过、不通过、缺项和未覆盖；未覆盖不是通过。",
             "修改型号时形成草稿或新版本，保留历史版本及其来源。",
@@ -348,7 +348,7 @@ def build_user():
         H1("06  载流量研究：地下敷设输入"),
         P("在工程中选择型号版本后，进入研究工作区。按项目实际资料设置敷设方式、几何布局、埋深、土壤参数、环境温度、负荷和护套接地等输入。"),
         figure("user-guide/03-buried-installation-inputs.png","图 10. 地下敷设输入：截图展示直埋、品字形布置、中心埋深、土壤热阻率、环境温度、负荷、电压、频率和护套接地。"),
-        bullets([
+        *bullets([
             "选择与实际安装一致的敷设模板，例如直埋、排管或矩形回填的已覆盖子集。",
             "检查几何关系、中心距、埋深、土壤热阻率、环境温度、回路数量和负荷。",
             "护套接地方式会影响金属层损耗；必须依据实际接地设计选择。",
@@ -362,13 +362,13 @@ def build_user():
              "pages/11-run-history.png","图 12. 研究运行记录。",max_h=64*mm),
         P("结果页展示允许电流、首先到达温限的电缆 / 相、导体温度、损耗分项、热阻以及运行提示。截图中的 918.6 A、51.3 C、90 C 温限和 600 A 保存负荷属于手册示例工况，不是产品额定值，也不是可直接用于其他工程的推荐值。"),
         H2("查看运行记录"),
-        bullets([
+        *bullets([
             "每次运行应绑定当时的型号版本、敷设、工况和方法版本。",
             "输入或型号版本变化后，旧运行仍可查阅，但应识别为历史结果；需要当前结果时重新预检和运行。",
             "对比不同工况时，先确认比较口径相同，例如单回路能力、全回路共同能力或其他回路固定负荷下的条件上限。"
         ]),
         figure("user-guide/06-calculation-report-delivery.png","图 13. 交付文件：按全部、计算书和规格书分类，搜索并下载已保存文件。",max_h=76*mm),
-        bullets([
+        *bullets([
             "计算书从已保存运行记录生成；导出过程不重新求解。",
             "下载前检查文件对应的工程、型号版本、运行编号和方法边界。",
             "导出文件不等于审核、批准或正式签发。"
@@ -389,7 +389,7 @@ def build_user():
 
         H1("09  Agent、账号与超算"),
         figure("pages/15-agent-workspace.png","图 17. Agent 工作区。截图中模型未配置，提示先配置模型服务；工作台仍可独立使用。",max_h=79*mm),
-        bullets([
+        *bullets([
             "Agent 用于检索工程对象、解释已有结果、组织任务和提出修改方案。",
             "模型配置通过 DEEPSEEK_API_KEY，或 CABLE_STUDIO_MODEL_BASE_URL / MODEL_ID / MODEL_API_KEY 等环境变量完成；密钥只放在服务端环境变量中。",
             "写操作以待审提案呈现，工程师检查对象、版本和变更内容后再接受。",
@@ -404,7 +404,7 @@ def build_user():
 
         H1("10  旧工程迁移与安全提示"),
         figure("pages/16-legacy-migration.png","图 22. 旧版工程记录：只读查询，不会把归档数据自动迁入新版工程。",max_h=83*mm),
-        bullets([
+        *bullets([
             "旧版归档页用于查看归档 SQLite 导出的 JSON 记录，保留旧 ID 和原字段，不运行求解器、不写入新版工程。",
             "迁移前先使用旧版归档工具生成 JSON 并完成校验；确认来源和记录完整后，再按实际迁移流程处理。",
             "升级前停止 Studio 并创建完整工作区快照；程序目录和工程数据目录应分离。",
@@ -429,7 +429,7 @@ def build_technical():
             [P("计算层","TableCellManual"),P("plugins/*","TableCellManual"),P("独立计算能力；声明输入输出、方法版本、验证案例和拒算边界。","TableCellManual")],
         ],[26*mm,49*mm,92*mm]),
         H2("运行和安全边界"),
-        bullets([
+        *bullets([
             "Studio 宿主默认监听 127.0.0.1，管理本机工作区并服务前端。",
             "Python 核心与插件按明确契约交互；Node 宿主不复制 IEC 计算公式。",
             "工作台和 Agent 共用宿主操作层，Agent 写操作通过提案和人工接受关口。",
@@ -450,7 +450,7 @@ def build_technical():
             [P("预览","TableCellManual"),P("POST /api/type-library/imports/preview","TableCellManual"),P("固定 preview_id / digest；逐行列出缺项、错误单元格和结构闭合。","TableCellManual")],
             [P("提交","TableCellManual"),P("POST /api/type-library/imports/commit","TableCellManual"),P("要求人工确认；原件或预览摘要变化时拒绝提交。","TableCellManual")],
         ],[24*mm,69*mm,74*mm]),
-        bullets([
+        *bullets([
             "每个原始值保留显示值、SI 值、文件摘要、表名、行列位置、方法版本和来源可信分档。",
             "公式不求值，不将电子表格缓存值当成原始数字；地区格式不明确的逗号数字拒绝猜测。",
             "缺项型号可保存为草稿，但不完整型号不能计算。型号草稿、来源确认、审核和发布是不同状态。"
@@ -461,7 +461,7 @@ def build_technical():
         figure("technical-guide/01-armored-three-core-cad.png","图 3. Cable Studio CAD 视图：三芯钢带铠装电缆样例，包含梯阶剖切 / 完整装配视图和 STEP 下载入口。",max_h=108*mm),
         P("该截图展示的是型号库 CAD 查看器中的样例结构。界面明确标注非比例示意；因此截图用于说明结构层次、视图切换和 STEP 工件入口，不应用来读取制造尺寸或推断所有型号都能生成同等精度的 B-Rep。"),
         H2("几何对象的边界"),
-        bullets([
+        *bullets([
             "型号结构参数是几何构建的输入；组件和层次必须有来源与单位。",
             "断面预览、非比例示意、三维装配视图和精确 B-Rep 是不同层级，不应互相替代。",
             "STEP 导出是 CAD 工件交付；是否满足制造或下游 CAD 约束，需要按具体型号和工件验证。",
@@ -497,7 +497,7 @@ def build_technical():
             [P("common_balanced","TableCellManual"),P("全回路共同能力","TableCellManual"),P("所有回路采用相同平衡 RMS 电流，任一电缆先到温限即限制共同电流。","TableCellManual")],
             [P("conditional_fixed_load","TableCellManual"),P("其他回路固定负荷下的条件上限","TableCellManual"),P("只调目标回路，其他电缆保持保存负荷；各条件上限不能同时使用。","TableCellManual")],
         ],[43*mm,47*mm,77*mm]),
-        bullets([
+        *bullets([
             "扫描点是逐点真实调用插件的结果；失败点保留缺口，不插值填造。",
             "不同负荷口径不能混在同一排名中。单次 rating 与 simultaneous rating 不是同一结果。",
             "图表是对保存工件的可视化；重新计算会产生新的运行记录，不覆盖历史。"
@@ -517,7 +517,7 @@ def build_technical():
         H1("07  应急响应与 TB 880 参考链"),
         figure("pages/14-emergency-rating.png","图 8. 应急负荷工作台：显示给定响应曲线、参考电流和适用边界。",max_h=87*mm),
         P("IEC 60853 应急能力只执行热独立回路和给定、有来源的额定阶跃响应子集。当前 reference-benchmark 证据为 IEC 60853-2 AMD1:2008 附录 F.6.2：参考电流 1550 A，六小时应急电流 2131 A。该案例是指定参考点，不代表完整 IEC 60853 应急方法。"),
-        bullets([
+        *bullets([
             "插件不从电缆结构自动生成电缆 / 管道热网络参数。",
             "允许时长只在已提供响应范围内计算；未观测响应尾部不外推。",
             "三回路组、管内热路及未核对的完整标准推导明确未覆盖。",
@@ -548,7 +548,7 @@ def build_technical():
             [P("应急 IEC 60853","TableCellManual"),P("1.0.0","TableCellManual"),P("reference-benchmark","TableCellManual"),P("只覆盖 Annex F.6.2 指定参考案例。","TableCellManual")],
             [P("钢丝铠装 SL 热路","TableCellManual"),P("1.0.0","TableCellManual"),P("reference-benchmark","TableCellManual"),P("仅三芯圆导体钢丝铠装 SL 热路子集。","TableCellManual")],
         ],[43*mm,20*mm,34*mm,70*mm]),
-        bullets([
+        *bullets([
             "reference-benchmark 表示列出的参考案例或分支有对照，不代表整项标准认证。",
             "unverified 表示存在执行路径但独立验证证据不足，不应作为已验证交付方法。",
             "未覆盖或明确拒算的输入不能通过 UI 字段或 Agent 绕过。"
@@ -557,20 +557,20 @@ def build_technical():
 
         H1("10  交付文件、Agent 与工作区可靠性"),
         H2("正式交付"),
-        bullets([
+        *bullets([
             "规格书固定引用型号版本和内容摘要。",
             "计算书引用已保存的完整运行，保留输入、方法、结果、适用范围和追溯信息。",
             "交付生成只读取保存对象与运行，不重新求解，不创建来源运行，不自动审核或批准。",
             "载流量表与研究报告按其对应来源记录生成；不能把普通单次研究冒充完整载流量表。"
         ]),
         H2("Agent"),
-        bullets([
+        *bullets([
             "Agent 通过宿主操作层调用软件能力，与用户操作共享同一业务逻辑。",
             "工具输出中的数值和结果卡来自真实对象或运行记录；模型生成文字不构成工程数值。",
             "写操作以提案形式提交；用户审阅对象版本和字段差异后接受。审核、批准和签发不交给 Agent。"
         ]),
         H2("工作区和发行"),
-        bullets([
+        *bullets([
             "一个工作区同一时刻只允许一个 Studio 宿主或维护进程使用。",
             "工作区快照包含型号库、工程输入与运行、规格书 / 计算书、上传原件、CAD 工件、对话和审阅记录；逐文件记录 SHA-256。",
             "恢复前校验文件清单、摘要和数据库兼容性；不兼容或摘要不符时拒绝恢复。",
