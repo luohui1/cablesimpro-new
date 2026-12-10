@@ -13,14 +13,18 @@ const { HostProcess } = require('./backend.cjs');
 const { createLog } = require('./log.cjs');
 
 const PRODUCT = 'CableSimPro';
+// Own directories, separate from the legacy platform's %LOCALAPPDATA%\CableSimPro engineering data.
+const DATA_NAME = 'CableSimPro-Desktop';
 const selfCheckArg = process.argv.find(arg => arg === '--self-check' || arg.startsWith('--self-check='));
 
 app.setName(PRODUCT);
+app.setPath('userData', path.join(app.getPath('appData'), DATA_NAME));
+app.setAppLogsPath(path.join(app.getPath('appData'), DATA_NAME, 'logs'));
 app.setAppUserModelId('cn.cablesimpro.desktop');
 app.enableSandbox();
 
 const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-const programs = path.join(localAppData, PRODUCT, 'programs');
+const programs = path.join(localAppData, DATA_NAME, 'programs');
 const resources = app.isPackaged ? process.resourcesPath
   : (process.env.CABLESIM_DESKTOP_RESOURCES || path.join(__dirname, '..', '.stage', 'resources'));
 const preloadFile = path.join(__dirname, '..', 'preload', 'preload.cjs');
@@ -71,8 +75,10 @@ function createSplash() {
   void splash.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
 }
 
+let lastStatus = '';
 function setStatus(message, fraction = null) {
-  log('[start] ' + message);
+  if (message !== lastStatus) log('[start] ' + message);
+  lastStatus = message;
   if (!splash || splash.isDestroyed()) return;
   splash.webContents.executeJavaScript(`window.__setStatus&&window.__setStatus(${JSON.stringify(message)},${JSON.stringify(fraction)})`).catch(() => {});
 }
