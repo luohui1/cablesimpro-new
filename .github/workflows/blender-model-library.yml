@@ -22,9 +22,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      CABLE_STUDIO_HOME: \${{ runner.temp }}/cable-studio
+      CABLE_STUDIO_HOME: ${{ runner.temp }}/cable-studio
       CABLE_STUDIO_PORT: '8200'
-      CABLE_STUDIO_PYTHON: \${{ github.workspace }}/.venv/bin/python
+      CABLE_STUDIO_PYTHON: ${{ github.workspace }}/.venv/bin/python
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -93,7 +93,7 @@ jobs:
         with:
           name: CableSimPro-Blender-Model-Library
           path: |
-            \${{ runner.temp }}/blender-model-library/
-            \${{ runner.temp }}/blender-model-library.zip
+            ${{ runner.temp }}/blender-model-library/
+            ${{ runner.temp }}/blender-model-library.zip
           if-no-files-found: error
           retention-days: 14
