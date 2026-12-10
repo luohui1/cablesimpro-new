@@ -1,11 +1,11 @@
 # CableSimPro Studio · Linux 实拍
 
-29 张原始 PNG（2280 × 1500），采自 Linux x86_64 试用版 [`6b872c7`](https://github.com/luohui1/cablesimpro-new/commit/6b872c70985b3a5e616bf5db334a56ff98b52ae9)，可直接用于使用手册、技术手册和 Linux 试用说明。
+34 张 Studio 实机 PNG。已替换加载中的账号截图、型号详情五页以及六工况扫描图，新增空中敷设、时间曲线和土壤测温探针实录。原有其他有效图保留，截图尺寸根据对应视图而异。
 
-[最新版 CableSimPro Logo](cablesimpro-mark.svg) 与同版 Studio 内置标志一致。此目录只收录这个 Logo，不含效果图或旧标志。
+[最新版 CableSimPro Logo](cablesimpro-mark.svg) 与 Studio 内置标志一致。此目录只收录这个 Logo，不含效果图或旧标志。
 
 - 计算截图为演示工况，不是工程设计或签审结论。
-- 账号、组织额度、Agent 与超算展示未连接/未配置状态，不代表线上联调已通过。
+- 账号、组织额度、Agent 与超算图片展示各自真实状态；未连接/未配置不代表线上联调已通过。
 - FEM 图片只展示冻结工况计划，没有划分网格、求解、提交超算或比较温度云图。
 - 截图之间不一定是同一型号；引用计算数字时核对对应的示例输入。
 
@@ -36,9 +36,9 @@
 
 ## 型号详情
 
-- [参数](model-details/20-section-and-parameters.png)
+- [参数与三维分层剖切](model-details/20-section-and-parameters.png)
 - [组件](model-details/21-components.png)
-- [标准核对](model-details/22-standard-checks.png)
+- [标准核对的实际状态](model-details/22-standard-checks.png)
 - [载流量表](model-details/23-ampacity-table.png)
 - [版本与文件](model-details/24-versions-and-files.png)
 
@@ -49,3 +49,11 @@
 - [六工况载流量扫描](technical-guide/03-six-case-ampacity-sweep.png)
 - [FEM冻结工况计划](technical-guide/04-fem-case-plan.png)
 - [方法与验证证据](technical-guide/05-method-and-validation-evidence.png)
+
+- [空气敷设工程断面（直接日照）](technical-guide/06-air-section-radiation.png)
+- [周期导体温升](technical-guide/07-periodic-temperature.png)
+- [应急允许电流](technical-guide/08-emergency-capacity.png)
+- [短路容量的保存时间曲线](technical-guide/09-short-circuit-time-curve.png)
+- [土壤温度：局部色标与坐标探针](technical-guide/10-soil-temperature-probe.png)
+
+地上断面只显示已保存的几何和额定温度，不是空气域云图。温度场探针图采用局部色标；同色不代表不同工况同温度，跨工况对比需核对两图使用相同色标范围。
