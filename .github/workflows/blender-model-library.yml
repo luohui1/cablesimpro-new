@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      CABLE_STUDIO_HOME: ${{ runner.temp }}/cable-studio
+      CABLE_STUDIO_HOME: ${{ github.workspace }}/.data/blender-workspace
       CABLE_STUDIO_PORT: '8200'
       CABLE_STUDIO_PYTHON: ${{ github.workspace }}/.venv/bin/python
     steps:
