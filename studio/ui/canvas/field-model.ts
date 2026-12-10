@@ -6,33 +6,18 @@
 // model at every pixel, and before doing so compares it with every published node. If any node differs,
 // the display falls back to the published nodes with linear interpolation. No temperature is invented here.
 import type { SceneTemperature } from './scene';
+import { temperatureAt, type ProbeField, type FieldSource } from './field-probe';
+export { temperatureAt } from './field-probe';
 import { TEMPERATURE_FIELD, type DomainDocument, type RunRecord, type TemperatureField } from '@shared/types';
 
-export interface FieldSource { x: number; z: number; /** Soil resistivity × loss / 2π, in kelvin. */ k: number }
-
-export interface FieldModel {
-  ambient: number;
-  /** 'analytic': the stated closed form, equal to the method's output at every published node. 'mesh': the published nodes only. */
-  kind: 'analytic' | 'mesh';
-  sources: FieldSource[];
+export interface FieldModel extends ProbeField {
   nodes: number;
   /** Largest difference between the closed form and a published node, in kelvin. */
   deviation: number;
   hottest: number;
-  mesh: { points: [number, number][]; triangles: [number, number, number][]; celsius: Float32Array<ArrayBuffer> };
 }
 
 const TOLERANCE_K = 1e-6;
-
-export function temperatureAt(ambient: number, sources: FieldSource[], x: number, z: number): number {
-  let temperature = ambient;
-  for (const source of sources) {
-    const direct = Math.hypot(x - source.x, z - source.z);
-    const mirrored = Math.hypot(x - source.x, z + source.z);
-    temperature += source.k * Math.log(mirrored / Math.max(direct, 1e-9));
-  }
-  return temperature;
-}
 
 const TRACE = 'x-cablesim.iec60287-trace';
 type SavedCase = RunRecord['result']['cases'][number];
@@ -94,8 +79,21 @@ export function fieldModel(record: RunRecord | undefined, caseId = 'main', docum
       });
     }
   }
+  const analyticBounds = { left: Infinity, right: -Infinity, bottom: Infinity, top: -Infinity };
+  for (const [x, z] of field.mesh.points) {
+    analyticBounds.left = Math.min(analyticBounds.left, x);
+    analyticBounds.right = Math.max(analyticBounds.right, x);
+    analyticBounds.bottom = Math.min(analyticBounds.bottom, z);
+    analyticBounds.top = Math.max(analyticBounds.top, z);
+  }
+  const regions = view?.excluded_regions;
+  // Criteria are explicit and verified; absent/incomplete exclusion metadata
+  // falls back to sampling the published triangles rather than the formula.
+  const exclusions = Array.isArray(regions) && regions.length > 0 && regions.every(region =>
+    Array.isArray(region.center_m) && region.center_m.length === 2 && region.center_m.every(Number.isFinite)
+    && Number.isFinite(region.radius_m) && region.radius_m > 0) ? regions : null;
   return {
-    ambient,
+    ambient, analyticBounds, exclusions,
     kind: deviation <= TOLERANCE_K ? 'analytic' : 'mesh',
     sources,
     nodes: published.length,

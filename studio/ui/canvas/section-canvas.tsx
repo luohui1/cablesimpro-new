@@ -15,6 +15,7 @@ import { CableGlyph } from './cable-glyph';
 import { frame, gridStep, mixCamera, toScreen, toWorld, zoomAt, type Camera, type Inset, type Size } from './camera';
 import { FieldLayer } from './field-layer';
 import { levelOnRay, type FieldModel } from './field-model';
+import { probeSoilField } from './field-probe';
 import { beside, centred, hits, textWidth, type Rect, type Side } from './labels';
 import { Minimap } from './overlays';
 import { lensBox, type Scene, type SceneCable } from './scene';
@@ -247,6 +248,12 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
   const dimensionDescription = useId();
   const [editing, setEditing] = useState<'depth' | 'spacing' | null>(null);
   const [ghost, setGhost] = useState<Ghost | null>(null);
+  const [probe, setProbe] = useState<readonly [number, number] | null>(null);
+  const [localScale, setLocalScale] = useState(false);
+  // The optional contrast scale uses only the saved soil data. Conductor labels,
+  // engineering limits and the absolute isotherm step never follow this scale.
+  const soilLimit = localScale && field && Number.isFinite(field.hottest)
+    ? Math.max(scene.ambient + 5, Math.ceil(field.hottest / 5) * 5) : scene.limit;
   const shallowest = scene.shape.radius + 0.02;
   const tightest = scene.shape.radius * 2;
   const host = useRef<HTMLDivElement>(null);
@@ -322,11 +329,11 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
     if (gpu === 'pending' || gpu === 'none') return;
     const style = getComputedStyle(document.documentElement);
     layer.current?.setContent(layers.field ? field : null, {
-      ramp: soil, limit: scene.limit, ambient: scene.ambient, step: STEP_K, isotherms: layers.isotherms,
+      ramp: soil, limit: soilLimit, ambient: scene.ambient, step: STEP_K, isotherms: layers.isotherms,
       ink: style.getPropertyValue('--text').trim(),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the isotherm switch has its own effect
-  }, [gpu, field, layers.field, soil, scene.limit, scene.ambient]);
+  }, [gpu, field, layers.field, soil, soilLimit, scene.ambient]);
 
   useEffect(() => layer.current?.setIsotherms(layers.isotherms), [layers.isotherms, gpu]);
 
@@ -364,6 +371,8 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
   const inset = Boolean(camera && size.width && !showsAll(scene, camera, size));
   // Whether the soil shows its temperature: a field exists for this condition, its layer is on, and a GPU path runs.
   const shaded = Boolean(field) && layers.field && gpu !== 'pending';
+  const probePoint = shaded && probe && camera ? toWorld(camera, size, ...probe) : null;
+  const reading = field && probePoint ? probeSoilField(field, ...probePoint) : null;
   const view = camera && size.width ? compose(scene, layers.field ? field : null, camera, size, {
     dimensions: layers.dimensions, isotherms: layers.isotherms && layers.field && gpu !== 'none', result, capsules: Boolean(edit),
     // Where the frame floats its tools, view switch and temperature scale; no label may be put under them.
@@ -409,6 +418,7 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
     className={cn('absolute inset-0 touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing', edit && hovered ? 'cursor-move' : 'cursor-grab')}
     onKeyDown={event => {
       if (event.target !== event.currentTarget) return;
+      if (event.key === 'Escape') setProbe(null);
       if (event.key === 'Home' && live.current) {
         event.preventDefault();
         moved.current = false;
@@ -442,9 +452,14 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
     onPointerMove={event => {
       const [x, y] = local(event);
       const held = press.current;
-      if (!held) return hover(cableAt(x, y));
+      if (!held) {
+        if (shaded) setProbe([x, y]);
+        hover(cableAt(x, y));
+        return;
+      }
       if (!held.dragged && Math.hypot(x - held.x, y - held.y) < 4) return;
       held.dragged = true;
+      if (probe) setProbe(null);
       if (held.cable) return drag(held, x, y);
       moved.current = true;
       motion.current?.stop();
@@ -453,14 +468,19 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
     onPointerUp={event => {
       const held = press.current;
       press.current = null;
-      if (held && !held.dragged) return select(cableAt(...local(event)));
+      if (held && !held.dragged) {
+        const point = local(event);
+        if (shaded) setProbe(point);
+        return select(cableAt(...point));
+      }
       if (ghost && edit) {
         if (ghost.axis === 'depth' && Math.abs(ghost.depth - edit.depth) > 1e-9) edit.commit({ depth_m: ghost.depth });
         if (ghost.axis === 'spacing' && ghost.spacing && Math.abs(ghost.spacing - (edit.spacing ?? 0)) > 1e-9) edit.commit({ spacing_m: ghost.spacing });
       }
       setGhost(null);
     }}
-    onPointerLeave={() => hover(null)}>
+    onPointerCancel={() => { press.current = null; setGhost(null); setProbe(null); }}
+    onPointerLeave={() => { hover(null); setProbe(null); }}>
 
     <canvas ref={surface} className="absolute inset-0 size-full" />
 
@@ -478,7 +498,7 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
           if (vertices.every(([x]) => x < 0) || vertices.every(([x]) => x > size.width)
               || vertices.every(([, y]) => y < 0) || vertices.every(([, y]) => y > size.height)) return null;
           const mean = (field.mesh.celsius[a] + field.mesh.celsius[b] + field.mesh.celsius[c]) / 3;
-          const color = soil.field(rampPosition(mean, scene.ambient, scene.limit));
+          const color = soil.field(rampPosition(mean, scene.ambient, soilLimit));
           return <polygon key={index} points={vertices.map(vertex => vertex.join(',')).join(' ')} fill={color} />;
         })}
       </g>}
@@ -559,6 +579,11 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
           {label.level} °C
         </text>
       </g>)}
+      {reading && reading.kind !== 'unavailable' && probe && <g aria-hidden="true" className="pointer-events-none" transform={`translate(${probe[0]} ${probe[1]})`}>
+        <circle r={7} fill="none" stroke="var(--panel)" strokeWidth={3.5} />
+        <circle r={7} fill="none" stroke="var(--text)" strokeWidth={1.25} />
+        <path d="M-10 0 h5 M5 0 h5 M0 -10 v5 M0 5 v5" fill="none" stroke="var(--text)" strokeWidth={1.25} />
+      </g>}
     </svg>}
 
     {view?.chips.map(chip => <div key={chip.id} data-chip={chip.id}
@@ -601,6 +626,8 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
   return <CanvasFrame
     tools={<CanvasToolbar label="画布工具">
       <CanvasLayer icon="result/field" label="温度场" disabled={!field} pressed={Boolean(field) && layers.field} onPressedChange={() => toggleLayer('field')} />
+      <CanvasLayer icon="result/scalar" label="局部色标" disabled={!field || !layers.field} pressed={Boolean(field) && layers.field && localScale}
+        onPressedChange={setLocalScale} />
       <CanvasLayer icon="result/radial" label="等温线" disabled={!field || !layers.field || gpu === 'none' || gpu === 'pending'} pressed={shaded && gpu !== 'none' && layers.isotherms} onPressedChange={() => toggleLayer('isotherms')} />
       <CanvasLayer icon="tool/dimension" label="尺寸" pressed={layers.dimensions} onPressedChange={() => toggleLayer('dimensions')} />
       <CanvasToolbarSeparator />
@@ -619,14 +646,22 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
       <ToggleGroupItem value="cluster">电缆簇</ToggleGroupItem>
       <ToggleGroupItem value="overview">全景</ToggleGroupItem>
     </ToggleGroup>}
-    legend={result || shaded ? <TemperatureLegend title={shaded ? '颜色是土壤温度' : '导体的颜色是温度'} ambient={scene.ambient} limit={scene.limit}
+    legend={result || shaded ? <TemperatureLegend title={shaded ? (localScale ? '土壤温度 · 局部色标' : '土壤温度 · 固定色标') : '导体的颜色是温度'} ambient={scene.ambient} limit={shaded ? soilLimit : scene.limit}
       stops={ticks.map(position => (shaded ? ramp.field(position) : ramp.css(position)))} strength={shaded && dark ? DARK_SOIL : 1}
       lines={shaded && gpu !== 'none' && layers.isotherms ? STEP_K : undefined} /> : undefined}
     status={<>
       <span>二维正交 X–Z · 坐标 m</span>
       <span>{edit ? '可编辑敷设尺寸' : '只读视图'}</span>
       {camera && <span>网格 {compact(gridStep(camera.scale))} m</span>}
+      {shaded && <span data-field-probe className="font-medium tabular-nums">
+        {reading && probePoint ? <>
+          X {fixed(probePoint[0], 3)} m · Z {fixed(probePoint[1], 3)} m · {reading.kind === 'unavailable'
+            ? ({ 'above-ground': '地表以上不取值', excluded: '电缆或管道内部不取值', outside: '超出已存场范围' }[reading.reason])
+            : <><strong>{fixed(reading.celsius)} °C</strong> · {reading.kind === 'analytic' ? '保存工况 · 解析' : '保存网格 · 插值'}</>}
+        </> : '指向土壤读取温度'}
+      </span>}
       {gpu === 'none' && shaded && <span>兼容模式 · 显示保存网格的单元均温，不绘制等温线</span>}
+      {shaded && localScale && <span>局部色标不宜跨工况比色；超上限以末端色显示</span>}
       {notice && <span>{notice}</span>}
       {status}
     </>}>
