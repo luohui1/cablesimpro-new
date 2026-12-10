@@ -59,6 +59,9 @@ def prepare(document, parameters):
         raise ValueError('cable_types.construction：电缆类型与芯数不一致')
     if len({core['id'] for core in cores}) != len(cores):
         raise ValueError('cable_types.cores：芯标识重复')
+    allow_visual_envelopes = parameters.get('visualization_only', False)
+    if not isinstance(allow_visual_envelopes, bool):
+        raise ValueError('visualization_only 必须为布尔值')
     length = positive(parameters.get('length_m', .18), '展示长度', 1)
     materials = {m['id']: m for m in document.get('materials', [])}
     rows, core_profiles = [], []
@@ -141,6 +144,14 @@ def prepare(document, parameters):
         if materials[row['material']].get('density') is not None:
             positive(materials[row['material']]['density'], '材料密度', 1e6)
         spec = row['construction']
+        if allow_visual_envelopes and spec.get('form') in ('stranded_round', 'wires'):
+            count = spec.get('wire_count')
+            if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 127:
+                spec['form'] = 'unspecified'
+                row['visualization_approximation_reason'] = '缺少有效单丝根数；仅按已给定外径显示连续包络，不表示真实绞线。'
+        if allow_visual_envelopes and spec.get('form') == 'tape' and spec.get('tape_width') is None and spec.get('overlap') is None:
+            spec['form'] = 'unspecified'
+            row['visualization_approximation_reason'] = '缺少金属带带宽及搭盖参数；仅按已给定层厚显示连续包络。'
         if spec.get('form') == 'stranded_round' or spec.get('form') == 'wires':
             count = spec.get('wire_count')
             if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 127:
