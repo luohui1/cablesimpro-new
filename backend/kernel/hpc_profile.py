@@ -228,7 +228,7 @@ class HpcProfile:
                 # Preserve deployed solver paths/routing, never credential keys.
                 allowed=('remote_plugins','remote_capabilities','getdp','elmer','elmer_build','comsol',
                          'library_paths','modules','control_python','maximum_array_tasks','maximum_pending_tasks',
-                         'accounting_cpus_per_task','max_memory_per_cpu_mb')
+                         'accounting_cpus_per_task','max_memory_per_cpu_mb','gres','exclude_nodes')
                 value={key:old[key] for key in allowed if key in old}
                 remote=value.get('remote_capabilities',{})
                 remote={key:list(values) for key,values in remote.items() if isinstance(values,list) and all(isinstance(item,str) for item in values)} if isinstance(remote,dict) else {}
@@ -299,7 +299,7 @@ class HpcProfile:
         try:
             response=self.runner(['ssh','-o','BatchMode=yes','-o','ConnectTimeout=10',
                                   '-o','StrictHostKeyChecking=yes',value['ssh_alias'],command],
-                                 capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=20)
+                                 capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=60)
         except subprocess.TimeoutExpired:return {**result,'status':'timeout','message':'超算连接检查超时，请检查网络和 SSH 配置后重试。'}
         except OSError:return {**result,'status':'ssh_unavailable','message':'本机 SSH 程序不可用，请由管理员安装并配置。'}
         if response.returncode:

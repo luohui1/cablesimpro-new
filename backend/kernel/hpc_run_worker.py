@@ -60,7 +60,8 @@ def main():
                             reuse_artifacts=plan.get('reuse_artifacts'))
         result.environment['compute_node']={'job_id':status['job_id'],'node':status['node'],
                                            'license_source':'hpc-installation'}
-        result.environment['host_execution']['process_tree_cleanup_enforced']=True
+        if isinstance(result.environment.get('host_execution'),dict):
+            result.environment['host_execution']['process_tree_cleanup_enforced']=True
         packed=gzip.compress(encoded(asdict(result)),mtime=0)
         (output/'run-result.json.gz').write_bytes(packed)
         status.update(state='completed',result_sha256=sha256(packed).hexdigest())

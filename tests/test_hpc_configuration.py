@@ -132,7 +132,7 @@ def test_only_explicit_check_opens_one_readonly_connection(configuration_api,mon
     assert response.json()['status']==expected and 'secret-host' not in response.text
     assert len(calls)==1
     args,options=calls[0];assert args[0]=='ssh' and 'BatchMode=yes' in args and 'StrictHostKeyChecking=yes' in args
-    assert options['timeout']==20
+    assert options['timeout']==60
     command=args[-1]
     assert 'sinfo -p dg83' in command and 'test -w' in command
     assert all(token not in command for token in ('sbatch','mkdir','touch','chmod'))
@@ -142,7 +142,7 @@ def test_timeout_and_not_configured_are_explicit(configuration_api,monkeypatch):
     client,executor,_=configuration_api
     assert client.post('/api/hpc/profile/check').json()['status']=='not_configured'
     client.put('/api/hpc/profile',json=request())
-    def timeout(*args,**kwargs):raise subprocess.TimeoutExpired('ssh',20)
+    def timeout(*args,**kwargs):raise subprocess.TimeoutExpired('ssh',60)
     monkeypatch.setattr('backend.kernel.hpc_profile.subprocess.run',timeout)
     assert client.post('/api/hpc/profile/check').json()['status']=='timeout'
     assert executor.profile.exists()
@@ -222,3 +222,16 @@ def test_unreadable_capability_is_actionable_and_keeps_saved_results():
     with TestClient(app) as client:response=client.get(f'/api/hpc/workspaces/{uuid4()}/studies/{uuid4()}/availability')
     assert response.status_code==409 and '保存结果保留' in response.json()['detail']
     assert 'internal-' not in response.text
+
+
+def test_profile_save_preserves_exclude_nodes_and_gres_without_exposing(configuration_api):
+    client,executor,_=configuration_api
+    atomic(executor.profile,{'ssh_alias':'cluster','partition':'dg83','remote_root':'/home/engineer/cablesim/jobs',
+                             'python':'/home/engineer/env/bin/python','exclude_nodes':'a02r2n07,f11r1n02','gres':'dcu:1'})
+    saved=client.put('/api/hpc/profile',json=request(revision(executor.profile),partition='hx1hdnormal'))
+    assert saved.status_code==200
+    persisted=read(executor.profile)
+    assert persisted['exclude_nodes']=='a02r2n07,f11r1n02'
+    assert persisted['gres']=='dcu:1'
+    config_text=client.get('/api/hpc/profile/configuration').text
+    assert 'a02r2n07' not in config_text and 'dcu:1' not in config_text

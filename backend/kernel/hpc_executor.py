@@ -242,7 +242,7 @@ class HpcExecutor:
         ids=[case['case_id'] for case in plan['cases']]
         if (result['plugin_id']!=plan['plugin_id'] or result['plugin_version']!=manifest['version'] or
             result['capability']!=plan['capability'] or result['method_version']!=capability['method_version'] or
-            result['request_sha256']!=request_digest(plan,result['run_id']) or
+            not valid_request_digest(plan,result) or
             [case['case_id'] for case in result['cases']]!=ids):
             raise PluginHostError('REMOTE_OUTPUT_BINDING_INVALID','超算返回身份与冻结输入不一致。',502)
         result['cases']=[CaseResult(**case) for case in result['cases']]
@@ -265,7 +265,7 @@ class HpcExecutor:
                 cases.append(CaseResult(case_id=original['case_id'],status='failed',error=status.get('error') or {'code':'REMOTE_SHARD_FAILED','message':'网格作业未封存结果；原输入和日志保留。'}));continue
             shard={**plan,'cases':[original]};result=read_gzip(result_file);digest_bytes=sha256(result_file.read_bytes()).hexdigest()
             if (status.get('plan_sha256')!=digest(plan) or status.get('runtime_sha256')!=plan['runtime_sha256'] or status.get('result_sha256')!=digest_bytes or
-                result['request_sha256']!=request_digest(shard,result['run_id']) or result['plugin_id']!=plan['plugin_id'] or result['plugin_version']!=manifest['version'] or result['capability']!=plan['capability'] or result['method_version']!=capability['method_version'] or [c['case_id'] for c in result['cases']]!=[original['case_id']]):
+                not valid_request_digest(shard,result) or result['plugin_id']!=plan['plugin_id'] or result['plugin_version']!=manifest['version'] or result['capability']!=plan['capability'] or result['method_version']!=capability['method_version'] or [c['case_id'] for c in result['cases']]!=[original['case_id']]):
                 raise PluginHostError('REMOTE_OUTPUT_BINDING_INVALID','数组结果与原冻结网格／方法不符。',502)
             cases.append(CaseResult(**result['cases'][0]));environments[original['case_id']]=result['environment'];requests.append(result['request_sha256']);digests[original['case_id']]=digest_bytes
         environment={'array_cases':environments,'remote_execution':{'backend':'slurm','plan_id':plan['id'],'plan_sha256':digest(plan),'runtime_sha256':plan['runtime_sha256'],'job_id':submission['job_id'],'actual_cpu_seconds':accounting['actual_cpu_seconds'],'accounting':accounting['accounting'],'result_sha256_by_case':digests,'array_tasks':len(plan['samples'])}}
@@ -345,6 +345,23 @@ class HpcExecutor:
 def read_gzip(path):
     with gzip.open(path,'rt',encoding='utf-8') as stream:
         return json.load(stream)
+
+
+def rejected_request_digest(cases):
+    return sha256(json.dumps(cases,sort_keys=True,ensure_ascii=False,allow_nan=False).encode('utf-8')).hexdigest()
+
+
+def valid_request_digest(plan,result):
+    if result.get('request_sha256')==request_digest(plan,result['run_id']):return True
+    environment=result.get('environment')
+    cases=result.get('cases')
+    return (isinstance(environment,dict) and
+            set(environment)<={'executed','reason','compute_node'} and
+            environment.get('executed') is False and
+            environment.get('reason')=='input-contract-rejected' and
+            isinstance(cases,list) and bool(cases) and
+            all(isinstance(case,dict) and case.get('status')=='failed' and not case.get('results') and not case.get('artifacts') for case in cases) and
+            result.get('request_sha256')==rejected_request_digest(plan['cases']))
 
 
 def request_digest(plan,run_id):

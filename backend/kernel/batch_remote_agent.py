@@ -5,6 +5,7 @@ from datetime import datetime,timezone
 import fcntl
 from hashlib import sha256
 import json
+from math import ceil
 import os
 from pathlib import Path
 import re
@@ -114,10 +115,24 @@ def submit(root,request_path):
             raise ValueError('Invalid task-group partition')
         workers=resources.get('slurm_cpus_per_task',1)
         if type(workers) is not int or not 1<=workers<=32:raise ValueError('Invalid task CPU allocation')
+        profile=request['profile']
+        max_memory_per_cpu_mb=profile.get('max_memory_per_cpu_mb',6500)
+        if type(max_memory_per_cpu_mb) is not int or not 256<=max_memory_per_cpu_mb<=1048576:
+            raise ValueError('Invalid maximum memory per CPU')
+        accounting_cpus_per_task=profile.get('accounting_cpus_per_task',1)
+        if type(accounting_cpus_per_task) is not int or not 1<=accounting_cpus_per_task<=128:
+            raise ValueError('Invalid accounting CPUs per task')
+        gres=profile.get('gres')
+        if gres is not None and (not isinstance(gres,str) or not re.fullmatch(r'[A-Za-z0-9_]+(:[A-Za-z0-9_.-]+)?:[1-9][0-9]{0,2}',gres)):
+            raise ValueError('Invalid generic resource request')
+        exclude_nodes=profile.get('exclude_nodes')
+        if exclude_nodes is not None and (not isinstance(exclude_nodes,str) or '..' in exclude_nodes or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_,.\[\]-]{0,255}',exclude_nodes)):
+            raise ValueError('Invalid exclude node list')
         task_wall=-(-max(map(len,groups))//workers)*resources['slurm_wall_seconds']
-        accounting_cpus=max(workers,-(-resources['slurm_memory_mb']//6500))
+        allocated_cpus=max(workers,ceil(resources['slurm_memory_mb']/max_memory_per_cpu_mb))
+        accounting_cpus=max(allocated_cpus,accounting_cpus_per_task)
         if len(groups)*task_wall*accounting_cpus>2000*3600:raise ValueError('SINGLE_BUDGET_EXCEEDED')
-        profile=request['profile'];python=profile['python']
+        python=profile['python']
         # A FEM-only capability does not need GetDP or Elmer. Validate optional
         # administrator paths when supplied; the actual plugin checks its tools.
         for key in ('python',*[key for key in ('getdp','elmer','control_python') if key in profile]):
@@ -153,10 +168,12 @@ def submit(root,request_path):
         atomic(record,saved)
         h,rest=divmod(task_wall,3600);m,s=divmod(rest,60)
         args=['sbatch','--parsable','--job-name',name,'--comment',token,'--partition',profile['partition'],
-              '--nodes','1','--ntasks','1','--cpus-per-task',str(workers),'--no-requeue',
-              '--mem',str(resources['slurm_memory_mb'])+'M','--time',f'{h:02d}:{m:02d}:{s:02d}',
+              '--nodes','1','--ntasks','1','--cpus-per-task',str(allocated_cpus),'--no-requeue']
+        if gres is not None:args.extend(['--gres',gres])
+        if exclude_nodes is not None:args.extend(['--exclude',exclude_nodes])
+        args.extend(['--mem',str(resources['slurm_memory_mb'])+'M','--time',f'{h:02d}:{m:02d}:{s:02d}',
               '--array',f'0-{len(groups)-1}%{min(len(groups),resources["slurm_parallelism"])}',
-              '--output',str(folder/'slurm-%A_%a.log'),str(folder/'worker.sh')]
+              '--output',str(folder/'slurm-%A_%a.log'),str(folder/'worker.sh')])
         result=subprocess.run(args,capture_output=True,text=True,timeout=45)
         if result.returncode:
             saved.update(state='rejected',message=result.stderr[-3000:])
