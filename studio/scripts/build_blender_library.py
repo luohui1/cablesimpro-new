@@ -180,13 +180,26 @@ def main():
         blender_rows = json.loads(result_path.read_text(encoding="utf-8")).get("models", [])
 
     by_id = {row["spec_id"]: row for row in blender_rows}
-    models = [{**row, **(by_id.get(row["spec_id"]) or {"status": row["status"] if args.prepare_only else "blender_export_missing"})}
-              for row in prepared] + failed
-    generated = sum(row["status"] == "generated" for row in models)
+    models = []
+    for row in prepared:
+        blender_row = by_id.get(row["spec_id"])
+        if args.prepare_only:
+            models.append(row)
+        elif blender_row:
+            status = blender_row["status"]
+            if status == "generated" and row["approximate_layers"]:
+                status = "generated_approximate"
+            models.append({**row, **blender_row, "status": status})
+        else:
+            models.append({**row, "status": "blender_export_missing"})
+    models.extend(failed)
+    generated = sum(row["status"] in ("generated", "generated_approximate") for row in models)
     summary = {
         "total_specs": len(entries), "generated": generated,
+        "generated_exact": sum(row["status"] == "generated" for row in models),
+        "generated_approximate": sum(row["status"] == "generated_approximate" for row in models),
         "cad_build_failed": sum(row["status"] == "cad_build_failed" for row in models),
-        "blender_failed": sum(row["status"] == "blender_failed" for row in models),
+        "blender_failed": sum(row["status"] in ("blender_failed", "blender_export_missing") for row in models),
         "prepared_only": bool(args.prepare_only), "length_m": args.length,
         "elapsed_seconds": round(time.time() - started, 2),
     }
