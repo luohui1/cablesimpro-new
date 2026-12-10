@@ -49,34 +49,42 @@ function NumberField({ id, label, unit, value, onChange, placeholder }: {
 function EmergencyCurve({ rows }: { rows: EmergencyCurvePoint[] }) {
   if (!rows.length) return null;
   const maxTime = Math.max(...rows.map(row => row.time_s), 1);
-  const minCurrent = Math.min(...rows.map(row => row.permissible_current_a));
-  const maxCurrent = Math.max(...rows.map(row => row.permissible_current_a));
-  const currentRange = Math.max(maxCurrent - minCurrent, 1e-6);
-  const plotted = rows.map(row => ({
-    ...row,
-    x: 42 + (row.time_s / maxTime) * 536,
-    y: 118 - ((row.permissible_current_a - minCurrent) / currentRange) * 84,
-  }));
-  return <section className="grid gap-2">
-    <div className="flex items-center justify-between gap-2">
-      <h3 className="m-0 text-sm font-semibold">允许应急电流响应</h3>
-      <span className="text-xs text-ink-2">仅绘制已提供响应节点 · A / s</span>
-    </div>
-    <div className="rounded-lg border border-line bg-subtle/40 p-3">
-      <svg viewBox="0 0 620 150" role="img" aria-label="各已提供阶跃响应节点对应的允许应急电流" className="h-36 w-full">
-        <path d="M42 34 H578 M42 76 H578 M42 118 H578" stroke="currentColor" opacity=".12" fill="none" />
-        {plotted.map(row => <g key={row.time_s}>
-          <circle cx={row.x} cy={row.y} r="4.5" fill="currentColor">
-            <title>{secondsText(row.time_s)} · {row.permissible_current_a.toFixed(1)} A</title>
-          </circle>
-        </g>)}
-        <text x="42" y="143" fontSize="10" fill="currentColor" opacity=".65">0 s</text>
-        <text x="578" y="143" fontSize="10" textAnchor="end" fill="currentColor" opacity=".65">{secondsText(maxTime)}</text>
-        <text x="42" y="25" fontSize="10" fill="currentColor" opacity=".65">{maxCurrent.toFixed(1)} A</text>
-        <text x="42" y="132" fontSize="10" fill="currentColor" opacity=".65">{minCurrent.toFixed(1)} A</text>
-      </svg>
-      {rows.length === 1 && <p className="m-0 text-xs text-ink-2">当前只有一个标准响应节点；图中不作节点间插值或响应尾部外推。</p>}
-    </div>
+  const timeScale = maxTime >= 3600 ? 3600 : maxTime >= 120 ? 60 : 1;
+  const timeUnit = timeScale === 3600 ? 'h' : timeScale === 60 ? 'min' : 's';
+  const maxCurrent = Math.max(...rows.map(row => row.permissible_current_a), 1);
+  const currentScale = maxCurrent >= 1000 ? 1000 : 1;
+  const currentUnit = currentScale === 1000 ? 'kA' : 'A';
+  const rawStep = maxCurrent / currentScale / 4;
+  const decimal = 10 ** Math.floor(Math.log10(rawStep));
+  const step = ([1, 2, 2.5, 5, 10].find(n => n * decimal >= rawStep) ?? 10) * decimal;
+  const count = Math.ceil(maxCurrent / currentScale / step + .14);
+  const x = (time: number) => 64 + time / maxTime * 514;
+  const y = (current: number) => 182 - current / currentScale / (count * step) * 150;
+  return <section className="grid gap-2 rounded-xl border border-line bg-surface p-3" aria-label="允许应急电流响应">
+    <header className="flex flex-wrap items-start justify-between gap-2">
+      <div><h3 className="m-0 text-sm font-semibold">允许应急电流</h3>
+        <p className="m-0 mt-1 text-xs text-ink-2">给定持续时间下的允许电流</p></div>
+      <span className="rounded-md bg-copper-fill px-2 py-1 text-xs font-medium text-copper-strong">{rows.length} 个响应节点</span>
+    </header>
+    <svg viewBox="0 0 620 232" role="img" aria-label="各已提供阶跃响应节点对应的允许应急电流" className="w-full text-ink-2">
+      {Array.from({ length: count + 1 }, (_, i) => <g key={i}>
+        <path d={`M64 ${y(i * step * currentScale)}H578`} stroke="currentColor" opacity={i === 0 ? '.45' : '.14'} />
+        <text x="54" y={y(i * step * currentScale) + 4} textAnchor="end" fontSize="11" fill="currentColor">{Number((i * step).toFixed(4))}</text></g>)}
+      {[0, .25, .5, .75, 1].map(fraction => <g key={fraction}>
+        <path d={`M${x(maxTime * fraction)} 32V182`} stroke="currentColor" opacity=".10" />
+        <text x={x(maxTime * fraction)} y="201" textAnchor="middle" fontSize="11" fill="currentColor">{Number((maxTime * fraction / timeScale).toFixed(2))}</text>
+      </g>)}
+      <text x="64" y="20" fontSize="11" fill="currentColor">允许电流 / {currentUnit}</text>
+      <text x="578" y="221" textAnchor="end" fontSize="11" fill="currentColor">持续时间 / {timeUnit}</text>
+      {rows.map(row => <g key={row.time_s} className="text-copper-strong">
+        {rows.length <= 12 && <path d={`M${x(row.time_s)} ${y(row.permissible_current_a)}V182`} stroke="currentColor" opacity=".36" strokeDasharray="3 4" />}
+        <circle cx={x(row.time_s)} cy={y(row.permissible_current_a)} r={rows.length > 24 ? '2.4' : '4.4'} fill="currentColor">
+          <title>{secondsText(row.time_s)} · {row.permissible_current_a.toFixed(1)} A</title></circle>
+        {rows.length <= 4 && <text x={x(row.time_s) + (row.time_s === maxTime ? -8 : 8)} y={y(row.permissible_current_a) - 8}
+          textAnchor={row.time_s === maxTime ? 'end' : 'start'} fontSize="12" fill="currentColor">{(row.permissible_current_a / currentScale).toFixed(currentScale === 1 ? 1 : 2)} {currentUnit}</text>}
+      </g>)}
+    </svg>
+    <p className="m-0 text-xs text-ink-2">每个标记都对应一个保存响应节点，不连线，不外推。</p>
   </section>;
 }
 

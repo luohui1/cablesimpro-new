@@ -114,7 +114,6 @@ def electrical_batch(items):
             continue
         artifact = case['artifacts']['x-cablesim.type-electrical']
         results[key] = {'method': identity, 'rows': artifact['rows'], 'by_id': _rows(artifact), 'warnings': case['warnings'],
-                            **({'curve': artifact['curve']} if artifact.get('curve') is not None else {}),
                         'conditions': {'values': items[key][1], 'sources': items[key][2]}}
     return results
 
@@ -151,6 +150,7 @@ def short_circuit_batch(items):
                 continue
             artifact = case['artifacts']['x-cablesim.type-short-circuit']
             results[key] = {'method': identity, 'rows': artifact['rows'], 'by_id': _rows(artifact), 'warnings': case['warnings'],
+                            **({'curve': artifact['curve']} if artifact.get('curve') is not None else {}),
                             'basis_missing': [{**item, 'key': names[item['key']][1]} for item in missing if names[item['key']][0] == key],
                             'conditions': {'values': items[key][1], 'sources': items[key][2]}}
     return results

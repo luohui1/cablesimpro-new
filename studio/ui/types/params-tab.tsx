@@ -66,33 +66,43 @@ function ShortCircuitTimeChart({ result }: { result: ProductResult }) {
   const max = Math.max(0, ...all.flatMap(trace => trace.values.filter((v): v is number => v !== null)));
   if (max <= 0) return null;
   const start = times[0], end = times[times.length - 1];
-  const x = (t: number) => 53 + Math.log(t / start) / Math.log(end / start) * 477;
-  const y = (ka: number) => 152 - ka / max * 125;
+  const rawStep = max / 4, decimal = 10 ** Math.floor(Math.log10(rawStep));
+  const step = ([1, 2, 2.5, 5, 10].find(n => n * decimal >= rawStep) ?? 10) * decimal;
+  const count = Math.ceil(max / step + .12);
+  const x = (t: number) => 64 + Math.log(t / start) / Math.log(end / start) * 514;
+  const y = (ka: number) => 182 - ka / (count * step) * 150;
   const dash = (index: number) => ['none', '7 4', '2 3', '9 3 2 3'][index % 4];
-  return <section className="mx-4 mb-4 grid gap-3 rounded-lg border border-line bg-subtle/45 p-3" aria-label="短路允许电流时间曲线">
-    <div className="flex flex-wrap items-baseline justify-between gap-1"><h3 className="m-0 text-sm font-semibold">允许短路电流随持续时间变化</h3>
-      <span className="text-xs text-ink-2">IEC 60949 · 保存计算节点</span></div>
-    <svg viewBox="0 0 560 187" role="img" aria-label="允许短路电流 kA 与持续时间 s 的对数轴曲线" className="w-full text-ink-2">
-      {[0, 0.5, 1].map(fraction => <g key={fraction}><path d={`M53 ${y(max * fraction)}H530`} stroke="currentColor" opacity=".25" />
-        <text x="45" y={y(max * fraction) + 4} textAnchor="end" fill="currentColor" fontSize="11">{compact(max * fraction, 3)}</text></g>)}
-      <text x="14" y="15" fill="currentColor" fontSize="11">kA</text>
-      {[0.1, 0.2, 0.5, 1, 2, 5].filter(t => t >= start && t <= end).map(t => <text key={t} x={x(t)} y="173" textAnchor="middle" fill="currentColor" fontSize="11">{t}</text>)}
-      <text x="551" y="173" fill="currentColor" fontSize="11">s</text>
-      {typeof curve.selected_time_s === 'number' && curve.selected_time_s >= start && curve.selected_time_s <= end &&
-        <path d={`M${x(curve.selected_time_s)} 22V152`} stroke="currentColor" opacity=".5" strokeDasharray="2 4" />}
-      {all.map(({track, values}, series) => <g key={track.row_id}>
+  const lineTone = (index: number) => ['text-copper-strong', 'text-ink-2', 'text-attention-ink'][index % 3];
+  const at = typeof curve.selected_time_s === 'number' ? times.indexOf(curve.selected_time_s) : -1;
+  return <section className="mx-4 mb-4 grid gap-2 rounded-xl border border-line bg-surface p-3" aria-label="短路允许电流时间曲线">
+    <header className="flex flex-wrap items-start justify-between gap-2">
+      <div><h3 className="m-0 text-sm font-semibold">允许短路电流</h3>
+        <p className="m-0 mt-1 text-xs text-ink-2">IEC 60949 · 保存的时间扫参</p></div>
+      <span className="rounded-md bg-copper-fill px-2 py-1 text-xs font-medium text-copper-strong">{at >= 0 ? `选定 ${compact(times[at])} s` : '对数时间轴'}</span>
+    </header>
+    <svg viewBox="0 0 620 232" role="img" aria-label="允许短路电流 kA 与持续时间 s 的对数轴曲线" className="w-full text-ink-2">
+      {Array.from({ length: count + 1 }, (_, i) => <g key={i}><path d={`M64 ${y(i * step)}H578`} stroke="currentColor" opacity={i === 0 ? '.45' : '.14'} />
+        <text x="54" y={y(i * step) + 4} textAnchor="end" fill="currentColor" fontSize="11">{compact(i * step, 4)}</text></g>)}
+      {[0.1, 0.2, 0.5, 1, 2, 5].filter(t => t >= start && t <= end).map(t => <g key={t}>
+        <path d={`M${x(t)} 32V182`} stroke="currentColor" opacity=".10" />
+        <text x={x(t)} y="201" textAnchor="middle" fill="currentColor" fontSize="11">{t}</text></g>)}
+      <text x="64" y="20" fill="currentColor" fontSize="11">允许电流 / kA</text>
+      <text x="578" y="221" textAnchor="end" fill="currentColor" fontSize="11">持续时间 / s（对数）</text>
+      {at >= 0 && <path d={`M${x(times[at])} 32V182`} stroke="currentColor" opacity=".54" strokeDasharray="3 4" className="text-copper-strong" />}
+      {all.map(({track, values}, series) => <g key={track.row_id} className={lineTone(series)}>
         <path d={values.map((value, i) => value === null ? '' : `${i > 0 && values[i - 1] !== null ? 'L' : 'M'}${x(times[i])} ${y(value)}`).join(' ')}
-          fill="none" stroke="currentColor" strokeWidth="1.8" strokeDasharray={dash(series)} />
-        {values.map((value, i) => value === null ? null : <circle key={times[i]} cx={x(times[i])} cy={y(value)} r="1.4" fill="currentColor">
+          fill="none" stroke="currentColor" strokeWidth="2.4" strokeDasharray={dash(series)} />
+        {values.map((value, i) => value === null || (values[i - 1] !== null && values[i + 1] !== null && i !== at) ? null : <circle key={times[i]} cx={x(times[i])} cy={y(value)} r={i === at ? 3.7 : 1.7} fill="currentColor">
           <title>{track.title}：{compact(value, 4)} kA · {compact(times[i], 4)} s</title>
         </circle>)}
       </g>)}
     </svg>
-    <ul className="m-0 flex list-none flex-wrap gap-3 p-0 text-xs text-ink-2">{all.map(({track,titles}, index) => <li key={track.row_id} className="flex items-center gap-1">
-      <svg width="20" height="8" aria-hidden="true"><path d="M0 4H20" stroke="currentColor" strokeWidth="2" strokeDasharray={dash(index)} /></svg>
-      {titles.size > 1 ? `${track.title}（${titles.size} 芯相同）` : [...titles][0]}
+    <ul className="m-0 grid list-none gap-2 p-0 text-xs text-ink-2">{all.map(({track,titles,values}, index) => <li key={track.row_id} className="flex flex-wrap items-center gap-1">
+      <svg width="21" height="8" aria-hidden="true" className={lineTone(index)}><path d="M0 4H21" stroke="currentColor" strokeWidth="2" strokeDasharray={dash(index)} /></svg>
+      <span>{titles.size > 1 ? `${track.title}（${titles.size} 芯相同）` : [...titles][0]}</span>
+      {at >= 0 && values[at] !== null && <strong className="ml-auto tabular-nums text-ink">{compact(values[at], 4)} kA</strong>}
     </li>)}</ul>
-    <p className="m-0 text-xs text-ink-2">横轴为对数刻度；节点由插件逐点计算。缺输入或未覆盖不连线，不外推。</p>
+    <p className="m-0 border-t border-line pt-2 text-xs text-ink-2">节点由插件逐点计算，缺输入或未覆盖不连线，不外推。</p>
   </section>;
 }
 

@@ -170,48 +170,58 @@ function CycleTemperatureChart({ rows, period, assessment }: {
   assessment?: PeriodicRatingRecord['assessment'];
 }) {
   if (!rows || rows.length < 2) return null;
+  const baseline = assessment?.ambient_temperature_c ?? 0;
+  const unit = assessment ? '°C' : 'K';
+  const value = (row: typeof rows[number]) => row.temperature_rise_k + baseline;
+  const limit = assessment?.conductor_limit_c;
   const minTime = rows[0].time_s, maxTime = rows[rows.length - 1].time_s;
-  const limitRise = assessment ? assessment.conductor_limit_c - assessment.ambient_temperature_c : undefined;
-  const minRise = Math.min(...rows.map(row => row.temperature_rise_k), ...(limitRise === undefined ? [] : [limitRise]));
-  const maxRise = Math.max(...rows.map(row => row.temperature_rise_k), ...(limitRise === undefined ? [] : [limitRise]));
   const timeRange = Math.max(maxTime - minTime, 1e-9);
-  const riseRange = Math.max(maxRise - minRise, 1e-6);
-  const plotted = rows.map(row => ({
-    ...row,
-    x: 48 + ((row.time_s - minTime) / timeRange) * 520,
-    y: 118 - ((row.temperature_rise_k - minRise) / riseRange) * 84,
-  }));
-  const path = plotted.map((row, index) => (index ? 'L' : 'M') + row.x.toFixed(2) + ' ' + row.y.toFixed(2)).join(' ');
-  return <section className="grid gap-2" aria-label="周期稳态温升随时间变化曲线">
-    <div className="flex items-center justify-between gap-2">
-      <h3 className="m-0 text-sm font-semibold">{assessment ? '周期稳态导体温度—时间曲线' : '周期稳态温升—时间曲线'}</h3>
-      <span className="text-xs text-ink-2">{assessment ? '绝对温度及导体温限 · °C / s' : '真实叠加响应 · K / s'}</span>
-    </div>
-    <div className="rounded-lg border border-line bg-subtle/30 p-3">
-      <svg viewBox="0 0 600 150" role="img"
-        aria-label={rows.map(row => `${row.time_s.toFixed(2)} 秒，温升 ${row.temperature_rise_k.toFixed(2)} K`).join('；')}
-        className="h-36 w-full">
-        <path d="M48 34 H568 M48 76 H568 M48 118 H568" stroke="currentColor" opacity=".12" fill="none" />
-        {limitRise !== undefined && <g className="text-attention">
-          <path d={`M48 ${(118 - ((limitRise - minRise) / riseRange) * 84).toFixed(2)} H568`}
-            stroke="currentColor" strokeWidth="1.5" strokeDasharray="5 4" fill="none" />
-          <text x="568" y={(118 - ((limitRise - minRise) / riseRange) * 84 - 5).toFixed(2)}
-            textAnchor="end" fontSize="10" fill="currentColor">导体温限 {assessment!.conductor_limit_c.toFixed(1)} °C</text>
-        </g>}
-        <path d={path} stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-        {plotted.map(row => <g key={row.time_s}>
-          <circle cx={row.x} cy={row.y} r="3.2" fill="currentColor">
-            <title>{row.time_s.toFixed(3)} s · {row.temperature_rise_k.toFixed(3)} K{assessment ? ` · ${(assessment.ambient_temperature_c + row.temperature_rise_k).toFixed(2)} °C` : ''}</title>
-          </circle>
-        </g>)}
-        <text x="48" y="140" fontSize="10" fill="currentColor" opacity=".65">0 s</text>
-        <text x="568" y="140" textAnchor="end" fontSize="10" fill="currentColor" opacity=".65">{period.toFixed(2)} s</text>
-        <text x="48" y="24" fontSize="10" fill="currentColor" opacity=".65">{assessment ? (assessment.ambient_temperature_c + maxRise).toFixed(1) + ' °C' : maxRise.toFixed(2) + ' K'}</text>
-        <text x="48" y="132" fontSize="10" fill="currentColor" opacity=".65">{assessment ? (assessment.ambient_temperature_c + minRise).toFixed(1) + ' °C' : minRise.toFixed(2) + ' K'}</text>
-      </svg>
-      <p className="m-0 text-xs text-ink-2">曲线由阶跃响应与完整周期负荷逐段线性叠加得到；负荷切换后的温升延迟与恢复过程均保留。节点之间按输入阶跃响应的分段线性定义连接，不作未观测尾部外推。{assessment ? `环境 ${assessment.ambient_temperature_c.toFixed(1)} °C；虚线为 ${assessment.conductor_limit_c.toFixed(1)} °C 导体温限。` : '未提供导体温限，图中仅显示温升。'}</p>
-      <p className="m-0 text-xs text-ink-2">周期首末温升差：{(rows[0].temperature_rise_k - rows[rows.length - 1].temperature_rise_k).toExponential(2)} K。</p>
-    </div>
+  const timeScale = period >= 3600 ? 3600 : period >= 120 ? 60 : 1;
+  const timeUnit = timeScale === 3600 ? 'h' : timeScale === 60 ? 'min' : 's';
+  const low = Math.min(...rows.map(value), ...(limit === undefined ? [] : [limit]));
+  const high = Math.max(...rows.map(value), ...(limit === undefined ? [] : [limit]));
+  const rawStep = Math.max((high - low) / 4, 0.01);
+  const decimal = 10 ** Math.floor(Math.log10(rawStep));
+  const step = ([1, 2, 2.5, 5, 10].find(n => n * decimal >= rawStep) ?? 10) * decimal;
+  const bottom = Math.floor((low - step * .12) / step) * step;
+  const top = Math.max(bottom + step * 2, Math.ceil((high + step * .12) / step) * step);
+  const x = (time: number) => 64 + (time - minTime) / timeRange * 514;
+  const y = (temperature: number) => 182 - (temperature - bottom) / (top - bottom) * 150;
+  const path = rows.map((row, i) => `${i ? 'L' : 'M'} ${x(row.time_s)} ${y(value(row))}`).join(' ');
+  const peak = rows.reduce((a, b) => value(a) >= value(b) ? a : b);
+  const px = x(peak.time_s), py = y(value(peak));
+  return <section className="grid gap-2 rounded-xl border border-line bg-surface p-3" aria-label="周期稳态温升随时间变化曲线">
+    <header className="flex flex-wrap items-start justify-between gap-2">
+      <div><h3 className="m-0 text-sm font-semibold">{assessment ? '周期稳态导体温度' : '周期稳态温升'}</h3>
+        <p className="m-0 mt-1 text-xs text-ink-2">完整周期 · {(period / timeScale).toLocaleString('zh-CN', { maximumFractionDigits: 2 })} {timeUnit}</p></div>
+      <span className="rounded-md bg-copper-fill px-2 py-1 text-xs font-medium text-copper-strong">峰值 {value(peak).toFixed(1)} {unit}</span>
+    </header>
+    <svg viewBox="0 0 620 232" role="img" aria-label={`周期内导体${assessment ? '温度' : '温升'}，峰值 ${value(peak).toFixed(2)} ${unit}`} className="w-full text-ink-2">
+      {Array.from({ length: Math.round((top - bottom) / step) + 1 }, (_, i) => {
+        const tick = bottom + i * step;
+        return <g key={i}><path d={`M64 ${y(tick)}H578`} stroke="currentColor" opacity={i === 0 ? '.45' : '.14'} />
+          <text x="54" y={y(tick) + 4} textAnchor="end" fontSize="11" fill="currentColor">{Number(tick.toFixed(4))}</text></g>;
+      })}
+      {[0, .25, .5, .75, 1].map(fraction => {
+        const t = minTime + timeRange * fraction;
+        return <g key={fraction}><path d={`M${x(t)} 32V182`} stroke="currentColor" opacity=".10" />
+          <text x={x(t)} y="201" textAnchor="middle" fontSize="11" fill="currentColor">{Number((t / timeScale).toFixed(2))}</text></g>;
+      })}
+      <text x="64" y="20" fontSize="11" fill="currentColor">{assessment ? '导体温度' : '导体温升'} / {unit}</text>
+      <text x="578" y="221" textAnchor="end" fontSize="11" fill="currentColor">时间 / {timeUnit}</text>
+      <path d={`${path} L${x(maxTime)} 182 H${x(minTime)} Z`} fill="currentColor" opacity=".12" className="text-copper" />
+      {limit !== undefined && <g className="text-attention-ink">
+        <path d={`M64 ${y(limit)}H578`} stroke="currentColor" strokeWidth="1.4" strokeDasharray="5 4" />
+        <text x="574" y={y(limit) - 5} textAnchor="end" fontSize="11" fill="currentColor">温限 {limit.toFixed(1)} °C</text>
+      </g>}
+      <path d={path} stroke="currentColor" strokeWidth="2.6" fill="none" strokeLinecap="round" strokeLinejoin="round" className="text-copper-strong" />
+      {rows.length <= 24 && rows.map(row => <circle key={row.time_s} cx={x(row.time_s)} cy={y(value(row))} r="2.4" fill="currentColor" className="text-copper-strong">
+        <title>{row.time_s.toFixed(1)} s · {value(row).toFixed(2)} {unit}</title></circle>)}
+      <path d={`M${px} ${py + 5}V182`} stroke="currentColor" strokeDasharray="3 4" opacity=".45" className="text-copper-strong" />
+      <circle cx={px} cy={py} r="4.6" fill="currentColor" className="text-copper-strong">
+        <title>峰值 {value(peak).toFixed(2)} {unit} · {peak.time_s.toFixed(1)} s</title></circle>
+    </svg>
+    <p className="m-0 text-xs text-ink-2">按保存的阶跃响应逐段线性叠加，不作尾部外推。周期首末温升差 {Math.abs(rows[0].temperature_rise_k - rows[rows.length - 1].temperature_rise_k).toExponential(2)} K。</p>
   </section>;
 }
 
