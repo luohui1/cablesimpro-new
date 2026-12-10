@@ -1,0 +1,23 @@
+{
+  "name": "cablesimpro-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CableSimPro Windows x64 desktop client: an Electron shell around Cable Studio and its Python computing core.",
+  "author": "CableSimPro",
+  "license": "UNLICENSED",
+  "main": "main/main.cjs",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "start": "node scripts/build.mjs assets && electron .",
+    "test": "node --test --test-concurrency=1 \"tests/*.test.cjs\"",
+    "build": "node scripts/build.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "png-to-ico": "3.0.2",
+    "sharp": "0.35.6"
+  }
+}

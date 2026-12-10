@@ -61,8 +61,9 @@ function LoginForm({ className, ...props }: ComponentProps<'div'>) {
                 {signedIn ? <Link to="/me" className={buttonVariants({ size: 'lg' })}>
                   打开我的账户 <Icon name="action/arrow-right" data-icon="inline-end" />
                 </Link> : <Button type="submit" size="lg" disabled={!auth.ready || !connected || launching}>
-                  {launching ? <><Spinner />正在前往账号服务…</> : '前往云端登录'}
+                  {launching ? <><Spinner />{auth.desktop ? '请在浏览器中完成登录…' : '正在前往账号服务…'}</> : '前往云端登录'}
                 </Button>}
+                {launching && auth.desktop && <Button type="button" variant="ghost" onClick={() => void auth.cancelLogin()}>取消登录</Button>}
                 <FieldDescription className="text-center">组织账号由管理员创建。</FieldDescription>
               </Field>
               <FieldSeparator className="*:data-[slot=field-separator-content]:bg-card">或</FieldSeparator>

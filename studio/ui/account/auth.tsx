@@ -2,6 +2,7 @@ import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState,
   type ReactNode,
 } from "react";
+import { desktopBridge } from "./desktop-bridge";
 
 export type AccountAuthConfig = {
   enabled: boolean;
@@ -47,8 +48,11 @@ type AccountAuthValue = {
   callbackError: string | null;
   error: string | null;
   login: () => Promise<void>;
+  cancelLogin: () => Promise<void>;
   logout: () => Promise<void>;
   getAccessToken: () => Promise<string | null>;
+  /** True inside the Windows desktop shell, where sign-in runs in the shell's main process and system browser. */
+  desktop: boolean;
 };
 
 const TENANT_KEY = "cable-studio:account:tenant";
@@ -135,6 +139,8 @@ export function AccountAuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<TokenSet | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [callbackError, setCallbackError] = useState<string | null>(null);
+  // Desktop shell: only a session id is visible here; the tokens stay in the shell's main process.
+  const [desktopSessionId, setDesktopSessionId] = useState<string | null>(null);
   const [preferredTenant, setPreferredTenant] = useState(() => {
     try { return sessionStorage.getItem(TENANT_KEY) || ""; } catch { return ""; }
   });
@@ -213,6 +219,8 @@ export function AccountAuthProvider({ children }: { children: ReactNode }) {
   }, [loadMetadata, saveSession]);
 
   const getAccessToken = useCallback(async (): Promise<string | null> => {
+    const bridge = desktopBridge();
+    if (bridge) return bridge.auth.getAccessToken().catch(() => null);
     const current = sessionRef.current;
     if (!current) return null;
     if (current.expires_at > Date.now() + 60_000) return current.access_token;
@@ -235,6 +243,12 @@ export function AccountAuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async () => {
     const cfg = configRef.current;
     if (!cfg?.enabled) throw new Error(cfg?.message || "账号服务尚未配置");
+    const bridge = desktopBridge();
+    if (bridge) {
+      const status = await bridge.auth.login();
+      setDesktopSessionId(status.signedIn ? status.sessionId : null);
+      return;
+    }
     const callback = redirectUri(cfg);
     const metadata = await loadMetadata();
     const verifier = randomValue(48);
@@ -254,7 +268,18 @@ export function AccountAuthProvider({ children }: { children: ReactNode }) {
     window.location.assign(url.toString());
   }, [loadMetadata]);
 
+  const cancelLogin = useCallback(async () => {
+    await desktopBridge()?.auth.cancelLogin();
+  }, []);
+
   const logout = useCallback(async () => {
+    const bridge = desktopBridge();
+    if (bridge) {
+      try { await bridge.auth.logout(); } finally { setDesktopSessionId(null); }
+      selectTenant("");
+      window.location.assign("/me");
+      return;
+    }
     const current = sessionRef.current;
     const cfg = configRef.current;
     saveSession(null);
@@ -284,6 +309,7 @@ export function AccountAuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    let unsubscribe: (() => void) | undefined;
     const bootstrap = async () => {
       try {
         const response = await fetch("/api/account/config", { cache: "no-store" });
@@ -296,6 +322,15 @@ export function AccountAuthProvider({ children }: { children: ReactNode }) {
         if (!active) return;
         configRef.current = nextConfig;
         setConfig(nextConfig);
+
+        const bridge = desktopBridge();
+        if (bridge) {
+          // The desktop shell owns the OIDC flow; the browser-tab session storage is never consulted.
+          const status = await bridge.auth.status();
+          if (active) setDesktopSessionId(status.signedIn ? status.sessionId : null);
+          unsubscribe = bridge.auth.onChange(next => setDesktopSessionId(next.signedIn ? next.sessionId : null));
+          return;
+        }
 
         if (window.location.pathname === "/auth/callback") {
           const params = new URLSearchParams(window.location.search);
@@ -360,13 +395,13 @@ export function AccountAuthProvider({ children }: { children: ReactNode }) {
       }
     };
     void bootstrap();
-    return () => { active = false; };
+    return () => { active = false; unsubscribe?.(); };
   }, [loadMetadata, refreshSession, saveSession]);
 
   const value = useMemo<AccountAuthValue>(() => ({
-    config, ready, sessionId: session?.session_id ?? null, callbackError, error, preferredTenant, selectTenant,
-    login, logout, getAccessToken,
-  }), [config, ready, session, callbackError, error, preferredTenant, selectTenant, login, logout, getAccessToken]);
+    config, ready, sessionId: session?.session_id ?? desktopSessionId, callbackError, error, preferredTenant, selectTenant,
+    login, cancelLogin, logout, getAccessToken, desktop: desktopBridge() !== null,
+  }), [config, ready, session, desktopSessionId, callbackError, error, preferredTenant, selectTenant, login, cancelLogin, logout, getAccessToken]);
 
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

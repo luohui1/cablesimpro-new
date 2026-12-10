@@ -1,0 +1,4 @@
+node_modules/
+.stage/
+# Generated from studio/ui/shell/cablesimpro-mark.svg by `node scripts/build.mjs assets`.
+renderer/cablesimpro-mark.svg

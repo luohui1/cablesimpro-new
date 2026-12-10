@@ -281,4 +281,11 @@ if (import.meta.main) {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
   if (process.platform === 'win32') process.on('SIGBREAK', shutdown);
+  // A desktop shell that supervises this host keeps its stdin pipe open. Closing it (a normal quit, or the shell
+  // crashing) drains accepted operations and stops the host, which Windows cannot request with a signal.
+  if (process.env.CABLE_STUDIO_SUPERVISED === 'stdin') {
+    process.stdin.on('end', shutdown);
+    process.stdin.on('close', shutdown);
+    process.stdin.resume();
+  }
 }
