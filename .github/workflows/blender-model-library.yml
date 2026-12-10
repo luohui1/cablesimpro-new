@@ -57,7 +57,10 @@ jobs:
           sudo apt-get install --yes blender
           blender --version
 
-      - name: Install Studio dependencies
+      - name: Install host dependencies
+        run: python -m pip install -r backend/requirements-dev.txt
+
+      - name: Install Studio and CAD plugin dependencies
         run: |
           npm --prefix studio ci
           python scripts/prepare_plugin_environment.py cablesim.cable-geometry
