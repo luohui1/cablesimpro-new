@@ -1,0 +1,99 @@
+name: Blender cable model library
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/blender-model-library.yml'
+      - 'studio/scripts/build_blender_library.py'
+      - 'studio/scripts/blender/**'
+      - 'studio/scripts/blender_model_common.py'
+      - 'studio/tests/test_blender_model_common.py'
+      - 'studio/core/studio_core/geometry.py'
+      - 'studio/host/library.ts'
+      - 'backend/kernel/catalogue_core/**'
+      - 'plugins/cablesim.cable-geometry/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build-model-library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CABLE_STUDIO_HOME: \${{ runner.temp }}/cable-studio
+      CABLE_STUDIO_PORT: '8200'
+      CABLE_STUDIO_PYTHON: \${{ github.workspace }}/.venv/bin/python
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: npm
+          cache-dependency-path: studio/package-lock.json
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes blender
+          blender --version
+
+      - name: Install Studio dependencies
+        run: |
+          npm --prefix studio ci
+          python scripts/prepare_plugin_environment.py cablesim.cable-geometry
+          .venv/bin/python studio/tests/test_blender_model_common.py
+
+      - name: Seed the product library
+        shell: bash
+        run: |
+          mkdir -p "$CABLE_STUDIO_HOME"
+          npm --prefix studio start > "$RUNNER_TEMP/cable-studio.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/cable-studio.pid"
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8200/api/library > /dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat "$RUNNER_TEMP/cable-studio.log"
+            exit 1
+          fi
+          curl --fail --silent http://127.0.0.1:8200/api/library > /dev/null
+
+      - name: Build all latest library models in Blender
+        run: |
+          .venv/bin/python studio/scripts/build_blender_library.py \
+            --home "$CABLE_STUDIO_HOME" \
+            --output "$RUNNER_TEMP/blender-model-library" \
+            --blender "$(command -v blender)" \
+            --length 0.5
+
+      - name: Stop Studio host
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/cable-studio.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/cable-studio.pid")" || true
+          fi
+
+      - name: Publish Blender assets and coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: CableSimPro-Blender-Model-Library
+          path: |
+            \${{ runner.temp }}/blender-model-library/
+            \${{ runner.temp }}/blender-model-library.zip
+          if-no-files-found: error
+          retention-days: 14
