@@ -2,6 +2,7 @@
 from __future__ import annotations
 import argparse
 import json
+import math
 from pathlib import Path
 import sys
 import traceback
@@ -154,7 +155,17 @@ def build_one(source_path, out):
                 copy.data=mesh
                 copy.name="EXPLODED_"+name
                 copy.matrix_world=obj.matrix_world.copy()
-                copy.location.z+=layer_no*max(float(model.get("outer_diameter_m") or .04)*.18,.004)
+                entity=str(layer.get("entity",""))
+                if entity.startswith("core/"):
+                    try:
+                        angle=(int(entity.split("/",2)[1])-1)*(2.0*math.pi/3.0)
+                    except (ValueError,IndexError):
+                        angle=layer_no*2.399963229728653
+                else:
+                    angle=layer_no*2.399963229728653
+                distance=layer_no*max(float(model.get("outer_diameter_m") or .04)*.14,.003)
+                copy.location.x+=math.cos(angle)*distance
+                copy.location.y+=math.sin(angle)*distance
                 exploded.objects.link(copy)
 
     diameter=max(float(model.get("outer_diameter_m") or .04),.004)
@@ -171,14 +182,16 @@ def build_one(source_path, out):
     world.node_tree.nodes["Background"].inputs["Color"].default_value=(.12,.15,.19,1)
     world.node_tree.nodes["Background"].inputs["Strength"].default_value=.35
     scene.world=world
-    for engine in ("BLENDER_EEVEE_NEXT","BLENDER_EEVEE","BLENDER_WORKBENCH"):
-        try:
-            scene.render.engine=engine
-            break
-        except TypeError:
-            pass
-    scene.render.resolution_x,scene.render.resolution_y=1400,1000
-    scene.render.resolution_percentage=80
+    scene.render.engine="BLENDER_WORKBENCH"
+    scene.display.shading.light="STUDIO"
+    scene.display.shading.color_type="MATERIAL"
+    scene.display.shading.show_shadows=True
+    scene.display.shading.show_cavity=True
+    scene.display.shading.cavity_type="BOTH"
+    scene.display.shading.curvature_ridge_factor=1.4
+    scene.display.shading.curvature_valley_factor=1.0
+    scene.render.resolution_x,scene.render.resolution_y=1000,750
+    scene.render.resolution_percentage=60
     scene.render.image_settings.file_format="PNG"
     scene.render.image_settings.color_mode="RGBA"
     try:
@@ -194,6 +207,21 @@ def build_one(source_path, out):
     bpy.ops.render.render(write_still=True)
     scene.camera,scene.render.filepath=section,str(preview_section)
     bpy.ops.render.render(write_still=True)
+    camera_location=camera.location.copy()
+    camera_rotation=camera.rotation_euler.copy()
+    assembled.hide_render=True
+    exploded.hide_viewport=False
+    exploded.hide_render=False
+    preview_exploded=previews/f"{stem}-exploded.png"
+    scene.render.filepath=str(preview_exploded)
+    camera.location=(span*1.65,-span*2.0,length*.5+span*1.05)
+    look_at(camera,(0,0,length*.5))
+    bpy.ops.render.render(write_still=True)
+    assembled.hide_render=False
+    exploded.hide_viewport=True
+    exploded.hide_render=True
+    camera.location=camera_location
+    camera.rotation_euler=camera_rotation
     scene.camera=camera
 
     blend,glb=models/f"{stem}.blend",models/f"{stem}.glb"
@@ -217,7 +245,7 @@ def build_one(source_path, out):
         bpy.ops.export_scene.gltf(**kwargs)
     return {"spec_id":spec_id,"version":int(meta["version"]),"status":"generated",
             "blend":str(blend),"glb":str(glb),"preview_3d":str(preview_3d),
-            "preview_section":str(preview_section),"object_count":len(render_objects),
+            "preview_section":str(preview_section),"preview_exploded":str(preview_exploded),"object_count":len(render_objects),
             "layer_count":len(layers),"blender_version":bpy.app.version_string,
             "visualization_only":True}
 
