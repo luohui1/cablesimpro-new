@@ -10,7 +10,7 @@ import { cableShape } from '../shared/geometry.ts';
 import type { CadCoverageEntry } from '../shared/cad.ts';
 import type { LibraryEntry, SeriesSummary, SeriesView, SpecView } from '../shared/types.ts';
 
-test('all packaged specifications have readable exact structures; rating and CAD readiness stay independent', { timeout: 90_000 }, async () => {
+test('all packaged specifications have readable descriptions and schematic envelopes; rating and CAD readiness stay independent', { timeout: 90_000 }, async () => {
   const home = mkdtempSync(join(tmpdir(), 'cable-library-readiness-'));
   const app = createApp({ home, runtime: null });
   const calls: string[] = [];
@@ -38,7 +38,7 @@ test('all packaged specifications have readable exact structures; rating and CAD
     const cad = await request<CadCoverageEntry[]>('/api/cad-coverage');
     const cadBySpec = new Map(cad.map(row => [row.spec, row]));
     const restricted = { low: 0, aluminium: 0, filler: 0 };
-    let drafts = 0, bundled = 0, screenRecordable = 0;
+    let drafts = 0, bundled = 0, screenRecordable = 0, strandRefusals = 0;
     const specs = new Set<string>();
     for (const series of all) {
       const detail = await op<SeriesView>('library.series.get', { series: series.id });
@@ -55,9 +55,15 @@ test('all packaged specifications have readable exact structures; rating and CAD
         assert.equal(v.version.content_sha256, v.entry.content_sha256);
         assert.match(v.version.content_sha256, /^[a-f0-9]{64}$/);
         assert.equal(v.entry.payload.cable_type.cores.length, v.entry.summary.cores);
-        const drawing = cableShape(v.entry.payload.cable_type, v.entry.payload.materials);
-        assert.ok(Number.isFinite(drawing.radius) && drawing.radius > 0, `${row.id} has a drawable exact 2D envelope`);
-        assert.equal(drawing.rings.filter(ring => ring.role === 'conductor').length, v.entry.summary.cores, row.id);
+        const { cable_type: cable, materials } = v.entry.payload;
+        // Catalogue/siting envelopes intentionally approximate discrete strands; exact section never does.
+        const schematic = cableShape(cable, materials, { schematic: true });
+        assert.ok(Number.isFinite(schematic.radius) && schematic.radius > 0, row.id);
+        assert.equal(schematic.rings.filter(ring => ring.role === 'conductor').length, v.entry.summary.cores, row.id);
+        if (cable.cores[0]?.conductor.form === 'stranded_round') {
+          assert.throws(() => cableShape(cable, materials), /stranded_round.*不会以圆形包络冒充真实截面/);
+          strandRefusals++;
+        }
         assert.ok(v.entry.source.length > 0);
         assert.equal(row.rating_restriction, v.rating_restriction);
         if (v.screen_r20_recordable) screenRecordable++;
@@ -86,13 +92,15 @@ test('all packaged specifications have readable exact structures; rating and CAD
         }
       }
     }
+    assert.ok(strandRefusals > 0, 'the package exercises exact 2D strand refusal independently of schematic mode');
     assert.deepEqual([specs.size, drafts, bundled], [86, 70, 16]);
     assert.deepEqual(restricted, { low: 24, aluminium: 22, filler: 1 });
     assert.equal(screenRecordable, 22, 'only the supported aluminium specs have the recording entry');
     assert.deepEqual(Object.fromEntries([...Map.groupBy(cad, row => row.status)].map(([key, rows]) => [key, rows.length])),
-      { reference_verified: 18, unverified: 64, missing_inputs: 3, unsupported: 1 });
+      { reference_verified: 2, unverified: 81, missing_inputs: 3 });
     assert.ok(candidates.has('public.qifan.yjlw03-110kv-800'));
-    assert.equal(cadBySpec.get('public.qifan.yjlw03-110kv-800')?.status, 'unsupported', 'a usable thermal path need not have a CAD path');
+    assert.equal(cadBySpec.get('public.qifan.yjlw03-110kv-800')?.status, 'reference_verified', 'Qifan has current-manifest reference STEP reread evidence, not field certification');
+    assert.equal(cadBySpec.get('people-mv-8k7-15-yjv22-3c.3x240')?.status, 'reference_verified');
     for (const model_id of ['lv-prysmian-yjlv-4p1.4x240-1x120', 'people-mv-8k7-15-yjlv-3c.3x240', 'people-mv-8k7-15-yjv22-3c.3x50']) {
       const result = await op<{ error: { code: string; message: string } }>('rating.start', { model_id }, 422);
       assert.equal(result.error.code, 'MODEL_CAD_ONLY');
@@ -100,7 +108,7 @@ test('all packaged specifications have readable exact structures; rating and CAD
       assert.equal(result.error.message, spec.rating_restriction);
     }
     const archive = await request<{ error: { code: string } }>('/api/cad-products/huayuan.yjv22-15kv-240/1', undefined, 404);
-    assert.equal(archive.error.code, 'CAD_ARTIFACT_NOT_FOUND', 'evidence of exact reference validation is not a local generated archive');
+    assert.equal(archive.error.code, 'CAD_ARTIFACT_NOT_FOUND', 'reference evidence is not a local generated archive');
     assert.deepEqual(app.studio.store.list(), []);
     assert.ok(!existsSync(join(home, 'cad-products')));
     assert.ok(!calls.some(method => method.startsWith('study.') || method === 'product.geometry'), 'reading the catalogue does not start a solver or native CAD worker');

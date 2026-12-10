@@ -11,8 +11,19 @@ type WireParameters = { wire_count?: number; wire_diameter?: number; lay_length?
 function issueFor(entry: LibraryEntry): Pick<CadCoverageEntry, 'status' | 'reason'> {
   const cable = entry.payload.cable_type;
   const layers = [...cable.common_layers, ...cable.cores.flatMap(core => core.layers)];
-  if (layers.some(layer => layer.form === 'corrugated')) {
-    return { status: 'unsupported', reason: '当前实体插件不支持波纹金属套。不可按光滑套代替。' };
+  const corrugated = layers.filter(layer => layer.form === 'corrugated');
+  for (const layer of corrugated) {
+    if (layer.role !== 'metallic_sheath') {
+      return { status: 'unsupported', reason: '原生波纹构造只支持金属护套；不会用光滑层替代。' };
+    }
+    const { thickness, corrugation_depth: depth, corrugation_pitch: pitch } = layer;
+    if (depth == null || pitch == null || thickness == null) {
+      return { status: 'missing_inputs', reason: '波纹金属护套缺少壁厚、峰谷深度或轴向节距；补齐实测或声明参数后再生成。' };
+    }
+    if (![thickness, depth, pitch].every(value => Number.isFinite(value) && value > 0)
+        || pitch < .002 || pitch > .2 || depth > .02 || depth > pitch / 2) {
+      return { status: 'unsupported', reason: '波纹参数超出原生模型范围：壁厚须为正，节距 2–200 mm，峰谷深度不超过 20 mm 且不超过半个节距。' };
+    }
   }
   const winding = [...layers.filter(layer => layer.form === 'wires'),
     ...cable.cores.map(core => core.conductor).filter(conductor => conductor.form === 'stranded_round')];
@@ -20,13 +31,15 @@ function issueFor(entry: LibraryEntry): Pick<CadCoverageEntry, 'status' | 'reaso
     const { wire_count, wire_diameter, lay_length } = part as WireParameters;
     return wire_count === undefined || wire_count === null || wire_diameter === undefined || wire_diameter === null || lay_length === undefined || lay_length === null;
   })) return { status: 'missing_inputs', reason: '圆绞或丝层缺少单丝根数、丝径或绞距；请核对该版构造数据。' };
-  return { status: 'unverified' };
+  return corrugated.length
+    ? { status: 'unverified', reason: '波纹参数已填写，可尝试生成原生 CAD；此型号版本尚无匹配的 STEP 回读证据。' }
+    : { status: 'unverified' };
 }
 
 // This snapshot records actual sealed generation and positive-volume STEP re-import.
 // It is evidence for the exact inputs and reviewed plugin below, not a general whitelist.
-const VERIFIED_MANIFEST = '176532a11da9615eb35379c353d4d2555c1ed2e3a448437bedc440c0ad7e0475';
-const VERIFIED: Record<string, [string, number]> = {
+const ARCHIVED_MANIFEST = '176532a11da9615eb35379c353d4d2555c1ed2e3a448437bedc440c0ad7e0475';
+const ARCHIVED: Record<string, [string, number]> = {
   // Public nominal low-voltage envelopes, without invented conductor strands.
   'lv-prysmian-yjv-3p1.3x240-1x120': ['8ee4b425be246ad94e74a3c3db935c7c35d89a919fdf26479609e119be855ba8', 10],
   'lv-prysmian-yjlv-3p1.3x240-1x120': ['1fe007f3e049b0a042501370c6ef298fdc97f7647590e4cbd764ffee805e64fc', 10],
@@ -48,23 +61,31 @@ const VERIFIED: Record<string, [string, number]> = {
   'huayuan.yjv22-15kv-400': ['8dda634f413eddcdc3920da6fe2a0b211a769aa570df39727a4f58204f4ed5d0', 21],
 };
 
-function matchingManifest(): boolean {
+// Fresh Linux trial verification with the exact declared CAD dependencies.
+const REVIEWED_MANIFEST = '6e8c092f08853c6fc52d5337d328d0ed0b4458b7515efbfa39fcee5ad1adf395';
+const REVIEWED: Record<string, [string, number]> = {
+  'public.qifan.yjlw03-110kv-800': ['a8c3c1836842b1ebe6f39bd29de4e966c01d17ebd2af62263ecfd189393ed9a2', 8],
+  'people-mv-8k7-15-yjv22-3c.3x240': ['be5350617727189deaa0127be5148a1e08bc51a05e54e0722a5e6e388958e0b8', 21],
+};
+
+function matchingEvidence(): Record<string, [string, number]> {
   try {
     const manifest = readFileSync(new URL('../../plugins/cablesim.cable-geometry/plugin.json', import.meta.url));
-    return createHash('sha256').update(manifest).digest('hex') === VERIFIED_MANIFEST;
-  } catch { return false; }
+    const sha = createHash('sha256').update(manifest).digest('hex');
+    return sha === REVIEWED_MANIFEST ? REVIEWED : sha === ARCHIVED_MANIFEST ? ARCHIVED : {};
+  } catch { return {}; }
 }
 
 export function cadCoverage(library: Library): CadCoverageEntry[] {
-  const samePlugin = matchingManifest();
+  const evidence = matchingEvidence();
   return library.entries().flatMap(entry => {
     const series = library.seriesOfSpec(entry.id);
     if (!series) return [];
     const { u0_v, u_v, cores } = entry.summary;
     const issue = issueFor(entry);
-    const [verifiedInput, verified_solids] = VERIFIED[entry.id] ?? [];
+    const [verifiedInput, verified_solids] = evidence[entry.id] ?? [];
     const result: Pick<CadCoverageEntry, 'status' | 'reason' | 'verified_solids'> =
-      samePlugin && issue.status === 'unverified' && entry.version === '1' && entry.content_sha256 === verifiedInput
+      issue.status === 'unverified' && entry.version === '1' && entry.content_sha256 === verifiedInput
         ? { status: 'reference_verified', verified_solids, reason: '此随附版本已完成原生 CAD 与 STEP 回读；不代表厂验。' }
         : issue;
     return [{
