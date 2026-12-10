@@ -9,10 +9,13 @@ import re
 
 from openpyxl import Workbook
 from reportlab.lib.pagesizes import A4
-from reportlab.platypus import SimpleDocTemplate, Spacer
+from reportlab.lib import colors
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from . import CoreError
 from . import specification
+from .calculation_figures import figures, number
 
 FORMATS = {'pdf', 'csv', 'xlsx'}
 COLUMNS = ['部分', '对象', '项目', '数值或说明', '单位', '状态或来源']
@@ -171,7 +174,7 @@ def _pdf(run, rows, metadata):
 
     story = []
     def fmt(value, style='StudioBody'):
-        return specification.text(str(value).replace('·', ' / '), style)
+        return specification.text(str(value).replace('K·m/W', 'K m/W').replace(' · ', ' / '), style)
 
     def title(value):
         story.append(fmt(value, 'StudioHeading'))
@@ -185,7 +188,7 @@ def _pdf(run, rows, metadata):
             return
         def shown(item):
             value = _value(item)
-            return f'{value:.9g}' if isinstance(value, float) else value.replace(' · ', ' / ') if isinstance(value, str) else value
+            return f'{value:.9g}' if isinstance(value, float) else value.replace('K·m/W', 'K m/W').replace(' · ', ' / ') if isinstance(value, str) else value
         values = [[shown(item) for item in row] for row in values]
         rendered = specification.table(headers, values, weights)
         rendered.splitInRow = 1
@@ -204,26 +207,86 @@ def _pdf(run, rows, metadata):
     method = run.get('method_card') or {}
     summary = run.get('summary') or {}
     conclusion = summary.get('ampacity') or {}
-    story.append(fmt('CableSimPro · 载流量工程计算书草案', 'StudioTitle'))
-    note('未审核、未签发。仅重述已保存的计算及其输入，不证明工程审批、合规认证或厂家额定值。')
-    fields([
-        ('工程', run['project']['name']), ('计算类型', KIND[run['kind']]),
-        ('保存运行', f"#{run['sequence']} · {run['id']}"),
-        ('保存时间 (UTC)', run['created']),
-        ('编制单位（填写项）', supplied.get('organization', '').strip() or '未填写'),
-        ('文件编号（填写项）', supplied.get('document_number', '').strip() or '未填写'),
-        ('版次（填写项）', supplied.get('revision', '').strip() or '未填写'),
-    ])
+    def styled(value, size, leading, color, before=0, after=0):
+        para = fmt(value)
+        style = ParagraphStyle('CalculationEmphasis', parent=para.style, fontSize=size,
+                               leading=leading, textColor=colors.HexColor(color),
+                               spaceBefore=before, spaceAfter=after)
+        return Paragraph(para.text, style)
+
+    story.append(styled('CableSimPro  /  技术报告', 9, 14, '#0064BC', after=7))
+    story.append(styled('载流量工程计算书草案', 23, 31, '#172C40', after=4))
+    story.append(styled(run['project']['name'], 13, 19, '#263D52', after=5))
+    note('未审核、未签发。仅重述保存记录，不证明工程审批、合规认证或厂家额定值。')
+    story.append(Spacer(1, 3))
+
+    inputs_current = inputs['conditions'].get('currents_a') or []
+    operating = (summary.get('operating') or {}).get('cables') or []
+    hot = max((c for c in operating if number(c.get('conductor_c')) and number(c.get('limit_c'))),
+              key=lambda c: c['conductor_c'], default=None)
+    multi = len(summary.get('circuits') or []) > 1
+    if run['status'] == 'succeeded' and run['kind'] == 'rating' and number(conclusion.get('value_a')):
+        result_title = '保存口径 / ' + (conclusion.get('basis_name') or '允许电流')
+        result_value = f"{conclusion['value_a']:.1f} A"
+        result_detail = ('多回路，见逐回路条件上限。' if multi else '保存负荷：' +
+                         (' / '.join(f'{val:.6g} A' for val in inputs_current) or '未输出'))
+    else:
+        result_title = '本次保存结论'
+        result_value = STATES.get(run['status'], run['status'])
+        result_detail = _issue(summary.get('error')) or run.get('headline') or run.get('title')
+    viewport = ('保存负荷下最高导体温度',
+                f"{hot['conductor_c']:.1f} °C" if hot else '未输出',
+                f"对应温限：{hot['limit_c']:.1f} °C" if hot else '无已保存的可配对热态结果')
+    kpis = []
+    for head, value, detail in [(result_title, result_value, result_detail), viewport]:
+        kpis.append([styled(head, 9, 14, '#335372'), styled(value, 21, 27, '#0B4E88'),
+                     styled(detail, 8, 12, '#415770')])
+    band = Table([kpis], colWidths=[(specification.WIDTH - 12) / 2] * 2, hAlign='LEFT')
+    band.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#F3F7FB')),
+        ('BOX', (0, 0), (-1, -1), .5, colors.HexColor('#C4D4E3')),
+        ('LINEBEFORE', (1, 0), (1, 0), .5, colors.HexColor('#C4D4E3')),
+        ('LEFTPADDING', (0, 0), (-1, -1), 10), ('TOPPADDING', (0, 0), (-1, -1), 7),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 7), ('VALIGN', (0, 0), (-1, -1), 'TOP')]))
+    story.extend([band, Spacer(1, 10)])
+
+    cond = inputs['conditions']
+    sec = (document.get('sections') or [{}])[0]
+    def with_unit(value, unit):
+        return f'{value:.6g} {unit}' if number(value) else None
 
     title('1 · 结论与适用范围')
-    fields([('保存状态', STATES.get(run['status'], run['status'])),
-            ('结论', f"{conclusion['value_a']:.6g} A · {conclusion.get('basis_name', '')}"
-             if 'value_a' in conclusion else run.get('headline') or _issue(summary.get('error')) or run.get('title')),
-            ('额定含义', conclusion.get('meaning')),
-            ('限制电缆', conclusion.get('limiting_cable')),
-            ('数据属性', f"{cable.get('state', '未声明')} · "
-                       + ('参考结构，非厂家额定值' if cable.get('reference_model') else '以保存来源和参数为准')),
-            ('验证依据级别', (method.get('validation') or {}).get('level'))])
+    grid(['保存项目', '值 / 说明', '保存项目', '值 / 说明'], [
+        ('型号', cable.get('name'), '敷设', sec.get('label') or installation.get('layout')),
+        ('中心埋深', with_unit(installation.get('depth_m'), 'm'), '地表温度', with_unit(cond.get('ambient_temperature_c'), '°C')),
+        ('土壤热阻率', with_unit(cond.get('soil_thermal_resistivity'), 'K·m/W'), '工频', with_unit(cond.get('frequency_hz'), 'Hz')),
+        ('计算类型', KIND[run['kind']], '方法', method.get('method') or inputs['method'].get('method')),
+        ('保存运行', f"#{run['sequence']} · {run['id']}", '保存时间 (UTC)', run['created']),
+    ], [20, 31, 19, 30])
+    if conclusion.get('meaning'):
+        note('口径：' + conclusion['meaning'])
+    if conclusion.get('limiting_cable'):
+        note('限制电缆：' + conclusion['limiting_cable'])
+    note('数据属性：' + ('结构与物性含演示假设，不是厂商产品保证值。' if cable.get('state') == 'demo'
+                       else '以记录的数据来源为准，不代表厂家额定值。'))
+    tags = [('编制单位', 'organization'), ('文件编号', 'document_number'), ('版次', 'revision')]
+    if any(supplied.get(key, '').strip() for _, key in tags):
+        fields([(f'{label}（填写项）', supplied.get(key, '').strip() or '未填写') for label, key in tags])
+    verification_level = (method.get('validation') or {}).get('level')
+    if verification_level:
+        note('记录的验证依据级别：' + verification_level)
+    prepared = list(figures(run))
+    if prepared:
+        title('结果图 / 保存输入及输出')
+        index = 0
+        for label, chart, caption in prepared:
+            if chart is None:
+                note(caption)
+            else:
+                index += 1
+                story.append(KeepTogether([styled(f'图 {index}  {label}', 9, 13, '#0B4E88', before=4, after=3),
+                                           chart, Spacer(1, 3), fmt(caption, 'StudioNote'), Spacer(1, 5)]))
+    title('结果的适用边界')
     for label, key in [('适用范围', 'scope'), ('计算假设', 'assumptions'), ('引用标准', 'standards')]:
         for item in method.get(key, []):
             note(f'{label}：{item}')
@@ -349,6 +412,9 @@ def _pdf(run, rows, metadata):
 
     def page(canvas, document):
         canvas.setFont(specification.FONT, 8)
+        canvas.setFillColor(colors.HexColor('#335372'))
+        canvas.setStrokeColor(colors.HexColor('#CAD8E4'))
+        canvas.line(42, 34, A4[0] - 42, 34)
         canvas.drawString(42, 24, 'CableSimPro / 工程计算书草案 / 未签发')
         canvas.drawRightString(A4[0] - 42, 24, f"{run['id']}   /   {document.page}")
 

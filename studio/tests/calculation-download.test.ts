@@ -34,7 +34,14 @@ test('actual IEC saved run exports PDF, formula-safe tabular data and verified Z
     const binding = { project, run: run.id };
     const html = await op<{ url: string }>('report.export', binding);
     const original = await fetch(base + html.url);
-    assert.match(await original.text(), new RegExp(run.request_sha256));
+    const preview = await original.text();
+    assert.match(preview, new RegExp(run.request_sha256));
+    assert.match(preview, /未审核、未签发/);
+    assert.match(preview, /保存负荷下最高导体温度/);
+    assert.match(preview, /aria-label="保存负荷：导体温度与温限"/);
+    assert.match(preview, /aria-label="保存负荷：损耗组分"/);
+    assert.match(preview, /aria-label="保存负荷：热阻组分"/);
+    assert.doesNotMatch(preview, /NaN|<script/);
 
     // A later edit must not affect the exported record, or add another calculation.
     await op('conditions.set', { project, current_a: 410 });
@@ -69,7 +76,13 @@ import sys
 w=load_workbook(sys.argv[1]); s=w.active
 assert any(c.value=='=FORMULA_ATTEMPT()' and c.data_type=='s' for r in s for c in r)
 assert any(abs(c.value-float(sys.argv[2]))<1e-9 for r in s for c in r if c.data_type=='n' and isinstance(c.value,(int,float)))
-text=' '.join(p.extract_text() for p in PdfReader(sys.argv[3]).pages)
+pdf=PdfReader(sys.argv[3])
+first=pdf.pages[0].extract_text()
+for phrase in ['918.6 A', '51.3 °C', '对应温限', '地表温度', '未签发']:
+    assert phrase in first, (phrase, first)
+text=' '.join(p.extract_text() for p in pdf.pages)
+for phrase in ['敷设位置与外包络', '导体温度与温限', '损耗组分', '热阻组分', '本记录未发布土壤温度场']:
+    assert phrase in text, phrase
 assert sys.argv[4] in text, text[:800]
 for phrase in ['Design Review Lab', 'DRAFT-R3', 'CSP-REVIEW-100', '未签发', '签核', '结构层', '敷设', '计算书草案']:
     assert phrase in text, phrase

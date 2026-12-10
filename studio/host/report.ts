@@ -109,6 +109,50 @@ function stateTables(title: string, states: CableState[], document: DomainDocume
   return `<h3>${escape(title)}</h3><h4>温度</h4>${temperatures}<h4>损耗 W/m</h4>${losses}<h4>热阻 K·m/W</h4>${thermal}`;
 }
 
+/** Small SVGs from stored ordinates, with no interpolation across refused points. */
+function stateFigures(title: string, states: CableState[], document: DomainDocument): string {
+  if (!states.length) return '';
+  const rows = states.slice(0, 12);
+  const height = 35 + rows.length * 23 + 21;
+  const min = Math.min(0, ...rows.flatMap(row => [row.conductor_c, row.limit_c]));
+  const max = Math.max(...rows.flatMap(row => [row.conductor_c, row.limit_c]));
+  const x = (value: number) => 175 + 340 * (value - min) / (max - min || 1);
+  const figure = (name: string, subtitle: string, content: string) => `<figure><svg viewBox="0 0 700 ${height}" role="img" aria-label="${escape(name)}"><rect x=".5" y=".5" width="699" height="${height - 1}" rx="7" fill="#fff" stroke="#c8d7e4"/><g font-size="13" fill="#172c40">${content}</g></svg><figcaption><strong>${escape(name)}</strong> · ${escape(subtitle)}${states.length > rows.length ? '（显示前 12 根，余项见保存结果表）' : ''}</figcaption></figure>`;
+  const rowName = (row: CableState, y: number) => `<text x="12" y="${y}">${escape(cableName(row.id, document))}</text>`;
+  let output = figure(`${title}：导体温度与温限`, '蓝条表示导体温度，橙线表示该电缆的温限；右侧为温度 / 温限。', rows.map((row, i) => {
+    const y = 26 + 23 * i;
+    return rowName(row, y) + `<rect x="175" y="${y - 10}" width="${x(row.conductor_c) - 175}" height="9" fill="#0064bc"/>`
+      + `<path d="M${x(row.limit_c)} ${y - 13}v15" stroke="#c37832" stroke-width="2"/>`
+      + `<text x="685" y="${y}" text-anchor="end">${fixed(row.conductor_c, 2)} / ${fixed(row.limit_c)} °C</text>`;
+  }).join(''));
+  const palette = ['#0064bc', '#6d8faa', '#c37832', '#3f8782', '#8664a1', '#a97950'];
+  const stacks = (label: string, unit: string, definitions: [string, (r: CableState) => number | undefined][], desc: string) => {
+    const shown = definitions.filter(([, f]) => rows.some(row => Number.isFinite(f(row)) && (f(row) ?? 0) > 0));
+    const sums = rows.map(row => shown.reduce((total, [, f]) => total + Math.max(0, f(row) ?? 0), 0));
+    const high = Math.max(...sums);
+    if (!(high > 0)) return '';
+    return figure(`${title}：${label}`, desc, rows.map((row, i) => {
+      const y = 26 + 23 * i;
+      let left = 175;
+      return rowName(row, y) + shown.map(([, value], j) => {
+        const width = 340 * Math.max(0, value(row) ?? 0) / high;
+        const mark = `<rect x="${left}" y="${y - 10}" width="${width}" height="10" fill="${palette[j]}"/>`;
+        left += width;
+        return mark;
+      }).join('') + `<text x="685" y="${y}" text-anchor="end">${fixed(sums[i], 3)} ${unit}</text>`;
+    }).join('') + shown.map(([name], i) => `<rect x="${16 + 108 * i}" y="${height - 22}" width="9" height="9" fill="${palette[i]}"/><text x="${30 + 108 * i}" y="${height - 13}">${name}</text>`).join(''));
+  };
+  output += stacks('损耗组分', 'W/m', [
+    ['导体', r => r.losses_w_m.conductor], ['护套', r => r.losses_w_m.sheath],
+    ['铠装', r => r.losses_w_m.armour], ['介质', r => r.losses_w_m.dielectric],
+  ], '保存分项以及已绘分项和；未输出项不补值。');
+  output += stacks('热阻组分', 'K·m/W', [
+    ['T1', r => r.thermal_k_m_w.t1], ['T2', r => r.thermal_k_m_w.t2], ['T3', r => r.thermal_k_m_w.t3],
+    ['T4 管内空气', r => r.thermal_k_m_w.t4_air], ['T4 管壁', r => r.thermal_k_m_w.t4_wall], ['T4 土壤', r => r.thermal_k_m_w.t4_soil],
+  ], '各分项之和不是等效总热阻；串并联含义见热阻结果表。');
+  return output;
+}
+
 function sweepChart(record: RunRecord): string {
   const points = record.sweep!.points.filter(point => typeof point.ampacity_a === 'number');
   if (points.length < 2) return '';
@@ -117,7 +161,13 @@ function sweepChart(record: RunRecord): string {
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   const px = (value: number) => left + (value - x0) / (x1 - x0 || 1) * (width - left - 24);
   const py = (value: number) => 40 + (y1 - value) / (y1 - y0 || 1) * (height - bottom - 40);
-  const path = points.map((point, index) => `${index ? 'L' : 'M'}${px(point.value)} ${py(point.ampacity_a!)}`).join('');
+  let follows = false;
+  const path = record.sweep!.points.map(point => {
+    if (typeof point.ampacity_a !== 'number') { follows = false; return ''; }
+    const segment = `${follows ? 'L' : 'M'}${px(point.value)} ${py(point.ampacity_a)}`;
+    follows = true;
+    return segment;
+  }).join('');
   const dots = points.map(point => `<circle cx="${px(point.value)}" cy="${py(point.ampacity_a!)}" r="3.5" fill="#1f4e79"/>`).join('');
   return `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="扫描曲线"><style>.t{font:13px sans-serif;fill:#111}</style>
     <path d="M${left} 40V${height - bottom}H${width - 24}" stroke="#555" fill="none"/><path d="${path}" stroke="#1f4e79" stroke-width="2" fill="none"/>${dots}
@@ -131,7 +181,7 @@ function results(record: RunRecord): string {
   const document = record.document;
   if (record.kind === 'sweep') {
     const sweep = record.sweep!;
-    return `<h2>结果</h2>${sweepChart(record)}${table([`${sweep.label} ${sweep.unit}`, '允许电流 A', '保存负荷下最热导体 °C', '说明'], sweep.points.map(point => [
+    return `<h2>结果</h2>${sweepChart(record) || '<p>可用扫描点不足两点，不绘制趋势曲线。</p>'}${table([`${sweep.label} ${sweep.unit}`, '允许电流 A', '保存负荷下最热导体 °C', '说明'], sweep.points.map(point => [
       compact(point.value), fixed(point.ampacity_a), point.operating_error ? '无稳态解' : fixed(point.hottest_conductor_c, 2),
       point.error?.message ?? point.operating_error?.message ?? (point.within_limit === false ? '保存负荷超过温限' : '')]), [0, 1, 2])}`;
   }
@@ -152,6 +202,10 @@ function results(record: RunRecord): string {
     circuit.limiting_cable ? cableName(circuit.limiting_cable, document) : '—']), [1, 2, 3]);
   return `<h2>结果</h2><h3>${multi ? '逐回路条件上限' : '各回路允许电流'}</h3>${multi ? '<p>每行只改变该回路，其余回路保持各自保存负荷。各行上限不能同时使用。</p>' : ''}${circuits}
     <figure>${sectionSvg(document, summary.operating?.cables ?? [], summary.ambient_c ?? 0)}<figcaption>敷设位置与外包络示意（颜色表示保存负荷下的导体温度，不表示内部构造）</figcaption></figure>
+    ${stateFigures('保存负荷', summary.operating?.cables ?? [], document)}
+    ${stateFigures('额定工况', summary.rated?.cables ?? [], document)}
+    ${summary.operating?.cables?.length ? '' : '<p class="note">保存负荷未发布导体热态，不绘制该工况的温度图。</p>'}
+    ${record.result?.cases?.some(item => item.artifacts?.['x-cablesim.temperature-field']) ? '<p class="note">记录发布了土壤温度场；请在 PDF 草案查看保存网格颜色图。</p>' : '<p class="note">本记录未发布土壤温度场；上图为逐根导体的保存结果。</p>'}
     ${stateTables('额定工况（限制电缆到达温限）', summary.rated?.cables ?? [], document)}
     ${stateTables('保存负荷工况', summary.operating?.cables ?? [], document)}`;
 }
@@ -164,13 +218,18 @@ export function renderReport(record: RunRecord): string {
   const conclusion = record.kind === 'rating'
     ? summary?.ampacity ? `允许电流 ${fixed(summary.ampacity.value_a)} A（${summary.ampacity.basis_name}）` : '未算出允许电流'
     : record.title;
+  const hot = [...(summary?.operating?.cables ?? [])].sort((left, right) => right.conductor_c - left.conductor_c)[0];
   const limiting = summary?.ampacity && document ? `受限于 ${cableName(summary.ampacity.limiting_cable, document)}` : '';
   const verification = summary?.verification;
   const parameters = (record.parameters ?? {}) as Record<string, any>;
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>载流量计算书 · ${escape(record.project.name)} · #${record.sequence}</title><style>
     body{font:14px/1.65 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;color:#111;margin:0;background:#fff}
     main{max-width:820px;margin:0 auto;padding:36px 28px 60px}
-    h1{font-size:26px;margin:0 0 4px}h2{font-size:19px;margin:34px 0 10px;padding-bottom:6px;border-bottom:1px solid #c9ccd1}
+    .eyebrow{font-size:12px;letter-spacing:.08em;color:#0064bc;font-weight:700;margin-bottom:6px}
+    .report-title{font-size:16px;font-weight:600;color:#20384f;margin:4px 0 12px}
+    .summary-band{display:grid;grid-template-columns:1fr 1fr;gap:18px;padding:11px 16px;margin:12px 0 14px;border:1px solid #c4d4e3;background:#f3f7fb;break-inside:avoid}
+    .summary-band strong{display:block;color:#0b4e88;font-size:27px;line-height:1.25}.summary-label{color:#335372;font-size:12px}
+    h1{font-size:27px;margin:0 0 4px;color:#172c40}h2{font-size:19px;margin:34px 0 10px;padding-bottom:6px;border-bottom:1px solid #c9ccd1}
     h3{font-size:16px;margin:22px 0 8px}h4{font-size:14px;margin:14px 0 6px;color:#333}
     table{border-collapse:collapse;width:100%;margin:6px 0 12px}th,td{border:1px solid #d5d8dd;padding:5px 9px;text-align:left;vertical-align:top}
     th{background:#f3f4f6;font-weight:600}td.n{text-align:right;font-variant-numeric:tabular-nums}
@@ -180,9 +239,19 @@ export function renderReport(record: RunRecord): string {
     .tier.reference{border-color:#9a6700;color:#7a5200;background:#fff8e6}.tier.deliverable{border-color:#1a7f37;color:#116329;background:#eefbf0}
     .note{background:#f6f7f9;border-left:3px solid #6b7280;padding:8px 12px;margin:10px 0}figure{margin:12px 0}figcaption{color:#333}
     ul{margin:6px 0 12px;padding-left:22px}svg{max-width:100%;height:auto}.mono{font-family:Consolas,monospace;font-size:13px;overflow-wrap:anywhere}
-    @media print{main{padding:0;max-width:none}h2{break-after:avoid}table,figure{break-inside:avoid}}
+    @page{size:A4;margin:14mm}
+    @media print{body{font-size:11px;print-color-adjust:exact;-webkit-print-color-adjust:exact}main{padding:0;max-width:none}h2,h3,h4{break-after:avoid}thead{display:table-header-group}tr,figure{break-inside:avoid}}
   </style></head><body><main>
-  <h1>载流量计算书</h1>
+  <div class="eyebrow">CableSimPro / 技术报告</div>
+  <h1>载流量计算书草案</h1><p class="report-title">${escape(record.project.name)}</p>
+  <p class="note">未审核、未签发。只重述已保存的计算及其输入，不替代工程审批。</p>
+  <div class="summary-band"><div><span class="summary-label">${escape(summary?.ampacity?.basis_name ?? '保存结论')}</span>
+  <strong>${escape(summary?.ampacity ? fixed(summary.ampacity.value_a) + ' A' : record.status === 'succeeded' ? KIND_NAMES[record.kind] : '未成功')}</strong>
+  <span>${escape(card?.method ?? record.capability)}</span></div>
+  <div><span class="summary-label">保存负荷下最高导体温度</span><strong>${hot ? fixed(hot.conductor_c) + ' °C' : '未输出'}</strong>
+  <span>${hot ? '对应温限 ' + fixed(hot.limit_c) + ' °C' : '无已保存的可配对热态结果'}</span></div></div>
+  ${pairs([['型号', cable.name], ['敷设', document?.sections?.[0]?.label ?? installation.layout], ['地表温度', `${compact(conditions.ambient_temperature_c)} °C`],
+    ['土壤热阻率', `${compact(conditions.soil_thermal_resistivity)} K·m/W`], ['中心埋深', `${compact(installation.depth_m)} m`], ['保存负荷', conditions.currents_a.map(value => compact(value) + ' A').join(' / ')]])}
   ${pairs([['工程', record.project.name], ['记录', `#${record.sequence} · ${record.id}`], ['类型', KIND_NAMES[record.kind]], ['运行时间', new Date(record.created).toLocaleString('zh-CN', { hour12: false })],
     ['发起', record.by === 'agent' ? 'Agent（经同一套操作）' : '工程师']])}
   <h2>结论</h2>
