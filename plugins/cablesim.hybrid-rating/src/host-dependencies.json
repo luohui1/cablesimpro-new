@@ -70,9 +70,14 @@
     "size_bytes": 277
   },
   {
+    "path": "plugins/cablesim.iec60287/src/cablesim_iec60287/air.py",
+    "sha256": "7064147de33555ff04072dde6bdd56ce3183601bee98920479ab91c447c6f136",
+    "size_bytes": 20186
+  },
+  {
     "path": "plugins/cablesim.iec60287/src/cablesim_iec60287/domain.py",
-    "sha256": "24556a82b72c30332a392df5e4763ba121622b19dd06ca73de64558dc346ce2f",
-    "size_bytes": 6911
+    "sha256": "5393fd7069d207b18a8b684549892968dfb5a71283db1314d02955814bc38a49",
+    "size_bytes": 7068
   },
   {
     "path": "plugins/cablesim.iec60287/src/cablesim_iec60287/double_flat.py",

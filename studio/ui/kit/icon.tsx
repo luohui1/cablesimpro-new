@@ -37,14 +37,8 @@ export function WorkspaceIcon({ fallback, ...props }: IconProps & { fallback: Re
   return enabled && Object.hasOwn(ICONS, original(props.name)) ? <Icon {...props} /> : fallback;
 }
 
-/** The product mark: a cable in section. */
-export function ProductMark({ className }: { className?: string }) {
-  return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={cn('size-6 shrink-0', className)}>
-    <circle cx="12" cy="12" r="9" stroke="var(--text)" strokeWidth="2" />
-    <circle cx="12" cy="12" r="5.75" stroke="var(--text-secondary)" strokeWidth="1.5" />
-    <circle cx="12" cy="12" r="3" fill="var(--conductor)" />
-  </svg>;
-}
+// Keep the compatibility export used by the Agent kit; it must never render an older logo.
+export { StudioBrandMark as ProductMark } from '@/shell/brand';
 
 /** A spinning arc, for work in progress. Stops spinning when the system asks for less motion. */
 export function Spinner({ className }: { className?: string }) {

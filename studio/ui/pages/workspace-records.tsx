@@ -9,7 +9,6 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Disclosure } from '@/kit/disclosure';
 import { api } from '@/state/api';
 import type { RunHeader } from '@shared/types';
 
@@ -51,25 +50,5 @@ export function RunsPage() {
         {rows.length > limit && <Button className="self-center" variant="outline" onClick={() => setLimit(value => value + 15)}>加载更多（已显示 {limit} / {rows.length}）</Button>}
       </CardContent>
     </Card>
-  </section>;
-}
-
-interface MethodRow { id: string; title: string; family: string; summary: string; plugin: string; method_version: string; limitations: string[]; validation_cases: string[] }
-
-export function MethodsPage() {
-  const query = useQuery({ queryKey: ['method-catalogue'], queryFn: () => api.op<MethodRow[]>('methods.list', {}), staleTime: 60_000 });
-  return <section aria-label="计算方法" className="min-h-0 overflow-auto p-3 sm:p-6">
-    <h1 className="m-0 mb-4 text-h1">计算方法</h1>
-    {query.isPending ? <Skeleton className="h-24 w-full" /> : query.isError ? <Alert variant="destructive"><AlertDescription>无法读取本机插件的方法清单。</AlertDescription></Alert>
-      : <div className="grid gap-4">{query.data.map(method => <Card key={method.id} className="gap-3 border border-line ring-0">
-        <CardHeader><CardTitle>{method.title}</CardTitle><CardDescription>{method.plugin} · {method.method_version}</CardDescription>
-          <CardAction><Badge variant="secondary">{method.family}</Badge></CardAction>
-        </CardHeader>
-        <CardContent className="grid gap-2"><p className="m-0 text-sm">{method.summary}</p>
-          <Disclosure title="适用限制与验证算例">
-            <ul className="my-2 list-disc space-y-1 pl-5 text-sm text-ink-2">{[...method.limitations, ...method.validation_cases].map((text, index) => <li key={index}>{text}</li>)}</ul>
-          </Disclosure>
-        </CardContent>
-      </Card>)}</div>}
   </section>;
 }

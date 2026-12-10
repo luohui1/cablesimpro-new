@@ -262,12 +262,61 @@ def test_a_modified_sealed_source_stops_the_run(tmp_path, monkeypatch):
 def test_service_answers_the_host_over_stdio():
     env = {**os.environ, 'PYTHONPATH': os.pathsep.join([str(REPO), str(REPO / 'studio/core')]), 'PYTHONIOENCODING': 'utf-8'}
     scene_input = scene_for('system.yjq02-110kv-800', 'trefoil', currents_a=[600.0])
-    requests = [{'id': 1, 'method': 'methods.list'}, {'id': 2, 'method': 'study.rate', 'params': {'scene': scene_input}},
-                {'id': 3, 'method': 'study.rate', 'params': {'scene': {**scene_input, 'installation': {
-                    **scene_input['installation'], 'depth_m': -1}}}}]
+    emergency_input = {
+        'schema_version': 'cablesim.iec60853-emergency/1',
+        'circuit_id': 'circuit/reference',
+        'scope': 'thermally_isolated_circuit',
+        'reference_current_a': 1550.0,
+        'initial_current_a': 0.771 * 1550.0,
+        'initial_to_reference_resistance_ratio': 11.625 / 12.612,
+        'steady_joule_rise_k': 53.7,
+        'rated_response': [{'time_s': 21600.0, 'rise_k': 18.1}],
+        'overload_current_a': 2131.0,
+        'response_source': 'IEC 60853-2 AMD1:2008 Annex F.6.2',
+        'source': 'IEC 60853-2 AMD1:2008 public amendment, printed page 9',
+    }
+    periodic_input = {
+        'schema_version': 'cablesim.iec60853-periodic/1',
+        'circuit_id': 'circuit/periodic-reference',
+        'scope': 'thermally_isolated_circuit',
+        'reference_current_a': 100.0,
+        'initial_current_a': 0.0,
+        'initial_to_reference_resistance_ratio': 1.0,
+        'steady_joule_rise_k': 100.0,
+        'rated_response': [
+            {'time_s': 0.0, 'rise_k': 0.0},
+            {'time_s': 10.0, 'rise_k': 60.0},
+            {'time_s': 20.0, 'rise_k': 90.0},
+            {'time_s': 40.0, 'rise_k': 100.0},
+        ],
+        'load_cycle': [
+            {'duration_s': 10.0, 'current_a': 100.0},
+            {'duration_s': 30.0, 'current_a': 0.0},
+        ],
+        'response_source': 'analytical pulse-and-recovery reference response',
+        'source': 'independent periodic superposition service integration check',
+    }
+    requests = [
+        {'id': 1, 'method': 'methods.list'},
+        {'id': 2, 'method': 'study.rate', 'params': {'scene': scene_input}},
+        {'id': 3, 'method': 'study.rate', 'params': {'scene': {**scene_input, 'installation': {
+            **scene_input['installation'], 'depth_m': -1}}}},
+        {'id': 4, 'method': 'emergency-rating.run', 'params': {'input': emergency_input}},
+        {'id': 5, 'method': 'periodic-rating.run', 'params': {'input': periodic_input}},
+    ]
     done = subprocess.run([sys.executable, '-m', 'studio_core'], env=env, capture_output=True, timeout=120,
                           input='\n'.join(json.dumps(r, ensure_ascii=False) for r in requests).encode('utf-8'))
     replies = {r['id']: r for r in map(json.loads, done.stdout.decode('utf-8').splitlines())}
     assert replies[1]['result'][0]['plugin_version'] == runner.manifest(methods.IEC)[0]['version']
     assert replies[2]['result']['summary']['ampacity']['value_a'] == study.rate(scene_input)['summary']['ampacity']['value_a']
     assert replies[3]['error'] == {'code': 'INPUT_INVALID', 'message': '中心埋深：须大于 0。', 'path': '/installation/depth_m'}
+    emergency = replies[4]['result']['result']
+    assert emergency['engineering_approval'] is False
+    assert emergency['current_curve'][0]['permissible_current_a'] == pytest.approx(2131.0, abs=1.0)
+    periodic = replies[5]['result']['result']
+    assert periodic['engineering_approval'] is False
+    assert periodic['cycle_boundary_difference_k'] < 1e-9
+    curve = {row['time_s']: row['temperature_rise_k'] for row in periodic['cycle_temperature_curve']}
+    assert curve[10.0] == pytest.approx(60.0)
+    assert curve[20.0] == pytest.approx(30.0)
+    assert curve[30.0] == pytest.approx(5.0)

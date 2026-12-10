@@ -19,7 +19,8 @@ const app = createApp({ home, runtime: model.runtime });
 await new Promise<void>(done => app.server.listen(0, '127.0.0.1', done));
 const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 const problems: string[] = [];
-const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH || undefined,
+  args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 try {
   await walkAgent(browser, base, app, model.faux, out, probe, problems);
 } finally {

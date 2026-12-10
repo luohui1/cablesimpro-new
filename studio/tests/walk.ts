@@ -16,6 +16,7 @@ import { scriptedModel } from './support.ts';
 import { walkLibrary } from './library-walk.ts';
 import { probe } from './probe.ts';
 import { walkRating } from './rating-walk.ts';
+import { walkValidation } from './validation-walk.ts';
 
 const out = resolve(process.argv[2] ?? join(import.meta.dirname, '..', '..', '.tmp', 'studio-walk'));
 mkdirSync(out, { recursive: true });
@@ -27,11 +28,13 @@ await new Promise<void>(done => app.server.listen(0, '127.0.0.1', done));
 const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 
 const problems: string[] = [];
-const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH || undefined,
+  args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 try {
   // The rating walk goes first: the library's walk stops at the first check that fails.
   await walkRating(browser, base, out, problems);
   await walkLibrary(browser, base, home, out, probe, problems);
+  await walkValidation(browser, base, out, problems);
   await walkAgent(browser, base, app, model.faux, out, agentProbe, problems);
 } finally {
   await browser.close();

@@ -102,6 +102,10 @@ def steady_rating(case: dict, out: Path) -> dict:
 
 
 def prepare_case(case):
+    if case['input'].get('schema_version')=='cablesim.iec60853-periodic/1':
+        from cablesim_iec60287.periodic import Periodic
+        if case.get('parameters'):raise ValueError('IEC60853周期响应子集使用完整SI输入，不接受额外参数。')
+        return Periodic.model_validate(case['input'])
     if case['input'].get('schema_version')=='cablesim.iec60853-emergency/1':
         from cablesim_iec60287.emergency import Emergency
         if case.get('parameters'):raise ValueError('IEC60853应急子集使用完整SI输入，不接受额外参数。')
@@ -150,6 +154,52 @@ def tb880_reference(case,out):
             'warnings':[{'code':'REFERENCE_SCOPE','message':s} for s in value['limitations']]}
 
 
+
+
+def air_response(case,out):
+    from cablesim_iec60287.air import calculate
+    rating=prepare_case(case)
+    load=case.get('parameters',{}).get('target_current_a')
+    result=calculate(rating,load_current_a=load)
+    name=case['case_id']+'.air-rating.json'
+    (out/name).write_text(json.dumps(result,ensure_ascii=False,allow_nan=False),'utf-8')
+    rated=result['rating']; operating=result.get('operating')
+    rows=[
+        ('ampacity','ampacity_a',rated['ampacity_a'],'A'),
+        ('x-cablesim.iec60287.thermal_resistance.air','t4_air_k_m_w',rated['t4_air_k_m_w'],'K·m/W'),
+        ('x-cablesim.iec60287.heat_transfer.air','heat_transfer_coefficient',rated['heat_transfer_coefficient'],'W/m²·K^(5/4)'),
+        ('x-cablesim.iec60287.losses.conductor','conductor_loss_w_m',rated['conductor_loss_w_m'],'W/m'),
+        ('x-cablesim.iec60287.losses.sheath','sheath_loss_w_m',rated['sheath_loss_w_m'],'W/m'),
+        ('x-cablesim.iec60287.losses.dielectric','dielectric_loss_w_m',rated['dielectric_loss_w_m'],'W/m'),
+        ('x-cablesim.iec60287.temperature.surface','surface_temperature_c',rated['surface_temperature_c']+273.15,'K'),
+    ]
+    if operating and operating.get('temperature_margin_k') is not None:
+        rows.append(('x-cablesim.iec60287.temperature.operating','conductor_temperature_c',
+                     operating['conductor_temperature_c']+273.15,'K'))
+        rows.append(('x-cablesim.iec60287.temperature.margin','temperature_margin_k',
+                     operating['temperature_margin_k'],'K'))
+    results=[{'key':key,'type':'quantity','entity':'circuit/c1','status':'available','value':value,'unit':unit} for key,_,value,unit in rows]
+    return {'results':results,'artifacts':[{'type':'x-cablesim.iec60287-air-rating','path':'output/'+name}],
+            'warnings':[{'code':'IEC60287_AIR_SCOPE','message':'; '.join(result['limitations'])}],
+            'evidence':{'headline':f"空气敷设允许电流 {rated['ampacity_a']:.1f} A；{rated['iterations']} 次迭代收敛",
+                        'iterations':rated['iterations'],'surface_temperature_c':rated['surface_temperature_c'],
+                        'method_basis':result['method'],'table_basis':result['benchmark_basis']}}
+
+
+
+def periodic_response(case,out):
+    from cablesim_iec60287.periodic import calculate
+    result=calculate(case['input']);name=case['case_id']+'.periodic.json'
+    (out/name).write_text(json.dumps(result,ensure_ascii=False,allow_nan=False),'utf-8')
+    return {'results':[{'key':'x-cablesim.periodic-temperature-rise','type':'quantity','entity':case['input']['circuit_id'],
+        'value':result['peak_temperature_rise_k'],'unit':'K','case':'periodic-peak','status':'available'},
+        {'key':'x-cablesim.periodic-converged-cycles','type':'quantity','entity':case['input']['circuit_id'],
+        'value':result['converged_cycles'],'unit':'1','case':'periodic-steady-state','status':'available'}],
+        'artifacts':[{'type':'x-cablesim.iec60853-periodic','path':'output/'+name}],
+        'warnings':[{'code':'IEC60853_PERIODIC_SCOPE','message':'; '.join(result['limitations'])}]}
+
+
+
 def model_completion(case,out):
     value=prepare_case(case);name=case['case_id']+'.model.json'
     (out/name).write_text(json.dumps(value,sort_keys=True,ensure_ascii=False,allow_nan=False),'utf-8')
@@ -167,7 +217,7 @@ def emergency_response(case,out):
         'warnings':[{'code':'IEC60853_SCOPE','message':'; '.join(result['limitations'])}]}
 
 
-CAPABILITIES = {'iec60853-emergency':emergency_response,'model-completion':model_completion,'steady-rating': steady_rating,'reference-rating':steady_rating,'armoured-sl-rating':armoured,'tb880-reference-rating':tb880_reference,'tb880-wire-foil-rating':tb880_reference}
+CAPABILITIES = {'air-rating':air_response,'iec60853-periodic':periodic_response,'iec60853-emergency':emergency_response,'model-completion':model_completion,'steady-rating': steady_rating,'reference-rating':steady_rating,'armoured-sl-rating':armoured,'tb880-reference-rating':tb880_reference,'tb880-wire-foil-rating':tb880_reference}
 
 
 def group_headline(group, payload):
@@ -305,7 +355,7 @@ def run_case(handler, case: dict, out: Path) -> dict:
             for r in result.get('results', []):
                 r['entity'] = entities.get(r['entity'], r['entity'])
         for r in result.get('results', []):
-            if r['key'] == 'ampacity':
+            if r['key'] == 'ampacity' and not any(section.get('kind') == 'air' for section in case['input'].get('sections', [])):
                 r.setdefault('rating_basis', basis(entity=r['entity']))
         if not result.get('evidence', {}).get('headline'):
             capacities = [r['value'] for r in result.get('results', []) if r.get('key') == 'ampacity'
@@ -350,12 +400,12 @@ def main() -> int:
     out = job / 'output'
     def invoke(case,out):
         case['_execution_source']={'run_id':request['run_id'],'capability':request['capability']}
-        schema={'iec60853-emergency':'cablesim.iec60853-emergency/1','tb880-reference-rating':'cablesim.iec60287.tb880-reference/1','tb880-wire-foil-rating':'cablesim.iec60287.tb880-wire-foil/1'}.get(request['capability'])
+        schema={'iec60853-periodic':'cablesim.iec60853-periodic/1','iec60853-emergency':'cablesim.iec60853-emergency/1','tb880-reference-rating':'cablesim.iec60287.tb880-reference/1','tb880-wire-foil-rating':'cablesim.iec60287.tb880-wire-foil/1'}.get(request['capability'])
         if schema and case['input'].get('schema_version')!=schema:raise ValueError('input schema does not match the selected reference capability')
         return handler(case,out)
     cases = [run_case(invoke, case, out) for case in request['cases']]
     result = {'protocol': PROTOCOL, 'cases': cases,
-              'environment': {'python': platform.python_version(), 'method': {'steady-rating':'1.1.0','iec60853-emergency':'1.0.0','armoured-sl-rating':'1.0.0','tb880-reference-rating':'1.0.0','tb880-wire-foil-rating':'1.0.0','reference-rating':METHOD_VERSION}.get(request['capability'],GROUP_METHOD_VERSION), 'legacy_method': METHOD_VERSION}}
+              'environment': {'python': platform.python_version(), 'method': {'steady-rating':'1.1.0','air-rating':'1.0.0','iec60853-emergency':'1.0.0','iec60853-periodic':'1.0.0','armoured-sl-rating':'1.0.0','tb880-reference-rating':'1.0.0','tb880-wire-foil-rating':'1.0.0','reference-rating':METHOD_VERSION}.get(request['capability'],GROUP_METHOD_VERSION), 'legacy_method': METHOD_VERSION}}
     from cablesim_sdk.result_answers import attach_witnesses
     attach_witnesses(request,result,Path(__file__).resolve().parents[2]/'plugin.json')
     (out / 'result.json').write_text(json.dumps(result, ensure_ascii=False, allow_nan=False), 'utf-8')

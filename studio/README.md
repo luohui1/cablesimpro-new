@@ -4,7 +4,7 @@
 
 ## 运行
 
-需要 Python 3.11+（安装 `backend/requirements.txt`，其中包含读取结构表的 `openpyxl` 和 `xlrd`）和 Node.js 22.19+；本次在 Python 3.11.8、Node.js 24.13.0 上验证。
+源码运行需要 Python 3.11+（安装 `backend/requirements.txt`，其中包含读取结构表的 `openpyxl` 和 `xlrd`）和 Node.js 22.19+。独立发行包使用下面说明的锁定运行时。
 
 ```sh
 cd studio
@@ -25,6 +25,72 @@ npm start         # http://127.0.0.1:8200/ ，只监听本机；首页是工作�
 | `CABLE_STUDIO_MODEL_THINKING` | 思考强度 `off`（默认）/ `low` / `medium` / `high` |
 
 密钥只从环境变量读取，不写入磁盘（会话文件、日志里都没有）。没有配置模型时 Agent 模式显示“模型未配置”，工作台照常可用。
+
+### 云账号与超算
+
+打开程序根地址时，启动动画等待全屏登录页就绪再淡出。登录页使用 shadcn/ui Base UI 的官方 `login-03`，左下角「我的」使用官方 `sidebar-13`（侧栏弹窗）；保留组件结构，替换了品牌、文案和真实账号连接。
+不登录可直接点「进入本机工作台」。已打开的工程链接不另行跳转登录，普通本地计算不依赖账号。
+
+
+Studio 的「我的」复用已有登录服务和控制面。未配置时仍可用本地工作台；不会生成示例账号、额度或超算结果。
+开发或独立安装时，把以下公开配置传给 Studio 宿主，不要配置客户端密钥：
+
+| 变量 | 用途 |
+| --- | --- |
+| `CABLESIM_CONTROL_PLANE_URL` | 已部署控制面 API 根地址，如 `https://control.example.com/api` |
+| `CABLESIM_OIDC_ISSUER` | 已登记的 OIDC issuer，使用 HTTPS |
+| `CABLESIM_OIDC_CLIENT_ID` / `CABLESIM_OIDC_AUDIENCE` | 公共客户端 ID 与访问令牌受众 |
+| `CABLESIM_OIDC_SCOPE` | 默认 `openid profile email offline_access` |
+| `CABLESIM_OIDC_REDIRECT_URI` | 与实际浏览器地址及身份服务登记**完全一致**的回调，如 `http://127.0.0.1:8100/auth/callback` |
+
+发行版启动端口用 `--port` 指定；源码版用 `CABLE_STUDIO_PORT`。启动器只监听本机，回调地址不得使用宿主未监听的端口。账号只由管理员在控制中心创建；Studio 不内置密码、客户端密钥或服务端凭据。用户需从「我的」主动登录后查看状态与额度。
+
+Linux 联网试用包运行 `./start-studio-trial.sh --connect-cloud` 时启用已登记的 8100 回调；浏览器应使用终端打印的 `127.0.0.1` 地址。如果 8100 被占用，先停止当前工作台，或使用 `TRIAL_PORT=8040`。不带该开关，按本地试用方式启动；未注入云配置时不会访问远程服务。
+
+
+### 独立发行包
+
+`scripts/build_studio_release.py` 打包 Cable Studio 自身的界面、宿主、计算核心和维护命令。包内包含锁定的 Node.js、CPython、生产 Node 依赖和 Python wheelhouse；保留核心实际依赖的 `backend/kernel/catalogue_core/` 及封签公共源码。方法页引用且本机存在的证据文件也随包保存，打包只读取文件，不执行其中的测试或求解器。构建时用随包 Node 实际打开 SQLite，并在离线安装环境中加载 Python 核心，任一步失败都不生成成品包。
+
+在目标系统的 64 位 CPython 3.12 环境构建；构建机 Node 版本须与 `scripts/node_runtime.lock.json` 完全一致。Windows 与 Linux 分别构建，不能互换。Linux 构建机使用 Debian / Ubuntu，并通过系统包管理器安装 `libgl1`、`libxrender1`；构建会核对图形库的包来源、内容摘要和许可证，只有共享库文件而缺少安装记录时会拒绝打包。先在干净的已提交检出中运行：
+
+```sh
+npm --prefix studio ci
+npm --prefix studio run build
+python -m pip download --only-binary=:all: --dest .data/studio-wheels \
+  -r backend/requirements.txt -r plugins/cablesim.cable-geometry/src/requirements.txt
+python scripts/build_studio_release.py --studio-dist studio/dist \
+  --wheelhouse .data/studio-wheels --output artifacts/CableStudio.zip
+```
+
+输出包括程序 ZIP、同一提交的源码 ZIP，以及记录包摘要、构建身份和平台的 JSON 凭据。构建机需要联网准备锁定运行时及依赖；安装端仅使用包内文件。构建成功证明本机平台上的构建与安装检查通过，Windows/Linux 的实际启动与界面验收仍需各自在对应系统执行。
+
+`scripts/verify_studio_installation.py --archive artifacts/CableStudio.zip --expected-commit <完整提交SHA> --output artifacts/studio-installation` 验收真实 ZIP 及同伴 `.zip.json` 凭据。它核对提交、构建身份、完整文件摘要和 Linux 包来源证明，在新目录中经公开启动器完成安装检查、启动、真实 IEC 代数校核和计算书，再停服执行工作区快照、摘要校验、错误摘要拒绝、恢复及重启一致性检查。应用进程的 PATH 不含系统 Python/Node；不读取用户工程库，不调用有限元求解器，不证明浏览器布局或网络隔离。JSON 结果、计算书和日志写入指定的新目录。现有 CI 的 Linux/Windows 发行任务在旧平台验收前独立构建并执行此门禁，产物保存在 `CableStudio-release-Linux` / `CableStudio-release-Windows`。缺正常 dpkg 来源记录的精简开发容器不能生成合格 Linux 包，局部测试夹具也不能作为门禁通过依据。
+
+完整解压后，Linux 运行 `sh start.sh --home ~/CableStudio-data`，Windows 运行 `start.cmd --home C:\CableStudio-data`。`--check` 只准备离线依赖并检查程序，`--no-browser` 不自动打开浏览器，`--port` 修改默认 8200 端口。工程目录必须与程序目录相互独立。
+
+升级前停止 Studio 并创建完整工作区快照；把新包解压到新的程序目录，再指定原 `--home`。程序拒绝不支持的数据库版本，不自动降级或迁移。需要回退数据时使用下节的整工作区恢复，不能只替换 `library.sqlite`。
+
+### 工作区快照与恢复
+
+一个 `CABLE_STUDIO_HOME` 同时只能由一个 Studio 宿主或维护进程使用。正常退出会等待已接收操作、Agent 和产品批任务完成落盘，再释放目录旁的独占锁。维护前先停止 Studio。
+
+快照复制整个工作区，包括型号库、工程输入与运行、计算书和规格书、上传原件、CAD 工件、对话与审阅记录，也保留空目录、文件模式位和修改时间；不复制操作系统账户所有权或 ACL。SQLite 使用备份接口合并已提交的 WAL 内容。快照是 `manifest.json` 与 `data/` 组成的目录，逐文件记录 SHA-256；程序、插件安装包及工作区外的超算文件不在其中。
+
+源码运行时在 `studio/` 下执行以下命令。`<快照摘要>` 替换为创建快照返回的 64 位 SHA-256，并将这条凭据另外保存：
+
+```sh
+npm run workspace -- snapshot --home ../.data/studio --output /path/to/snapshots/studio-checkpoint
+npm run workspace -- verify --source /path/to/snapshots/studio-checkpoint --sha256 <快照摘要>
+npm run workspace -- restore --home ../.data/studio --source /path/to/snapshots/studio-checkpoint \
+  --sha256 <快照摘要> --confirm-replace
+```
+
+发行包使用 `sh start.sh workspace snapshot ...` 或 `start.cmd workspace snapshot ...`，其余参数相同；维护命令调用随包 Node，不需要系统 npm，也不会启动服务。
+
+快照目标必须是工作区之外的新目录；来源与恢复目标不能相互包含。恢复先完整检查清单、文件及数据库，在同级目录准备全部数据，再替换目标；现有目录需要明确的 `--confirm-replace`。替换前工作区保留在返回的 `previousHome`，不会自动删除。损坏、额外文件、路径穿越、符号链接、不兼容数据库或摘要不符均拒绝恢复。
+
+异常退出后的锁只能显式清理：`npm run workspace -- unlock --home PATH --confirm-unlock` 只处理本机已经退出的持有进程。若恢复恰好中断在目录替换期间，启动和普通解锁都会拒绝；使用 `npm run workspace -- recover-restore --home PATH --confirm-recover`，根据持久化记录回到原工作区，或核对新目录与原快照完全一致后完成恢复。状态不明确时保留全部目录并报告位置，不会静默创建空工作区。发行包对应使用 `start.sh workspace` / `start.cmd workspace` 前缀。
 
 ## 结构
 
@@ -65,6 +131,7 @@ npm start         # http://127.0.0.1:8200/ ，只监听本机；首页是工作�
 - **6/10 kV YJV22 三芯铜**：3×240、3×300 的独立参考算例从同一原表（p. 34–35）取名义尺寸锚点和导体电阻上限；铜带接触、分层、成缆节距等假定逐项列出。可在工作台试算和做敏感度扫描，不是厂家额定值，不参与工程选型，也不写回产品额定表或提交型号发布。无铠与铝芯原表只作来源证据，不移植铜样件的假定。
 
 - **交付文件**（`/deliveries`）：筛选已保存的计算书 HTML 和规格书 PDF、打开原运行/型号版次、下载文件和规格书来源快照。查询不生成、不发布文件；未审核规格书的审核状态保持可见。 勾选当前列表中的已保存文件可下载 ZIP（最多 20 份，原件合计不超过 32 MiB）。包内含原计算书／规格书、对应记录及已有来源快照，并附文件清单与 SHA-256。打包不重新计算、不生成新版规格书，也不会改变审核状态；缺少任一所选原件时不返回残缺的包。
+- **方法与验证依据**（更多工具 → 计算方法，`/methods`）：按插件或方法搜索，按参考算例、解析算例、接口测试、未验证及未知声明筛选；查看适用限制、清单声明的对照依据，以及显式引用文件是否在本机保留。发布索引的封签摘要和当前清单文件摘要分别展示。本页不执行测试或完整封签校验，也不把文件存在、声明级别或能力数量视为工厂验收、工程审批或通过率。发行包可能不包含测试夹具，缺失会明确显示；可用计算入口仍以工作台当前任务为准。
 - **GB 50217 校正**：工程操作中选择已保存的基准运行，先看逐项核对，再由工程师确认，查看附录 D 系数、页码及结果。输入变化后旧记录仍可读，旧核对不能拿来确认新输入。
 
 ### 旧平台的能力覆盖
@@ -76,7 +143,7 @@ Studio 与旧平台使用独立的工程存储。不将旧运行、批次和交�
 | 型号库、结构表、审核 | 已有型号和版本、Excel/CSV 导入、标准核对、审核发布。独立材料/部件/模板库、PDF 原件提取和来源比对、旧版待办仍在旧平台。 |
 | 载流量、研究运行 | 已有稳态校核、温度场、参数扫描、截面选型、同方法历史比较、GB 50217 校正。旧版工程问询、FEM、暂态、电热耦合、独立护套损耗、跨方法对比、混合模型及批量/Slurm 还没有 Studio 对应流程。 |
 | CAD、验证 | Studio 可看真实断面、产品三维并导出 STEP；旧 OCCT 拾取与测量、敷设三维、场差/试算、独立验证算例复现仍需旧平台。 |
-| 文件、运维 | Studio 集中浏览保存的单运行计算书及单型号规格书；不替代旧平台的多对象签核交付、插件管理、超算连接或工程库备份恢复。 |
+| 文件、运维 | Studio 集中浏览计算书及规格书，提供独立发行入口和自身完整工作区快照/恢复；旧平台的数据库备份、多对象签核交付、插件管理和超算连接仍走旧平台流程。 |
 
 - **Agent 工作台联动**：用实际工程权限读运行和已交付计算书，按用户请求导出计算书；同会话只能跨读公开的方法与样件目录，不能跨工程查询或代审。返回的工作台链接来自本机固定路径和已验证的记录。Agent 可用 `present_saved_run` 选择概览、图表或表格；呈现方式随会话保存，图表与数值只读原运行，拒算点保留为空并显示原因。
 

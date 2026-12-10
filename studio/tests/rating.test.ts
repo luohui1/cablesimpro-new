@@ -115,3 +115,57 @@ test('three-core single duct and two horizontal circuits use the saved geometry 
   }
   assert.ok(ratings[1] < ratings[0] && ratings[2] < ratings[0] && ratings[3] < ratings[1], String(ratings));
 });
+
+
+test('periodic response saves a sourced absolute-temperature assessment without changing the sealed IEC input', async () => {
+  const result = await op<{
+    input: Record<string, unknown>;
+    assessment: { ambient_temperature_c: number; conductor_limit_c: number; source: string };
+    result: { peak_temperature_rise_k: number; cycle_temperature_curve: { time_s: number; temperature_rise_k: number }[] };
+  }>('periodic-rating.run', {
+    circuit_id: 'circuit/periodic-assessment',
+    reference_current_a: 100,
+    initial_current_a: 0,
+    initial_to_reference_resistance_ratio: 1,
+    steady_joule_rise_k: 100,
+    rated_response: [
+      { time_s: 0, rise_k: 0 },
+      { time_s: 10, rise_k: 50 },
+      { time_s: 20, rise_k: 100 },
+    ],
+    load_cycle: [{ duration_s: 60, current_a: 100 }],
+    response_source: 'independent analytic constant-current step-response fixture',
+    source: 'periodic host integration test',
+    ambient_temperature_c: 25,
+    conductor_limit_c: 90,
+    temperature_limit_source: 'explicit test-only conductor limit',
+  });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.equal(result.body.result.peak_temperature_rise_k, 100);
+  assert.ok(result.body.result.cycle_temperature_curve.length >= 2);
+  assert.deepEqual(result.body.assessment, {
+    ambient_temperature_c: 25,
+    conductor_limit_c: 90,
+    source: 'explicit test-only conductor limit',
+  });
+  assert.equal('ambient_temperature_c' in result.body.input, false);
+  assert.equal('conductor_limit_c' in result.body.input, false);
+  assert.equal('temperature_limit_source' in result.body.input, false);
+
+  const refused = await op('periodic-rating.run', {
+    circuit_id: 'circuit/invalid-assessment',
+    reference_current_a: 100,
+    initial_current_a: 0,
+    initial_to_reference_resistance_ratio: 1,
+    steady_joule_rise_k: 100,
+    rated_response: [{ time_s: 0, rise_k: 0 }, { time_s: 20, rise_k: 100 }],
+    load_cycle: [{ duration_s: 60, current_a: 100 }],
+    response_source: 'test fixture',
+    source: 'test fixture',
+    ambient_temperature_c: 25,
+    conductor_limit_c: 25,
+    temperature_limit_source: 'invalid limit',
+  });
+  assert.equal(refused.status, 422);
+  assert.equal(refused.body.error?.code, 'PERIODIC_TEMPERATURE_LIMIT_INVALID');
+});

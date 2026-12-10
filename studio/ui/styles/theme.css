@@ -497,3 +497,20 @@
     grid-template-rows: auto auto;
   }
 }
+
+/* Brand blue on the authentication surfaces, not on calculation/material semantics. */
+.studio-account-brand {
+  --copper: var(--brand-primary);
+  --copper-strong: color-mix(in oklab, var(--brand-primary) 86%, #000);
+  --on-copper: #fff;
+  --copper-fill: color-mix(in oklab, var(--brand-primary) 9%, var(--panel));
+  --focus: color-mix(in oklab, var(--brand-primary) 55%, transparent);
+}
+[data-theme='dark'] .studio-account-brand {
+  --copper-strong: color-mix(in oklab, var(--brand-primary) 88%, #fff);
+  --on-copper: #102443;
+}
+
+/* The settings window keeps its navigation fixed while the selected panel scrolls. */
+.studio-account-dialog-main { height: min(680px, 90dvh); }
+.studio-resource-card [data-slot='progress-indicator'] { background-color: var(--brand-primary); }

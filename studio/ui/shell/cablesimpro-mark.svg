@@ -1,0 +1,22 @@
+<svg viewBox="0 0 112 100" xmlns="http://www.w3.org/2000/svg">
+    <defs><mask id="logo-mask"><rect width="112" height="100" fill="white" /><rect x="49" width="2" height="100" fill="black" /></mask></defs>
+    <g mask="url(#logo-mask)">
+      <path d="M50 2A48 48 0 0 0 50 98V90.5A40.5 40.5 0 0 1 50 9.5Z" fill="#12283a" />
+      <path d="M50 13.5A36.5 36.5 0 0 0 50 86.5" fill="none" stroke="#0064bc" stroke-width="2.2" />
+      <path d="M50 3A47 47 0 0 1 50 97" fill="none" stroke="#0064bc" stroke-width="2.6" />
+      <path d="M50 8A42 42 0 0 1 50 92" fill="none" stroke="#00a6e4" stroke-width="1.8" opacity=".85" />
+      <path d="M50 13A37 37 0 0 1 50 87" fill="none" stroke="#00a6e4" stroke-width="1.3" opacity=".6" />
+    </g>
+    <circle cx="50" cy="50" r="27" fill="#a3abb3" />
+    <circle cx="50" cy="50" r="25.6" fill="none" stroke="#cdd2d7" stroke-width="2" />
+    <circle cx="50" cy="50" r="18.5" fill="#182838" />
+    <circle cx="50.000000000" cy="50.000000000" r="5.4" fill="#c47a3d" stroke="#b56a40" stroke-width=".9"/>
+    <circle cx="61.200000000" cy="50.000000000" r="5.1" fill="#c47a3d" stroke="#b56a40" stroke-width=".9"/>
+    <circle cx="55.600000000" cy="59.699484522" r="5.1" fill="#c47a3d" stroke="#b56a40" stroke-width=".9"/>
+    <circle cx="44.400000000" cy="59.699484522" r="5.1" fill="#c47a3d" stroke="#b56a40" stroke-width=".9"/>
+    <circle cx="38.800000000" cy="50.000000000" r="5.1" fill="#c47a3d" stroke="#b56a40" stroke-width=".9"/>
+    <circle cx="44.400000000" cy="40.300515478" r="5.1" fill="#c47a3d" stroke="#b56a40" stroke-width=".9"/>
+    <circle cx="55.600000000" cy="40.300515478" r="5.1" fill="#c47a3d" stroke="#b56a40" stroke-width=".9"/>
+    <path d="M77 50h4l2.2-6 3.2 12 3-9 2 3h11" fill="none" stroke="#00a6e4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+    <circle cx="105" cy="50" r="2.2" fill="#0064bc" />
+  </svg>

@@ -3,13 +3,13 @@ title: "部署本文档站点"
 description: "构建本文档站点，并把静态文件放到 Nginx、内网服务器或 GitHub Pages 上离线使用。"
 ---
 
-本文档站点是纯静态网页：HTML、CSS、JavaScript、图片、公式字体和中文搜索索引全部在构建产物里，打开时不访问任何外部资源，可以放进没有外网的内网服务器使用。
+本文档站点是纯静态网页：HTML、CSS、JavaScript、图片、公式字体和中文搜索索引全部在构建产物里，正文、站内导航和搜索可以离线使用。旧版演示视频如果指向外部地址，则需要联网播放。
 
 ## 获取构建产物
 
 **直接下载**：向 main 的推送和每个拉取请求的 CI 都会构建站点，在 GitHub Actions 对应运行的 “Docs site” 任务里下载产物 `docs-site`（保留 14 天），解压后就是可以直接部署的站点目录。
 
-**自己构建**（需要 Node.js 22.12+ 和 Python 3.11+，Python 用于从后端导出接口说明）：
+**自己构建**（需要 Node.js 24（与站点 CI 一致） 和 Python 3.11+，Python 用于从后端导出接口说明）：
 
 ```sh
 pip install -r backend/requirements.txt
@@ -18,17 +18,17 @@ npm ci
 npm run build
 ```
 
-产物在 `site/dist/`。构建会同时执行内部信息检查，发现内部主机名、本机路径、密钥等内容会失败。
+产物在 `site/out/`。构建会同时执行内部信息检查，发现内部主机名、本机路径、密钥等内容会失败。
 
 ## 放到网站根目录
 
-默认构建假定站点位于网站根目录（`/`）。把 `dist/` 中的全部文件复制到 Nginx 的站点目录即可：
+默认构建假定站点位于网站根目录（`/`）。把 `out/` 中的全部文件复制到 Nginx 的站点目录即可：
 
 ```nginx
 server {
     listen 80;
     server_name docs.example.com;
-    root /opt/cablesimpro-docs;   # dist/ 的内容
+    root /opt/cablesimpro-docs;   # out/ 的内容
     index index.html;
     location / {
         try_files $uri $uri/ =404;
@@ -59,14 +59,14 @@ location /cablesimpro-docs/ {
 
 ```sh
 cd site
-npm run preview
+python -m http.server 8000 --bind 127.0.0.1 --directory out
 ```
 
-然后在浏览器打开命令输出的地址。直接双击 `index.html` 以 `file://` 打开时，中文搜索等功能无法使用，请通过 Web 服务器访问。
+然后打开 `http://127.0.0.1:8000/`。这个预览命令对应默认根路径构建；用 `DOCS_BASE` 构建时，静态服务器也要将同一产物挂在对应子路径。直接双击 `index.html` 以 `file://` 打开时，中文搜索等功能无法使用，请通过 Web 服务器访问。
 
 ## GitHub Pages
 
-仓库的 `.github/workflows/docs-pages.yml` 已准备好发布到 GitHub Pages 的工作流：只在 `main` 分支更新或手动触发时构建，并且只有仓库变量 `DOCS_PAGES_ENABLED` 为 `true` 时才真正发布。启用步骤：
+仓库的 `.github/workflows/docs-pages.yml` 已准备好发布到 GitHub Pages 的工作流：只在 `main` 分支更新或手动触发时构建，并且只有仓库变量 `DOCS_PAGES_ENABLED` 为 `true` 时才真正发布。启用前请确认目标站点的访问权限，以及当前内容是否允许公开。私有仓库不等于站点一定私有。启用步骤：
 
 1. 仓库 Settings → Pages，Source 选择 “GitHub Actions”。
 2. 仓库 Settings → Secrets and variables → Actions → Variables，新建 `DOCS_PAGES_ENABLED`，值为 `true`。

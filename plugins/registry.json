@@ -27,15 +27,15 @@
     },
     {
       "plugin_id": "cablesim.hybrid-rating",
-      "version": "1.1.1",
+      "version": "1.1.2",
       "manifest": "plugins/cablesim.hybrid-rating/plugin.json",
-      "release_digest": "1a982050593275c00c417ea05e9264cb57d0779466d97dc12be938f7a51f60a3"
+      "release_digest": "d626f026ad8617f02441f23ef5d12c84557cca177d7460667d81a315218c822d"
     },
     {
       "plugin_id": "cablesim.iec60287",
-      "version": "1.2.1",
+      "version": "1.3.0",
       "manifest": "plugins/cablesim.iec60287/plugin.json",
-      "release_digest": "52f5046f26de1a9df0c29bceabb0acc4fd03d56387bfefce44d38a89c2effa30"
+      "release_digest": "b1767bd9cb8b79eef093f0b61239aa39fd79c49d54c58dc8b3b99876e5385a3e"
     },
     {
       "plugin_id": "cablesim.native-reference",
@@ -45,9 +45,9 @@
     },
     {
       "plugin_id": "cablesim.simulation",
-      "version": "1.7.2",
+      "version": "1.7.3",
       "manifest": "plugins/cablesim.simulation/plugin.json",
-      "release_digest": "3d1e8565f1ab99e236c2f678aec0cdedfe95e60d08bea81eb368b2c9bd1552dc"
+      "release_digest": "4fd3133cef5426916adb3b46678e172ccf6ec940cd96b017f28654a6cddecc01"
     },
     {
       "plugin_id": "cablesim.standard-check",

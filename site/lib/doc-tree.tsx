@@ -22,6 +22,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { studioDocs } from './studio-nav';
 
 export interface TreeLeafSpec {
   id: string;
@@ -119,22 +120,35 @@ export function renderTreeIcon(key: IconKey, className = 'size-4 shrink-0 text-b
   }
 }
 
-/**
- * 全站 51 页工程文档的四层 × 六分支 × 三级树状分类体系（侧边栏与体系树组件共用同一份定义）
- */
+/** 当前 Studio 手册排在首位；其余参考保留原链接和旧站的三级结构。 */
 export const DOC_TAXONOMY: { domain: string; branches: TreeBranchSpec[] }[] = [
   {
-    domain: '第一层 · 入门与部署运维',
+    domain: 'Cable Studio · 当前手册',
+    branches: [
+      {
+        code: '00',
+        id: 'studio',
+        domain: 'Cable Studio · 当前手册',
+        title: '从安装到交付',
+        summary: '按现行 Studio 的界面和工程记录组织，区分工作台、Agent 和旧平台能力。',
+        iconKey: 'compass',
+        defaultOpen: true,
+        directItems: [...studioDocs],
+      },
+    ],
+  },
+  {
+    domain: '旧平台 · 入门与部署',
     branches: [
       {
         code: '01',
         id: 'quickstart',
-        domain: '第一层 · 入门与部署运维',
+        domain: '旧平台 · 入门与部署',
         title: '快速上手（双主线实操）',
-        sidebarTitle: '快速上手（含视频）',
+        sidebarTitle: '旧版实操（含视频）',
         summary: '面向电缆厂技术部与科研院所的两条端到端实操流程，配套完整实机视频与可复现示例库。',
         iconKey: 'play',
-        defaultOpen: true,
+        defaultOpen: false,
         directItems: [
           {
             id: 'qs-factory',
@@ -155,7 +169,7 @@ export const DOC_TAXONOMY: { domain: string; branches: TreeBranchSpec[] }[] = [
       {
         code: '02',
         id: 'install',
-        domain: '第一层 · 入门与部署运维',
+        domain: '旧平台 · 入门与部署',
         title: '安装、配置与运维',
         summary: 'Windows / Linux 离线包安装、release.toml 配置、模型与 Slurm 超算接入、内网部署及工程库备份恢复。',
         iconKey: 'download',
@@ -202,12 +216,12 @@ export const DOC_TAXONOMY: { domain: string; branches: TreeBranchSpec[] }[] = [
     ],
   },
   {
-    domain: '第二层 · 工作台与智能体手册',
+    domain: '旧平台 · 操作手册',
     branches: [
       {
         code: '03',
         id: 'guide',
-        domain: '第二层 · 工作台与智能体手册',
+        domain: '旧平台 · 操作手册',
         title: '用户指南（按业务模块）',
         sidebarTitle: '用户指南（业务模块）',
         summary: '覆盖电缆型号入库、分层结构设计、载流量研究与扫描、超算有限元仿真、正式交付文件与受控 Agent。',
@@ -259,12 +273,12 @@ export const DOC_TAXONOMY: { domain: string; branches: TreeBranchSpec[] }[] = [
     ],
   },
   {
-    domain: '第三层 · 算法依据与插件扩展',
+    domain: '工程参考 · 方法与开发',
     branches: [
       {
         code: '04',
         id: 'methods',
-        domain: '第三层 · 算法依据与插件扩展',
+        domain: '工程参考 · 方法与开发',
         title: '计算方法与标准依据',
         summary: '宿主不内置算法；所有公式、适用边界、参数范围与验证算例均由封签插件公开声明并逐项核验。',
         iconKey: 'sigma',
@@ -316,7 +330,7 @@ export const DOC_TAXONOMY: { domain: string; branches: TreeBranchSpec[] }[] = [
       {
         code: '05',
         id: 'develop',
-        domain: '第三层 · 算法依据与插件扩展',
+        domain: '工程参考 · 方法与开发',
         title: '插件规范与二次开发',
         summary: 'cablesim.plugin/2 清单协议、子进程执行契约、声明式模板/技能示例及 252 个宿主 REST 接口参考。',
         iconKey: 'blocks',
@@ -344,12 +358,12 @@ export const DOC_TAXONOMY: { domain: string; branches: TreeBranchSpec[] }[] = [
     ],
   },
   {
-    domain: '第四层 · 附录参考与工程边界',
+    domain: '工程参考 · 术语与边界',
     branches: [
       {
         code: '06',
         id: 'reference',
-        domain: '第四层 · 附录参考与工程边界',
+        domain: '工程参考 · 术语与边界',
         title: '常见问题、术语与工程边界',
         sidebarTitle: '常见问题与工程边界',
         summary: '排错速查表、国际单位制电热符号定义、历次版本说明及必须遵守的工程签审边界。',
@@ -418,7 +432,7 @@ export function buildStructuredPageTree(): PageTree.Root {
     {
       $id: 'root-overview',
       type: 'page',
-      name: '文档总览与体系树',
+      name: '文档目录',
       url: '/docs/',
       icon: renderTreeIcon('network', 'size-4 shrink-0 text-brand'),
     },
@@ -437,7 +451,7 @@ export function buildStructuredPageTree(): PageTree.Root {
 
   return {
     $id: 'cablesimpro-docs-tree',
-    name: 'CableSimPro 文档体系',
+    name: 'Cable Studio 文档中心',
     children,
   };
 }
