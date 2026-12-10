@@ -9,7 +9,7 @@ import { useStart } from './queries';
 const SINGLE = 'system.cu-xlpe-10kv-240';
 const THREE = 'huayuan.yjv22-15kv-240';
 const resultViews = [
-  { title: '空气敷设', summary: '单芯接触品字形、梯架或夹具；自然散热，比较遮阳、日晒和环境温度。',
+  { title: '空气敷设', summary: '地上 · 单芯接触品字形，非连续梯架或夹具。遮阳、日晒和高温是同一布置的不同工况。',
     visual: '敷设断面 · 额定热边界 · 载流量曲线', href: '/air-rating', icon: 'result/field' },
   { title: '周期负荷', summary: '用有效阶跃响应与周期负荷序列，查看最高温度和完整周期。',
     visual: '导体温度–时间 · 负荷阶梯 · 分段峰值', href: '/periodic-rating', icon: 'result/radial' },
@@ -39,6 +39,17 @@ export function ScenarioIndex() {
     <PageHeader title="场景与结果" />
     <div className="min-h-0 flex-1 overflow-auto px-4 py-5 sm:px-6">
       <main className="mx-auto grid max-w-5xl gap-5">
+        <section aria-labelledby="scene-other" className="grid gap-3">
+          <h2 id="scene-other" className="m-0 text-h2">先看地上敷设与负荷校核</h2>
+          <div className="grid gap-3 md:grid-cols-2">
+            {resultViews.map(item => <article key={item.href} className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-4">
+              <div className="flex items-center gap-2"><Icon name={item.icon} /><h3 className="m-0 text-h3">{item.title}</h3></div>
+              <p className="m-0 flex-1 text-sm text-ink-2">{item.summary}</p>
+              <span className="text-xs font-medium text-ink">{item.visual}</span>
+              <Link to={item.href} aria-label={`打开${item.title}`} className={buttonVariants({ variant: 'outline', size: 'sm', className: 'self-start' })}>打开<Icon name="action/chevron-right" data-icon="inline-end" /></Link>
+            </article>)}
+          </div>
+        </section>
         <section aria-labelledby="scene-steady" className="grid gap-3">
           <div>
             <h2 id="scene-steady" className="m-0 text-h2">地下敷设 · 载流量与温度</h2>
@@ -47,17 +58,6 @@ export function ScenarioIndex() {
           <div className="grid gap-3 md:grid-cols-2">
             <Layouts model={SINGLE} title="单芯模板" />
             <Layouts model={THREE} title="三芯模板" />
-          </div>
-        </section>
-        <section aria-labelledby="scene-other" className="grid gap-3">
-          <h2 id="scene-other" className="m-0 text-h2">空气敷设与负荷校核</h2>
-          <div className="grid gap-3 md:grid-cols-2">
-            {resultViews.map(item => <article key={item.href} className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-4">
-              <div className="flex items-center gap-2"><Icon name={item.icon} /><h3 className="m-0 text-h3">{item.title}</h3></div>
-              <p className="m-0 flex-1 text-sm text-ink-2">{item.summary}</p>
-              <span className="text-xs font-medium text-ink">{item.visual}</span>
-              <Link to={item.href} aria-label={`打开${item.title}`} className={buttonVariants({ variant: 'outline', size: 'sm', className: 'self-start' })}>打开<Icon name="action/chevron-right" data-icon="inline-end" /></Link>
-            </article>)}
           </div>
         </section>
         <section aria-labelledby="scene-remote" className="grid gap-2 border-t border-line pt-4">
