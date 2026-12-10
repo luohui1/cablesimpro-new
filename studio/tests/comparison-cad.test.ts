@@ -137,14 +137,14 @@ test('comparison opens native CAD for the frozen version on each side, never the
   }
 });
 
-test('comparison CAD rejects cross-project or mismatched snapshots and reports unsupported geometry without substitute', { timeout: 90_000 }, async () => {
+test('comparison CAD rejects cross-project, mismatched and missing snapshots without a substitute', { timeout: 90_000 }, async () => {
   const home = mkdtempSync(join(tmpdir(), 'cable-comparison-rejections-'));
   let app: App | undefined;
   const signal = { builds: 0 };
   try {
     const h = await open(home, signal);
     app = h.app;
-    const project = await h.makeProject('波纹结构支持载流量，不支持当前几何', 'public.qifan.yjlw03-110kv-800');
+    const project = await h.makeProject('使用有来源的波纹护套参考结构', 'public.qifan.yjlw03-110kv-800');
     const baseline = await h.rate(project);
     await h.op('cable.set', { project, model_id: 'huayuan.yjv22-15kv-240' });
     const candidate = await h.rate(project);
@@ -177,11 +177,48 @@ test('comparison CAD rejects cross-project or mismatched snapshots and reports u
     assert.equal(noVersion.status, 'unavailable');
     assert.match(noVersion.reason, /原规格版本/);
     assert.deepEqual(signal, { builds: 0 });
-    const rejected = await h.compare(params, 'baseline', true);
-    assert.equal(rejected.status, 'unavailable');
-    assert.match(rejected.reason, /波纹|皱纹|CadQuery|几何.*环境/);
-    assert.ok(!('cad' in rejected), 'an incompatible product must not show a substitute model');
+    assert.ok(!('cad' in noVersion), 'a missing frozen version must not show a substitute model');
+    const notBuilt = await h.compare(params, 'baseline');
+    assert.equal(notBuilt.status, 'missing');
+    assert.ok(!('cad' in notBuilt), 'ordinary comparison must not compute or fabricate a CAD result');
+    assert.deepEqual(signal, { builds: 0 });
     assert.ok(!existsSync(join(home, 'cad-products')));
+  } finally {
+    await app?.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+
+test('comparison CAD opens the real sourced corrugated sheath only for the frozen snapshot', { timeout: 120_000 }, async t => {
+  if (spawnSync(process.env.CABLE_STUDIO_PYTHON || 'python', ['-c', 'import cadquery'], { timeout: 15_000 }).status !== 0) {
+    return t.skip('Native CadQuery test requires the independently installed CAD plugin dependencies.');
+  }
+  const home = mkdtempSync(join(tmpdir(), 'cable-comparison-corrugated-'));
+  const signal = { builds: 0 };
+  let app: App | undefined;
+  try {
+    const h = await open(home, signal);
+    app = h.app;
+    const spec = 'public.qifan.yjlw03-110kv-800';
+    const project = await h.makeProject('对比已保存的有来源波纹结构', spec);
+    const baseline = await h.rate(project);
+    await h.op('cable.set', { project, model_id: 'huayuan.yjv22-15kv-240' });
+    const candidate = await h.rate(project);
+    const params = { project, baseline: baseline.id, candidate: candidate.id };
+    const result = await h.compare(params, 'baseline', true);
+    assert.equal(result.status, 'ready');
+    assert.equal(result.spec, spec);
+    assert.equal(String(result.version), baseline.inputs.cable.version);
+    assert.equal(result.cad.content_sha256, baseline.inputs.cable.content_sha256);
+    assert.match(result.cad.model.step_text, /^ISO-10303-21;/);
+    const sheath = result.cad.model.layers.find(layer => layer.role === 'metallic_sheath');
+    assert.ok(sheath);
+    assert.match(sheath.representation ?? '', /恒壁厚轴向周期波纹.*OCCT B-spline/);
+    assert.equal(sheath.solid_count, 1);
+    assert.ok(sheath.display_mesh.prototypes.length > 0);
+    assert.deepEqual(await h.compare(params, 'baseline'), result);
+    assert.deepEqual(signal, { builds: 1 });
   } finally {
     await app?.close();
     rmSync(home, { recursive: true, force: true });

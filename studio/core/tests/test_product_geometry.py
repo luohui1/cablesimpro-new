@@ -30,9 +30,48 @@ def test_saved_structure_exports_valid_solids_with_matching_dimensions(tmp_path)
     assert all(layer['display_mesh']['unit'] == 'mm' for layer in model['layers'])
 
 
-def test_unsupported_corrugation_is_refused_without_substitute_shape():
-    with pytest.raises(CoreError, match='波纹'):
-        geometry.build(library.get('public.qifan.yjlw03-110kv-800'))
+def test_sourced_corrugation_builds_a_native_shell_and_step(tmp_path):
+    entry = library.get('public.qifan.yjlw03-110kv-800')
+    before = deepcopy(entry)
+    assert '节距25mm引用' in entry['source']
+    assert '不是起帆实测波深/节距' in entry['source']
+    result = geometry.build(entry)
+    assert entry == before
+    model = result['model']
+    sheath = next(layer for layer in model['layers'] if layer['role'] == 'metallic_sheath')
+    assert sheath['construction']['corrugation_pitch'] == pytest.approx(.025)
+    assert sheath['construction']['corrugation_depth'] == pytest.approx(.004)
+    assert sheath['thickness_m'] == pytest.approx(.002)
+    assert 'OCCT B-spline' in sheath['representation']
+    assert sheath['solid_count'] == 1
+    assert sheath['display_mesh']['prototypes']
+    brep = tmp_path / 'qifan-reference-sheath.brep'
+    brep.write_text(sheath['brep_text'], encoding='utf-8')
+    recovered = cq.importers.importBrep(str(brep)).val()
+    assert recovered.isValid() and len(recovered.Solids()) == 1
+    valley, crest = (
+        sorted(wire.BoundingBox().xmax for wire in cq.Workplane('XY').newObject([recovered]).section(z).val().Wires())
+        for z in (12.5, 25.0)
+    )
+    assert len(valley) == len(crest) == 2
+    assert [crest[i] - valley[i] for i in range(2)] == pytest.approx([4., 4.], abs=.005)
+    assert [radii[1] - radii[0] for radii in (valley, crest)] == pytest.approx([2., 2.], abs=.005)
+    target = tmp_path / 'qifan-reference.step'
+    target.write_text(model['step_text'], encoding='utf-8')
+    solids = cq.importers.importStep(str(target)).solids().vals()
+    assert len(solids) == sum(layer['solid_count'] for layer in model['layers'])
+    assert all(solid.isValid() for solid in solids)
+
+
+def test_corrugation_without_pitch_is_refused_without_substitute_shape():
+    frozen = library.get('public.qifan.yjlw03-110kv-800')
+    entry = deepcopy(frozen)
+    sheath = next(layer for layer in entry['payload']['cable_type']['cores'][0]['layers'] if layer.get('form') == 'corrugated')
+    assert sheath.pop('corrugation_pitch') == pytest.approx(.025)
+    with pytest.raises(CoreError, match='corrugation_pitch') as rejected:
+        geometry.build(entry)
+    assert rejected.value.code == 'CAD_INPUT_UNSUPPORTED'
+    assert library.get('public.qifan.yjlw03-110kv-800') == frozen
 
 
 def test_stranded_conductor_requires_manufacturing_parameters():
