@@ -12,7 +12,7 @@ environment:
   APPVEYOR_ARTIFACT_UPLOAD_TIMEOUT: '1200'
 max_jobs: 1
 build_script:
-  - ps: .\scripts\build_appveyor_studio.ps1
+  - cmd: powershell.exe -NoLogo -NoProfile -NonInteractive -File scripts\build_appveyor_studio.ps1
 test: off
 deploy: off
 artifacts:

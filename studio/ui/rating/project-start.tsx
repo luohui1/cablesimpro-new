@@ -20,10 +20,10 @@ import { ChoiceField, NumberField, parseNumber, textOf, useTexts } from './field
 import { ModelTable } from './models';
 import { useStart } from './queries';
 
-function ProjectForm({ start, onCreated }: { start: RatingStart; onCreated: (project: string) => void }) {
+function ProjectForm({ start, suggestedLayout, onCreated }: { start: RatingStart; suggestedLayout?: string; onCreated: (project: string) => void }) {
   const { installation, conditions } = start;
   const [name, setName] = useState(`${start.model.name} 载流量校核`);
-  const [layout, setLayout] = useState(installation.layout);
+  const [layout, setLayout] = useState(start.layouts.some(option => option.kind === suggestedLayout) ? suggestedLayout! : installation.layout);
   const [bonding, setBonding] = useState<string>(installation.bonding);
   // One project per press: a second press while the first is being made does nothing.
   const making = useRef(false);
@@ -120,7 +120,7 @@ function ProjectForm({ start, onCreated }: { start: RatingStart; onCreated: (pro
 }
 
 /** `model` is the library id carried by /workbench?model=<id>: the cable the new project starts with. */
-export function StartScreen({ model: asked }: { model?: string }) {
+export function StartScreen({ model: asked, layout }: { model?: string; layout?: string }) {
   const navigate = useNavigate();
   const library = useLibrary();
   const [model, setModel] = useState(asked);
@@ -135,7 +135,7 @@ export function StartScreen({ model: asked }: { model?: string }) {
   if (!model) form = <EmptyState icon="object/cable" title="先选一款型号" description="从左边的型号库里选一款，这里会列出它能用的敷设方式和起始条件。" />;
   else if (start.isPending) form = <EmptyState icon="status/pending" title="正在读取这款型号的起点" description="请稍等。" />;
   else if (start.error) form = <EmptyState icon="status/error" title="这款型号不能新建工程" description={messageOf(start.error)} />;
-  else form = <ProjectForm key={start.data.model.id} start={start.data} onCreated={created} />;
+  else form = <ProjectForm key={start.data.model.id} start={start.data} suggestedLayout={model === asked ? layout : undefined} onCreated={created} />;
 
   return <>
     <PageHeader title="新建工程" marks={start.data && <Badge variant="outline">{start.data.model.name}</Badge>}

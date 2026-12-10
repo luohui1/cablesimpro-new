@@ -45,6 +45,7 @@ export function WorkbenchSide() {
       <Entry workbench name="工程" icon={<Folder />} active={path === '/workbench' || (path.startsWith('/p/') && !current)} render={<Link to="/workbench" search={{ list: true }} />} />
       {current && <Entry workbench nested name={current.name} icon={<Folder />} active
         render={<Link to="/p/$projectId" params={{ projectId: current.id }} search={{}} />} />}
+      <Entry workbench name="场景与结果" icon={<Icon name="result/field" />} active={path === '/scenarios'} render={<Link to="/scenarios" />} />
       <Entry workbench name="交付文件" icon={<Files />} active={path === '/deliveries'} render={<Link to="/deliveries" />} />
     </SidebarMenu>
     <SidebarMenu className="border-t border-line pt-2">

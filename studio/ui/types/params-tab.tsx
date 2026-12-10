@@ -44,6 +44,103 @@ function valueRows(result: ProductResult): { done: Property[]; open: Open[] } {
   return { done, open };
 }
 
+/** Plot only the plugin's saved samples. Missing intervals deliberately break the line. */
+function ShortCircuitTimeChart({ result }: { result: ProductResult }) {
+  const curve = result.curve;
+  if (!curve || curve.schema !== 'cablesim.short-circuit-curve/1' || curve.time_unit !== 's' || curve.current_unit !== 'A' ||
+      curve.axis !== 'log' || curve.times_s.length < 2 || curve.times_s.some((t, i, all) => !Number.isFinite(t) || t <= 0 || (i > 0 && t <= all[i - 1]))) return null;
+  const { times_s: times } = curve;
+  const traces = new Map<string, { track: (typeof curve.series)[number]; values: (number | null)[]; titles: Set<string> }>();
+  for (const track of curve.series) {
+    if (track.values_a.length !== times.length || track.statuses.length !== times.length) continue;
+    const values = track.values_a.map((value, i) => track.statuses[i] === 'available' && value !== null && Number.isFinite(value) && value > 0 ? value / 1000 : null);
+    if (!values.some(value => value !== null)) continue;
+    const title = track.title.replace(/^芯 \d+ · /, '');
+    const role = track.row_id.split(':').at(-1);
+    const key = JSON.stringify([role, values]);
+    const existing = traces.get(key);
+    if (existing) existing.titles.add(track.title);
+    else traces.set(key, { track: { ...track, title }, values, titles: new Set([track.title]) });
+  }
+  const all = [...traces.values()];
+  const max = Math.max(0, ...all.flatMap(trace => trace.values.filter((v): v is number => v !== null)));
+  if (max <= 0) return null;
+  const start = times[0], end = times[times.length - 1];
+  const rawStep = max / 4, decimal = 10 ** Math.floor(Math.log10(rawStep));
+  const step = ([1, 2, 2.5, 5, 10].find(n => n * decimal >= rawStep) ?? 10) * decimal;
+  const count = Math.ceil(max / step + .12);
+  const x = (t: number) => 64 + Math.log(t / start) / Math.log(end / start) * 514;
+  const y = (ka: number) => 182 - ka / (count * step) * 150;
+  const dash = (index: number) => ['none', '7 4', '2 3', '9 3 2 3'][index % 4];
+  const lineTone = (index: number) => ['text-copper-strong', 'text-ink-2', 'text-attention-ink'][index % 3];
+  const at = typeof curve.selected_time_s === 'number' ? times.indexOf(curve.selected_time_s) : -1;
+  return <section className="mx-4 mb-4 grid gap-2 rounded-xl border border-line bg-surface p-3" aria-label="短路允许电流时间曲线">
+    <header className="flex flex-wrap items-start justify-between gap-2">
+      <div><h3 className="m-0 text-sm font-semibold">允许短路电流</h3>
+        <p className="m-0 mt-1 text-xs text-ink-2">IEC 60949 · 保存的时间扫参</p></div>
+      <span className="rounded-md bg-copper-fill px-2 py-1 text-xs font-medium text-copper-strong">{at >= 0 ? `选定 ${compact(times[at])} s` : '对数时间轴'}</span>
+    </header>
+    <svg viewBox="0 0 620 232" role="img" aria-label="允许短路电流 kA 与持续时间 s 的对数轴曲线" className="w-full text-ink-2">
+      {Array.from({ length: count + 1 }, (_, i) => <g key={i}><path d={`M64 ${y(i * step)}H578`} stroke="currentColor" opacity={i === 0 ? '.45' : '.14'} />
+        <text x="54" y={y(i * step) + 4} textAnchor="end" fill="currentColor" fontSize="11">{compact(i * step, 4)}</text></g>)}
+      {[0.1, 0.2, 0.5, 1, 2, 5].filter(t => t >= start && t <= end).map(t => <g key={t}>
+        <path d={`M${x(t)} 32V182`} stroke="currentColor" opacity=".10" />
+        <text x={x(t)} y="201" textAnchor="middle" fill="currentColor" fontSize="11">{t}</text></g>)}
+      <text x="64" y="20" fill="currentColor" fontSize="11">允许电流 / kA</text>
+      <text x="578" y="221" textAnchor="end" fill="currentColor" fontSize="11">持续时间 / s（对数）</text>
+      {at >= 0 && <path d={`M${x(times[at])} 32V182`} stroke="currentColor" opacity=".54" strokeDasharray="3 4" className="text-copper-strong" />}
+      {all.map(({track, values}, series) => <g key={track.row_id} className={lineTone(series)}>
+        <path d={values.map((value, i) => value === null ? '' : `${i > 0 && values[i - 1] !== null ? 'L' : 'M'}${x(times[i])} ${y(value)}`).join(' ')}
+          fill="none" stroke="currentColor" strokeWidth="2.4" strokeDasharray={dash(series)} />
+        {values.map((value, i) => value === null || (values[i - 1] !== null && values[i + 1] !== null && i !== at) ? null : <circle key={times[i]} cx={x(times[i])} cy={y(value)} r={i === at ? 3.7 : 1.7} fill="currentColor">
+          <title>{track.title}：{compact(value, 4)} kA · {compact(times[i], 4)} s</title>
+        </circle>)}
+      </g>)}
+    </svg>
+    <ul className="m-0 grid list-none gap-2 p-0 text-xs text-ink-2">{all.map(({track,titles,values}, index) => <li key={track.row_id} className="flex flex-wrap items-center gap-1">
+      <svg width="21" height="8" aria-hidden="true" className={lineTone(index)}><path d="M0 4H21" stroke="currentColor" strokeWidth="2" strokeDasharray={dash(index)} /></svg>
+      <span>{titles.size > 1 ? `${track.title}（${titles.size} 芯相同）` : [...titles][0]}</span>
+      {at >= 0 && values[at] !== null && <strong className="ml-auto tabular-nums text-ink">{compact(values[at], 4)} kA</strong>}
+    </li>)}</ul>
+    <p className="m-0 border-t border-line pt-2 text-xs text-ink-2">节点由插件逐点计算，缺输入或未覆盖不连线，不外推。</p>
+  </section>;
+}
+
+/** Show saved IEC 60949 capacity points on a common scale, never a time curve inferred from one duration. */
+function ShortCircuitChart({ result }: { result: ProductResult }) {
+  const points = (result.rows as ValueRow[] ?? []).flatMap(row => {
+    if (row.status !== 'available' || row.unit !== 'A' || row.value === null || !Number.isFinite(row.value) ||
+        row.value <= 0 || !/-(?:non)?adiabatic$/.test(row.id)) return [];
+    const roles: Record<string, string> = { conductor: '导体', metallic_screen: '金属屏蔽', metallic_sheath: '金属护套', armour: '铠装' };
+    const role = roles[row.id.split(':').at(-1)?.replace(/-(?:non)?adiabatic$/, '') ?? ''];
+    const identity = row.id.split(':')[0];
+    const core = /^core\/(\d+)$/.exec(identity)?.[1];
+    const mode = row.id.endsWith('-nonadiabatic') ? '非绝热' : '绝热';
+    const name = role ? `${core ? `芯 ${core} · ` : ''}${role} · ${mode}` : (row.title ?? row.label ?? row.id);
+    return [{ id: row.id, name, availableKa: row.value / 1000 }];
+  });
+  if (!points.length) return null;
+  const maximumKa = Math.max(...points.map(point => point.availableKa));
+  const values = !Array.isArray(result.conditions) ? result.conditions?.values : undefined;
+  const duration = values?.duration_s;
+  return <section aria-label="短路容量对比图" className="mx-4 mb-4 grid gap-3 rounded-lg border border-line bg-subtle/45 p-3">
+    <div className="flex flex-wrap items-baseline justify-between gap-1">
+      <h3 className="m-0 text-sm font-semibold">组件允许短路电流</h3>
+      <span className="text-xs text-ink-2">IEC 60949{typeof duration === 'number' && Number.isFinite(duration) ? ` · 保存持续时间 ${compact(duration)} s` : ''} · kA</span>
+    </div>
+    <ul className="m-0 grid list-none gap-2 p-0">
+      {points.map(point => <li key={point.id} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
+        <span>{point.name}</span>
+        <strong className="tabular-nums">{compact(point.availableKa, 4)} kA</strong>
+        <svg viewBox="0 0 100 5" preserveAspectRatio="none" aria-hidden="true" className="h-1.5 w-full overflow-hidden rounded-full bg-surface">
+          <rect width={point.availableKa / maximumKa * 100} height="5" className="fill-ink-2" />
+        </svg>
+      </li>)}
+    </ul>
+    <p className="m-0 text-xs text-ink-2">此记录仅保存单一时刻，重算可查看时间曲线。柱长从零起；未覆盖、缺输入或未计算的组件不画柱，也不把分量相加。</p>
+  </section>;
+}
+
 /** The conditions a result was calculated under and the method that gave it: kept shut, since the answer comes first. */
 function Conditions({ results }: { results: (ProductResult | undefined)[] }) {
   const seen = new Set<string>();
@@ -129,7 +226,7 @@ export function ParamsTab({ view, onCompute, busy, structureDetails }: { view: S
       </Disclosure>
     </ResultGate>}
     {structureDetails}
-    {shortRows && shortRows.done.length > 0 && <Disclosure title="短路容量"><PropertyList className="px-4 pb-4" rows={shortRows.done} /></Disclosure>}
+    {shortRows && shortCircuit && shortRows.done.length > 0 && <><ShortCircuitTimeChart result={shortCircuit} />{!shortCircuit.curve && <ShortCircuitChart result={shortCircuit} />}<Disclosure title="短路容量"><PropertyList className="px-4 pb-4" rows={shortRows.done} /></Disclosure></>}
     {!shortRows && electrical?.current && !electrical.error && <PropertyGroup title="短路容量">
       <p className="m-0 text-sm text-ink">{!shortCircuit ? '这一版还没有算短路容量。' : !shortCircuit.current ? '短路容量对不上现在的版本，需要重算。' : `短路容量没有算出来：${shortCircuit.error?.message ?? ''}`}</p>
     </PropertyGroup>}

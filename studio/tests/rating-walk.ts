@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { createApp } from '../host/server.ts';
-import type { ProjectView, RunRecord } from '../shared/types.ts';
+import { TEMPERATURE_FIELD, type ProjectView, type RunRecord } from '../shared/types.ts';
 import { probe } from './probe.ts';
 
 /** The cable the walk starts from: a public three-core 3×240 that comes with the software. */
@@ -34,6 +34,12 @@ export async function walkRating(browser: Browser, base: string, out: string, pr
   const trefoil = (await op<ProjectView>('project.create', { name: '走查 110 kV 品字形', model_id: 'system.yjq02-110kv-800' })).meta.id;
   await op('conditions.set', { project: trefoil, currents_a: [600] });
   await op<RunRecord>('run.rate', { project: trefoil });
+  const archivedTrefoil = (await op<ProjectView>('project.create', { name: '走查历史品字形温度', model_id: 'system.cu-xlpe-10kv-240' })).meta.id;
+  await op('installation.set', { project: archivedTrefoil, layout: 'trefoil', depth_m: 1.2 });
+  const trefoilSweep = await op<RunRecord>('run.sweep', { project: archivedTrefoil, variable: 'current_a', values: [150, 300] });
+  assert.ok(trefoilSweep.result.cases.every(item => item.status === 'succeeded' && !item.artifacts[TEMPERATURE_FIELD]));
+  // The displayed geometry and temperatures must come from the saved point, not current inputs.
+  await op('installation.set', { project: archivedTrefoil, layout: 'flat', depth_m: 2.1 });
   const row = (await op<ProjectView>('project.create', { name: '走查 10 kV 三回水平', model_id: 'huayuan.yjv22-15kv-240' })).meta.id;
   await op('installation.set', { project: row, layout: 'three_core_buried_horizontal', depth_m: 1.2 });
   await op('conditions.set', { project: row, currents_a: [300] });
@@ -176,7 +182,38 @@ export async function walkRating(browser: Browser, base: string, out: string, pr
     const sweep = (await view()).runs.find(run => run.kind === 'sweep')!;
     assert.equal(await page.locator('table tbody tr').count(), points, 'one row for each point of the sweep');
     await check('sweep');
-    assert.ok(sweep.id);
+    const sweepRecord = await get<RunRecord>(`/api/projects/${projectId()}/runs/${sweep.id}`);
+    const fieldCases = sweepRecord.result.cases.filter(item => item.artifacts[TEMPERATURE_FIELD]);
+    assert.equal(fieldCases.length, points, 'the three-core example saved a field for each sweep point');
+    assert.equal(new Set(fieldCases.map(item => item.artifact_digests[TEMPERATURE_FIELD])).size, points);
+    await page.getByRole('button', { name: '断面与温度', exact: true }).click();
+    for (const index of [0, points - 1]) {
+      await page.locator('table tbody tr').nth(index).click();
+      await page.locator('[data-soil-field]').waitFor();
+      const row = sweepRecord.sweep!.points[index];
+      await page.getByRole('heading', { name: new RegExp(`^土壤温度场 · 土壤热阻率 ${row.value} `) }).waitFor();
+      await check(`sweep-field-${index}`);
+    }
+    await page.getByRole('button', { name: '温度场', exact: true }).click();
+    await page.locator('[data-soil-field]').waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: '温度场', exact: true }).click();
+    await page.locator('[data-soil-field]').waitFor();
+
+    const sweptProject = projectId();
+    await page.goto(`${base}/p/${archivedTrefoil}?run=${trefoilSweep.id}`);
+    await page.getByRole('button', { name: '断面与温度', exact: true }).click();
+    for (const [index, load] of [150, 300].entries()) {
+      await page.locator('table tbody tr').nth(index).click();
+      await page.getByRole('heading', { name: `导体温度断面 · 负荷电流 ${load} A`, exact: true }).waitFor();
+      const temperature = trefoilSweep.sweep!.points[index].hottest_conductor_c!;
+      await page.locator('[data-gpu]').getByText(`${temperature.toFixed(1)} °C`, { exact: true }).first().waitFor();
+    }
+    await page.getByText('保存负荷 · 仅显示导体温度', { exact: true }).waitFor();
+    await page.getByText('条件已改 · 已过期', { exact: true }).waitFor();
+    assert.equal(await page.locator('[data-cable]').count(), 3);
+    assert.equal(await page.locator('[data-soil-field]').count(), 0);
+    await check('sweep-archived-conductors-only');
+    await page.goto(`${base}/p/${sweptProject}?run=${sweep.id}`);
 
     // 6. Choose a section for a target current.
     await action();
@@ -235,7 +272,12 @@ export async function walkRating(browser: Browser, base: string, out: string, pr
       const saved = await get<ProjectView>(`/api/projects/${id}`);
       const states = (await get<RunRecord>(`/api/projects/${id}/runs/${saved.runs[0].id}`)).summary!.operating!.cables;
       assert.equal(await page.locator('[data-cable]').count(), states.length, 'a cable is drawn for each state of the run');
-      if (label === 'trefoil') await page.getByRole('row', { name: /A 相/ }).waitFor();
+      if (label === 'trefoil') {
+        await page.getByRole('row', { name: /A 相/ }).waitFor();
+        assert.equal(await page.getByRole('button', { name: '温度场', exact: true }).isDisabled(), true);
+        assert.equal(await page.locator('[data-soil-field]').count(), 0);
+        await page.getByText(/不发布均匀土壤场/).waitFor();
+      }
       // The allowed current of several circuits is the one they have together: no margin is claimed beside it.
       if (label === 'row' || label === 'mixed') assert.equal(await page.getByText('余量').count(), 0, `${label}: a margin beside the allowed current of all circuits`);
       if (label === 'mixed') {

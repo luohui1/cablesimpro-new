@@ -4,8 +4,19 @@ $ProgressPreference = 'SilentlyContinue'
 $env:PYTHONUTF8 = '1'
 
 function Invoke-Checked([string]$Program, [string[]]$Arguments) {
-    & $Program @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "External command failed: $Program (exit $LASTEXITCODE)." }
+    # Windows PowerShell can wrap a native process's stderr as non-terminating
+    # errors (npm warnings included). Preserve the output and use its exit code.
+    # Keep terminating error handling for the surrounding PowerShell commands.
+    if (-not (Get-Command -Name $Program -CommandType Application -ErrorAction SilentlyContinue)) { throw "External command not found: $Program" }
+    $previous = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $LASTEXITCODE = 0
+        & $Program @Arguments
+        $exitCode = $LASTEXITCODE
+    } catch { throw }
+    finally { $ErrorActionPreference = $previous }
+    if ($exitCode -ne 0) { throw "External command failed: $Program (exit $exitCode)." }
 }
 
 function Require-ApprovedPublicBuild {

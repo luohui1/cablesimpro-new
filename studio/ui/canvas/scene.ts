@@ -3,10 +3,12 @@ import { sectionShape, type CableShape, type Placed } from '@shared/geometry';
 import type { CableState, DomainDocument, Enclosure, Region } from '@shared/types';
 import type { Box } from './camera';
 
+export type SceneTemperature = Pick<CableState, 'id' | 'conductor_c'>;
+
 export interface SceneCable extends Placed {
   /** Name as the engineer says it: "A 相", "回路 2", "回路 1 A 相". */
   name: string;
-  state: CableState | null;
+  state: SceneTemperature | null;
   limiting: boolean;
 }
 
@@ -26,7 +28,7 @@ export interface Scene {
   key: string;
 }
 
-export function buildScene(document: DomainDocument, states: CableState[] | undefined, limiting: string | undefined): Scene {
+export function buildScene(document: DomainDocument, states: SceneTemperature[] | undefined, limiting: string | undefined): Scene {
   const drawn = sectionShape(document);
   const section = document.sections[0];
   const cable = document.cable_types[0];

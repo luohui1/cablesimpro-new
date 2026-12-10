@@ -363,7 +363,7 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
 
   const inset = Boolean(camera && size.width && !showsAll(scene, camera, size));
   // Whether the soil shows its temperature: a field exists for this condition, its layer is on, and a GPU path runs.
-  const shaded = Boolean(field) && layers.field && gpu !== 'none';
+  const shaded = Boolean(field) && layers.field && gpu !== 'pending';
   const view = camera && size.width ? compose(scene, layers.field ? field : null, camera, size, {
     dimensions: layers.dimensions, isotherms: layers.isotherms && layers.field && gpu !== 'none', result, capsules: Boolean(edit),
     // Where the frame floats its tools, view switch and temperature scale; no label may be put under them.
@@ -405,7 +405,7 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
     }));
   })() : null;
 
-  const drawing = <div ref={host} data-gpu={gpu} tabIndex={0} aria-label={`二维敷设断面，X 横向、Z 向上，Home 适合窗口${edit?.circuitEdit?.mode === 'remove' ? '，按 1 或 2 选回路' : ''}`}
+  const drawing = <div ref={host} data-gpu={gpu} data-soil-field={shaded ? (gpu === 'none' ? 'mesh' : field?.kind) : undefined} tabIndex={0} aria-label={`二维敷设断面，X 横向、Z 向上，Home 适合窗口${edit?.circuitEdit?.mode === 'remove' ? '，按 1 或 2 选回路' : ''}`}
     className={cn('absolute inset-0 touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing', edit && hovered ? 'cursor-move' : 'cursor-grab')}
     onKeyDown={event => {
       if (event.target !== event.currentTarget) return;
@@ -472,6 +472,16 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
         </pattern>
       </defs>
       {gpu === 'none' && <rect x={0} y={Math.max(0, view.groundY)} width={size.width} height={size.height} fill={paper} />}
+      {gpu === 'none' && shaded && field && <g aria-hidden="true">
+        {field.mesh.triangles.map(([a, b, c], index) => {
+          const vertices = [a, b, c].map(node => toScreen(camera, size, ...field.mesh.points[node]));
+          if (vertices.every(([x]) => x < 0) || vertices.every(([x]) => x > size.width)
+              || vertices.every(([, y]) => y < 0) || vertices.every(([, y]) => y > size.height)) return null;
+          const mean = (field.mesh.celsius[a] + field.mesh.celsius[b] + field.mesh.celsius[c]) / 3;
+          const color = soil.field(rampPosition(mean, scene.ambient, scene.limit));
+          return <polygon key={index} points={vertices.map(vertex => vertex.join(',')).join(' ')} fill={color} />;
+        })}
+      </g>}
 
       {view.groundY > -12 && view.groundY < size.height + 12 && <g>
         <rect x={0} y={view.groundY} width={size.width} height={7} fill="url(#ground-hatch)" />
@@ -590,8 +600,8 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
   const zoom = (factor: number) => live.current && glide(zoomAt(live.current, size, size.width / 2, size.height / 2, factor, limits()));
   return <CanvasFrame
     tools={<CanvasToolbar label="画布工具">
-      <CanvasLayer icon="result/field" label="温度场" pressed={layers.field} onPressedChange={() => toggleLayer('field')} />
-      <CanvasLayer icon="result/radial" label="等温线" pressed={layers.isotherms} onPressedChange={() => toggleLayer('isotherms')} />
+      <CanvasLayer icon="result/field" label="温度场" disabled={!field} pressed={Boolean(field) && layers.field} onPressedChange={() => toggleLayer('field')} />
+      <CanvasLayer icon="result/radial" label="等温线" disabled={!field || !layers.field || gpu === 'none' || gpu === 'pending'} pressed={shaded && gpu !== 'none' && layers.isotherms} onPressedChange={() => toggleLayer('isotherms')} />
       <CanvasLayer icon="tool/dimension" label="尺寸" pressed={layers.dimensions} onPressedChange={() => toggleLayer('dimensions')} />
       <CanvasToolbarSeparator />
       <CanvasTool icon="tool/zoom-out" label="缩小" onClick={() => zoom(1 / 1.5)} />
@@ -609,14 +619,15 @@ export function SectionCanvas({ scene, field, result, notice, status, edit }: {
       <ToggleGroupItem value="cluster">电缆簇</ToggleGroupItem>
       <ToggleGroupItem value="overview">全景</ToggleGroupItem>
     </ToggleGroup>}
-    legend={result ? <TemperatureLegend title={shaded ? '颜色是土壤温度' : '导体的颜色是温度'} ambient={scene.ambient} limit={scene.limit}
+    legend={result || shaded ? <TemperatureLegend title={shaded ? '颜色是土壤温度' : '导体的颜色是温度'} ambient={scene.ambient} limit={scene.limit}
       stops={ticks.map(position => (shaded ? ramp.field(position) : ramp.css(position)))} strength={shaded && dark ? DARK_SOIL : 1}
-      lines={shaded && layers.isotherms ? STEP_K : undefined} /> : undefined}
+      lines={shaded && gpu !== 'none' && layers.isotherms ? STEP_K : undefined} /> : undefined}
     status={<>
       <span>二维正交 X–Z · 坐标 m</span>
       <span>{edit ? '可编辑敷设尺寸' : '只读视图'}</span>
       {camera && <span>网格 {compact(gridStep(camera.scale))} m</span>}
-      {gpu === 'none' ? <span>这台设备不能用 GPU 绘图，温度场没有显示</span> : notice && <span>{notice}</span>}
+      {gpu === 'none' && shaded && <span>兼容模式 · 显示保存网格的单元均温，不绘制等温线</span>}
+      {notice && <span>{notice}</span>}
       {status}
     </>}>
     {drawing}

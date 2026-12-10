@@ -29,6 +29,15 @@ export type AirRatingRecord = {
   };
 };
 
+/** Old air methods inverted the temperature bracket. Keep their immutable records, not their estimates. */
+export function airOperatingSupported(record: Pick<AirRatingRecord, 'result' | 'run'>): boolean {
+  const recorded = [record.run.method_version, record.result.method_version].filter((value): value is string => typeof value === 'string');
+  return recorded.length > 0 && recorded.every(version => {
+    const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+    return Boolean(match && (Number(match[1]) > 1 || (Number(match[1]) === 1 && (Number(match[2]) > 0 || Number(match[3]) >= 1))));
+  });
+}
+
 export type AirSensitivityPoint = {
   ambient_temperature_c: number;
   ampacity_a?: number;
@@ -121,6 +130,8 @@ button{border:0;background:#2d7f80;color:#fff;padding:10px 16px;border-radius:7p
 
 export function downloadAirReport(record: AirRatingRecord, sensitivity: AirSensitivityPoint[], loadSensitivity: AirLoadPoint[]) {
   const rated = record.result.rating;
+  const legacyTemperature = record.result.operating?.status === 'within_limit' && !airOperatingSupported(record);
+  const operation = legacyTemperature ? null : record.result.operating;
   const summary = [
     ['电缆型号', record.model.name],
     ['型号版本', record.model.version],
@@ -129,8 +140,8 @@ export function downloadAirReport(record: AirRatingRecord, sensitivity: AirSensi
     ['导体温度限值', `${rated.conductor_limit_c.toFixed(1)} °C`],
     ['允许电流', `${rated.ampacity_a.toFixed(2)} A`],
     ['保存负荷电流', typeof record.parameters.target_current_a === 'number' ? `${record.parameters.target_current_a.toFixed(2)} A` : '未记录'],
-    ['运行导体温度', typeof record.result.operating?.conductor_temperature_c === 'number' ? `${record.result.operating.conductor_temperature_c.toFixed(2)} °C` : '未计算'],
-    ['运行温度裕度', typeof record.result.operating?.temperature_margin_k === 'number' ? `${record.result.operating.temperature_margin_k.toFixed(2)} K` : '未计算'],
+    ['运行导体温度', typeof operation?.conductor_temperature_c === 'number' ? `${operation.conductor_temperature_c.toFixed(2)} °C` : legacyTemperature ? '旧版估算已隐藏，请重新计算' : '未计算'],
+    ['运行温度裕度', typeof operation?.temperature_margin_k === 'number' ? `${operation.temperature_margin_k.toFixed(2)} K` : '未计算'],
     ['外部空气热阻 T₄', `${rated.t4_air_k_m_w.toFixed(5)} K·m/W`],
     ['内部热阻 T₁', `${rated.t1_k_m_w.toFixed(5)} K·m/W`],
     ['外护层热阻 T₃', `${rated.t3_k_m_w.toFixed(5)} K·m/W`],
