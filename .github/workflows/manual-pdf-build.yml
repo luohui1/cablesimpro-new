@@ -1,0 +1,34 @@
+name: Build CableSimPro product manuals
+on:
+  push:
+    branches: [docs/manual-pdf-build]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cablesimpro-manual-pdfs
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PDF build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-arphic-uming
+          python -m pip install --disable-pip-version-check reportlab pillow cairosvg
+      - name: Build both manuals from repository screenshots
+        run: python scripts/build_studio_manuals.py
+      - name: Upload the finished PDFs
+        uses: actions/upload-artifact@v4
+        with:
+          name: cablesimpro-product-manuals
+          path: artifacts/*.pdf
+          if-no-files-found: error
+          retention-days: 14
