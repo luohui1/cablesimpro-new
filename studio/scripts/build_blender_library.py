@@ -30,7 +30,7 @@ MODEL_FIELDS = (
 )
 LAYER_FIELDS = (
     "entity", "role", "label", "material", "display_color", "inner_radius_m", "outer_radius_m",
-    "representation", "solid_count", "construction", "display_mesh", "visualization_approximation_reason",
+    "representation", "solid_count", "construction", "display_mesh",
 )
 
 def parse_args():
@@ -79,7 +79,7 @@ def write_json(path: Path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, allow_nan=False, indent=2), encoding="utf-8")
 
 def prepare_one(entry, length_m):
-    result = geometry.build(entry, reference_detail=True, length_m=length_m, visualization_only=True)
+    result = geometry.build(entry, reference_detail=True, length_m=length_m)
     model = result["model"]
     layers = []
     for row in model.get("layers", []):
