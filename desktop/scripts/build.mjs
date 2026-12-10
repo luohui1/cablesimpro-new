@@ -210,7 +210,8 @@ async function archive() {
   cpSync(sevenZip, join(RESOURCES, 'bin', '7za.exe'));
   const target = join(RESOURCES, ARCHIVE_NAME);
   rmSync(target, { force: true });
-  run(sevenZip, ['a', '-t7z', '-m0=lzma2', '-mx=5', '-mmt=on', '-ms=on', '-bso0', '-bsp1', target, '*'], { cwd: root });
+  // -mx=3: noticeably faster to build and to unpack on first launch, for a slightly larger EXE.
+  run(sevenZip, ['a', '-t7z', '-m0=lzma2', '-mx=3', '-mmt=on', '-ms=on', '-bso0', '-bsp1', target, '*'], { cwd: root });
   const archiveSha = await sha256(target);
   const buildId = createHash('sha256').update(`${info.release_build_id}:${archiveSha}`).digest('hex');
   const manifest = {
@@ -228,7 +229,10 @@ async function archive() {
 async function pack() {
   step('electron-builder portable x64');
   const info = JSON.parse(readFileSync(join(WORK, 'payload.json'), 'utf8'));
-  if (committed() !== info.commit) throw new Error('HEAD changed after the runtime payload was built; rebuild the payload.');
+  // Shell-only commits (desktop/) reuse the runtime payload; any change to what the payload was built from needs a rebuild.
+  const head = committed();
+  const drift = spawnSync('git', ['diff', '--name-only', info.commit, head, '--', '.', ':(exclude)desktop'], { cwd: REPO, encoding: 'utf8' });
+  if (drift.status !== 0 || drift.stdout.trim()) throw new Error('Runtime sources changed since the payload was built; run `node scripts/build.mjs payload` again.\n' + drift.stdout);
   rmSync(OUT, { recursive: true, force: true });
   run(npmCmd(), ['exec', '--', 'electron-builder', '--config', 'electron-builder.config.cjs', '--win', 'portable', '--x64', '--publish', 'never'], {
     cwd: DESKTOP, env: { ...toolEnv(), CABLESIM_DESKTOP_STAGE: STAGE, CABLESIM_DESKTOP_OUT: OUT, CSC_IDENTITY_AUTO_DISCOVERY: 'false' },
@@ -238,7 +242,7 @@ async function pack() {
   const manifest = JSON.parse(readFileSync(join(RESOURCES, 'runtime-manifest.json'), 'utf8'));
   const digest = await sha256(exe);
   const receipt = {
-    file: exe, sha256: digest, size_bytes: statSync(exe).size, git_commit: info.commit, runtime_build_id: manifest.build_id,
+    file: exe, sha256: digest, size_bytes: statSync(exe).size, git_commit: head, runtime_commit: info.commit, runtime_build_id: manifest.build_id,
     electron: JSON.parse(readFileSync(join(DESKTOP, 'node_modules', 'electron', 'package.json'), 'utf8')).version,
     command: 'node desktop/scripts/build.mjs', built_at: new Date().toISOString(),
   };
