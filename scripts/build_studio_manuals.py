@@ -138,11 +138,10 @@ def figure(rel, caption, max_w=FRAME_W, max_h=112*mm):
 
 def pair(rel1, cap1, rel2, cap2, max_h=59*mm):
     w = (FRAME_W-5*mm)/2
-    cells = [
-        KeepTogether([image(rel1, w, max_h), Spacer(1,1*mm), P(cap1,"CaptionManual")]),
-        KeepTogether([image(rel2, w, max_h), Spacer(1,1*mm), P(cap2,"CaptionManual")])
-    ]
-    t = Table([cells], colWidths=[w+2.5*mm,w+2.5*mm])
+    t = Table([
+        [image(rel1, w, max_h), image(rel2, w, max_h)],
+        [P(cap1, "CaptionManual"), P(cap2, "CaptionManual")]
+    ], colWidths=[w+2.5*mm,w+2.5*mm], hAlign="LEFT")
     t.setStyle(TableStyle([
         ("VALIGN",(0,0),(-1,-1),"TOP"),
         ("LEFTPADDING",(0,0),(-1,-1),0),
