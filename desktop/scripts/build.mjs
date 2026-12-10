@@ -53,7 +53,8 @@ const toolEnv = () => ({
 });
 const python = () => join(TOOLS, 'python', 'python.exe');
 const nodeExe = () => join(TOOLS, 'node', 'node.exe');
-const npmCmd = () => join(TOOLS, 'node', 'npm.cmd');
+// Node refuses to spawn .cmd shims without a shell; run the npm CLI script with the pinned node instead.
+const npm = (args, options) => run(nodeExe(), [join(TOOLS, 'node', 'node_modules', 'npm', 'bin', 'npm-cli.js'), ...args], options);
 
 function walk(directory) {
   const files = [];
@@ -132,9 +133,9 @@ function studio() {
   step('Studio front end (npm ci, npm run build)');
   const env = toolEnv();
   if (!existsSync(join(REPO, 'studio', 'node_modules', '.package-lock.json'))) {
-    run(npmCmd(), ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: join(REPO, 'studio'), env });
+    npm(['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: join(REPO, 'studio'), env });
   }
-  run(npmCmd(), ['run', 'build'], { cwd: join(REPO, 'studio'), env });
+  npm(['run', 'build'], { cwd: join(REPO, 'studio'), env });
 }
 
 function wheels() {
@@ -234,7 +235,7 @@ async function pack() {
   const drift = spawnSync('git', ['diff', '--name-only', info.commit, head, '--', '.', ':(exclude)desktop'], { cwd: REPO, encoding: 'utf8' });
   if (drift.status !== 0 || drift.stdout.trim()) throw new Error('Runtime sources changed since the payload was built; run `node scripts/build.mjs payload` again.\n' + drift.stdout);
   rmSync(OUT, { recursive: true, force: true });
-  run(npmCmd(), ['exec', '--', 'electron-builder', '--config', 'electron-builder.config.cjs', '--win', 'portable', '--x64', '--publish', 'never'], {
+  run(nodeExe(), [join(DESKTOP, 'node_modules', 'electron-builder', 'cli.js'), '--config', 'electron-builder.config.cjs', '--win', 'portable', '--x64', '--publish', 'never'], {
     cwd: DESKTOP, env: { ...toolEnv(), CABLESIM_DESKTOP_STAGE: STAGE, CABLESIM_DESKTOP_OUT: OUT, CSC_IDENTITY_AUTO_DISCOVERY: 'false' },
   });
   const exe = join(OUT, EXE_NAME);
