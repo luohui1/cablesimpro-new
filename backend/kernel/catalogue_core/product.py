@@ -114,6 +114,7 @@ def electrical_batch(items):
             continue
         artifact = case['artifacts']['x-cablesim.type-electrical']
         results[key] = {'method': identity, 'rows': artifact['rows'], 'by_id': _rows(artifact), 'warnings': case['warnings'],
+                            **({'curve': artifact['curve']} if artifact.get('curve') is not None else {}),
                         'conditions': {'values': items[key][1], 'sources': items[key][2]}}
     return results
 

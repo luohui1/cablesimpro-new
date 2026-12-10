@@ -74,9 +74,9 @@ function ProjectList({ items, remembered }: { items: ProjectMeta[]; remembered?:
 }
 
 export function EntryPage() {
-  const { model, new: starting, list: listing } = route.useSearch();
+  const { model, layout, new: starting, list: listing } = route.useSearch();
   const projects = useProjects();
-  if (model || starting) return <RatingFrame creating><StartScreen key={model ?? 'new'} model={model} /></RatingFrame>;
+  if (model || starting) return <RatingFrame creating><StartScreen key={`${model ?? 'new'}:${layout ?? ''}`} model={model} layout={layout} /></RatingFrame>;
   if (projects.isPending) return <RatingFrame><EmptyState icon="status/pending" title="正在读取工程" description="从本机工作区载入已保存的工程。" /></RatingFrame>;
   if (projects.error) return <RatingFrame><EmptyState icon="status/error" title="连不上本机服务" description={messageOf(projects.error)}
     action={<Button variant="outline" onClick={() => void projects.refetch()}>重新读取</Button>} /></RatingFrame>;

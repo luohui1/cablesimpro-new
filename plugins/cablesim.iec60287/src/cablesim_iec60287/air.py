@@ -270,6 +270,9 @@ def _solve_at_limit(rating: AirRating, conductor_limit_c: float):
     }
 
 
+AIR_METHOD_VERSION = "1.0.1"
+
+
 def calculate(rating: AirRating, load_current_a: float | None = None):
     rating = AirRating.model_validate(rating.model_dump(mode="python"))
     if load_current_a is not None and (not isfinite(load_current_a) or load_current_a < 0):
@@ -288,29 +291,42 @@ def calculate(rating: AirRating, load_current_a: float | None = None):
             operating = {"status": "above_limit", "current_a": load_current_a,
                          "conductor_temperature_c": None, "temperature_margin_k": None}
         else:
+            # The forward rating grows with the permitted conductor temperature.
+            # Ambient alone leaves no capacity for positive losses, whereas the rated
+            # temperature is already known to carry the requested load. Preserve
+            # those bounds, and report the slightly conservative upper temperature.
             low, high = rating.ambient_temperature_c, rating.max_conductor_temperature_c
+            low_current, high_current = 0.0, rated["ampacity_a"]
             for _ in range(60):
-                mid = (low + high) / 2
-                try:
-                    candidate = _solve_at_limit(rating, mid)
-                except RatingRefused as error:
-                    if error.code == "NO_POSITIVE_AIR_RATING":
-                        high = mid
-                        continue
-                    raise
-                if candidate["ampacity_a"] >= load_current_a:
-                    low = mid
-                else:
-                    high = mid
                 if high - low <= 0.01:
                     break
+                mid = (low + high) / 2
+                try:
+                    available_current = _solve_at_limit(rating, mid)["ampacity_a"]
+                except RatingRefused as error:
+                    if error.code != "NO_POSITIVE_AIR_RATING":
+                        raise
+                    # Solar and dielectric heat alone can exhaust the margin at a
+                    # low trial temperature. It is a lower bound, not an upper one.
+                    available_current = 0.0
+                tolerance = rating.solver.current_tolerance_a
+                if (not isfinite(available_current) or available_current < 0
+                        or available_current < low_current - tolerance
+                        or available_current > high_current + tolerance):
+                    raise RatingRefused("AIR_OPERATING_NOT_BRACKETED", "空气敷设温升反算未能保持有效的载流量区间。")
+                if available_current < load_current_a:
+                    low, low_current = mid, available_current
+                else:
+                    high, high_current = mid, available_current
+            if high - low > 0.01 or not low_current < load_current_a <= high_current:
+                raise RatingRefused("AIR_OPERATING_NOT_BRACKETED", "空气敷设温升反算未能保持有效的载流量区间。")
             operating = {"status": "within_limit", "current_a": load_current_a,
-                         "conductor_temperature_c": (low + high) / 2,
-                         "temperature_margin_k": rating.max_conductor_temperature_c - (low + high) / 2}
+                         "conductor_temperature_c": high,
+                         "temperature_margin_k": rating.max_conductor_temperature_c - high}
     return {
         "schema": "cablesim.iec60287.air-rating-result/1",
         "method": "IEC 60287-1-1:2023 + IEC 60287-2-1:2023 §4.2.1",
-        "method_version": "1.0.0",
+        "method_version": AIR_METHOD_VERSION,
         "rating": rated,
         "operating": operating,
         "installation": rating.installation.model_dump(mode="json"),

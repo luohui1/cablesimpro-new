@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { airOperatingSupported, type AirRatingRecord } from '../shared/rating-print-report.ts';
 import { ratingOperations } from '../host/rating-operations.ts';
 import type { Studio } from '../host/operations.ts';
 
@@ -31,4 +32,15 @@ test('historical air scan refuses a changed model before requesting a plugin run
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+
+test('air operating temperature is hidden for legacy and mixed-version records', () => {
+  const supports = (payload: string, run?: string) => airOperatingSupported({
+    run: { method_version: run }, result: { method_version: payload } as AirRatingRecord['result'],
+  });
+  assert.equal(supports('1.0.0', '1.0.0'), false);
+  assert.equal(supports('1.0.1', '1.0.0'), false);
+  assert.equal(supports('1.0.1', '1.0.1'), true);
+  assert.equal(supports('', undefined), false);
 });

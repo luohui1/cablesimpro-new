@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { fieldModel, fieldNotice } from '@/canvas/field-model';
+import { fieldModel, fieldNotice, savedConductorTemperatures } from '@/canvas/field-model';
 import { buildScene } from '@/canvas/scene';
 import { SectionCanvas } from '@/canvas/section-canvas';
 import { SweepCurve } from '@/canvas/sweep-curve';
@@ -172,23 +172,29 @@ export function SweepView({ record }: { record: RunRecord }) {
   const caseResults = new Map(record.result.cases.map(result => [result.case_id, result]));
   const saved = shown && caseResults.get(shown.case_id);
   const document = (shown && record.request.cases.find(item => item.case_id === shown.case_id)?.input) as DomainDocument | undefined;
-  const field = display === 'field' ? fieldModel(record, shown?.case_id, document ?? null) : null;
-  const scene = display === 'field' && document?.sections?.[0] && document.cable_types?.[0] ? buildScene(document, undefined, undefined) : null;
+  const ready = display === 'field' && saved?.status === 'succeeded' && !shown?.error;
+  const field = ready ? fieldModel(record, shown?.case_id, document ?? null) : null;
+  const temperatures = ready && document && !shown?.operating_error ? savedConductorTemperatures(saved, document) : [];
+  const scene = ready && document?.sections?.[0] && document.cable_types?.[0] ? buildScene(document, temperatures, undefined) : null;
   const title = shown ? `${sweep.label} ${compact(shown.value)} ${sweep.unit}` : '未选工况';
+  const visualTitle = field ? '土壤温度场' : temperatures.length ? '导体温度断面' : '敷设断面';
   return <div className="flex min-h-0 flex-1 flex-col overflow-auto lg:flex-row lg:overflow-hidden">
-    <Panel title={display === 'curve' ? `${sweep.label}变化时的允许电流` : `土壤温度场 · ${title}`} className="min-h-96 min-w-0 flex-1 lg:min-h-0"
+    <Panel title={display === 'curve' ? `${sweep.label}变化时的允许电流` : `${visualTitle} · ${title}`} className="min-h-96 min-w-0 flex-1 lg:min-h-0"
       bodyClassName="relative flex flex-col bg-canvas" tools={<ToggleGroup aria-label="工况结果视图" value={[display]} onValueChange={next => {
         if (next[0] === 'curve' || next[0] === 'field') setDisplay(next[0]);
       }}>
         <ToggleGroupItem value="curve">载流量曲线</ToggleGroupItem>
-        <ToggleGroupItem value="field">土壤温度场</ToggleGroupItem>
+        <ToggleGroupItem value="field">断面与温度</ToggleGroupItem>
       </ToggleGroup>}>
       {display === 'field'
-        ? field && scene
-          ? <SectionCanvas scene={scene} field={field} result={false} notice={null} edit={null}
-              status={<><span>保存负荷 · IEC 解析土壤温度场（非有限元）</span><span>网格最高 {fixed(field.hottest)} °C</span></>} />
-          : <EmptyState icon="status/warning" title="该工况没有可显示的土壤温度场"
-              description={shown?.error?.message ?? shown?.operating_error?.message ?? fieldNotice(saved)} />
+        ? scene
+          ? <SectionCanvas scene={scene} field={field} result={temperatures.length > 0} edit={null}
+              notice={!field ? shown?.operating_error?.message ?? fieldNotice(saved) : null}
+              status={field
+                ? <><span>保存负荷 · IEC 解析土壤温度场（非有限元）</span><span>网格最高 {fixed(field.hottest)} °C</span></>
+                : <span>{temperatures.length ? '保存负荷 · 仅显示导体温度' : '未取得保存负荷温度 · 仅几何'}</span>} />
+          : <EmptyState icon="status/warning" title="该工况没有可绘制的已保存结果"
+              description={shown?.error?.message ?? saved?.error?.message ?? '记录中没有与该工况匹配的计算断面。'} />
         : <>
           {!computed && <EmptyState icon="status/warning" title="没有一个点算得出" description={reasons[0] ?? '方法没有给出结果。'} />}
           <SweepCurve points={sweep.points.map(point => ({ value: point.value, ampacity: point.ampacity_a ?? null }))} xLabel={`${sweep.label} ${sweep.unit}`} load={load} active={active} />
@@ -203,7 +209,7 @@ export function SweepView({ record }: { record: RunRecord }) {
           const message = row.error?.message ?? row.operating_error?.message;
           if (message) return <span title={message} className="inline-flex items-center gap-1 text-attention-ink"><Icon name="status/warning" />{row.error ? '算不出' : '无稳态解'}</span>;
           const available = Boolean(caseResults.get(row.case_id)?.artifacts[TEMPERATURE_FIELD]);
-          return <span className="flex flex-wrap items-center gap-1">{available ? '有场图' : '未发布'}
+          return <span className="flex flex-wrap items-center gap-1">{available ? '有土壤场图' : typeof row.hottest_conductor_c === 'number' && Number.isFinite(row.hottest_conductor_c) ? '有导体温度' : '无温度结果'}
             {row.within_limit === false && <span title="保存负荷超温限" className="inline-flex items-center gap-1 text-attention-ink"><Icon name="status/warning" />超温限</span>}
           </span>;
         } },

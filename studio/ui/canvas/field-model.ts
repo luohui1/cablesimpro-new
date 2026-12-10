@@ -5,6 +5,7 @@
 // Drawn from the grid alone, isotherms near a cable would be polygons. So the display evaluates the stated
 // model at every pixel, and before doing so compares it with every published node. If any node differs,
 // the display falls back to the published nodes with linear interpolation. No temperature is invented here.
+import type { SceneTemperature } from './scene';
 import { TEMPERATURE_FIELD, type DomainDocument, type RunRecord, type TemperatureField } from '@shared/types';
 
 export interface FieldSource { x: number; z: number; /** Soil resistivity × loss / 2π, in kelvin. */ k: number }
@@ -46,6 +47,25 @@ function traceOf(result: SavedCase | undefined) {
 
 export function fieldNotice(result: SavedCase | undefined): string {
   return traceOf(result)?.soil_view?.reason ?? '这条记录没有保存土壤温度场。';
+}
+
+/**
+ * Read the solver's canonical operating temperatures for the archived case.
+ * No rated values, live inputs, another case, or inferred temperatures are permitted.
+ */
+export function savedConductorTemperatures(result: SavedCase | undefined, document: DomainDocument): SceneTemperature[] {
+  if (result?.status !== 'succeeded' || !Array.isArray(result.results)) return [];
+  const placed = new Set(document.sections[0]?.placements.map(item => item.cable));
+  const entries = new Map<string, SceneTemperature>();
+  for (const item of result.results) {
+    if (typeof item !== 'object' || item === null) continue;
+    const row = item as Record<string, unknown>;
+    if (row.key !== 'conductor_temperature' || row.type !== 'quantity' || row.case !== 'operating'
+      || row.status !== 'available' || row.unit !== 'K' || typeof row.entity !== 'string'
+      || !placed.has(row.entity) || typeof row.value !== 'number' || !Number.isFinite(row.value) || row.value < 0) continue;
+    entries.set(row.entity, { id: row.entity, conductor_c: row.value - 273.15 });
+  }
+  return [...entries.values()];
 }
 
 export function fieldModel(record: RunRecord | undefined, caseId = 'main', document: DomainDocument | null | undefined = record?.document): FieldModel | null {

@@ -48,6 +48,15 @@ def test_short_circuit_capacity_agrees_with_the_catalogue(area):
     assert rows['metallic_sheath-adiabatic']['value'] / 1000 == pytest.approx(row['short_circuit_sheath'], rel=.06)
     # The constants come from the standard through the basis library, with the record that was used.
     assert rows['conductor-adiabatic']['basis_references'][0]['standard'].startswith('IEC 60949')
+    # Keep the plugin's log-time samples in the persisted product result.
+    curve = result['curve']
+    assert curve['schema'] == 'cablesim.short-circuit-curve/1'
+    assert curve['axis'] == 'log'
+    assert curve['times_s'][0] == .1 and curve['times_s'][-1] == 5
+    assert all(a < b for a, b in zip(curve['times_s'], curve['times_s'][1:]))
+    conductor = next(series for series in curve['series'] if series['row_id'] == rows['conductor-adiabatic']['id'])
+    assert conductor['values_a'][curve['times_s'].index(1)] == pytest.approx(rows['conductor-adiabatic']['value'])
+    assert all(a > b > 0 for a, b in zip(conductor['values_a'], conductor['values_a'][1:]))
 
 
 def test_material_without_a_declared_kind_gets_no_short_circuit_value():

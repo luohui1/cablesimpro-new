@@ -16,7 +16,8 @@ import { Icon } from '@/kit/icon';
 import { ApiError, api } from '@/state/api';
 import { useLibrary } from '@/state/queries';
 import { RatingFrame } from './frame';
-import { downloadAirReport, type AirLoadPoint, type AirRatingRecord, type AirSensitivityPoint } from '@shared/rating-print-report';
+import { AirBoundarySection } from './air-boundary-section';
+import { airOperatingSupported, downloadAirReport, type AirLoadPoint, type AirRatingRecord, type AirSensitivityPoint } from '@shared/rating-print-report';
 
 const numberValue = (value: string) => value.trim() === '' ? null : Number(value);
 const dateText = (value: string) => {
@@ -170,7 +171,7 @@ function AirComparison({ records, onRemove, onClear }: {
               <TableCell className="px-3 py-2 tabular-nums">{typeof load === 'number' ? `${load.toFixed(1)} A` : '—'}</TableCell>
               <TableCell className="px-3 py-2 tabular-nums">{rating.t4_air_k_m_w.toFixed(4)} K·m/W</TableCell>
               <TableCell className="px-3 py-2 tabular-nums">{rating.total_loss_w_m.toFixed(2)} W/m</TableCell>
-              <TableCell className="px-3 py-2 tabular-nums">{operating?.status === 'within_limit' && typeof operating.temperature_margin_k === 'number'
+              <TableCell className="px-3 py-2 tabular-nums">{airOperatingSupported(record) && operating?.status === 'within_limit' && typeof operating.temperature_margin_k === 'number'
                 ? `${operating.temperature_margin_k.toFixed(1)} K`
                 : operating?.status === 'above_limit' ? '负荷超限' : '—'}</TableCell>
               <TableCell className="px-3 py-2"><Button type="button" variant="ghost" size="sm" onClick={() => onRemove(record.id)}>移除</Button></TableCell>
@@ -241,7 +242,7 @@ function ResultView({ record, sensitivity, sensitivityPending, onRunSensitivity,
         <Button type="button" variant="outline" size="sm" onClick={onRunSensitivity} disabled={sensitivityPending || loadPending}>
           {sensitivityPending ? <><Icon name="status/pending" />正在逐点重算</> : '环境温度敏感性'}
         </Button>
-        <Button type="button" variant="outline" size="sm" onClick={onRunLoad} disabled={loadPending || sensitivityPending || !record.model.content_sha256}>
+        <Button type="button" variant="outline" size="sm" onClick={onRunLoad} disabled={loadPending || sensitivityPending || !record.model.content_sha256 || !airOperatingSupported(record)}>
           {loadPending ? <><Icon name="status/pending" />正在逐点重算</> : '负荷温升扫描'}
         </Button>
         <Button type="button" variant="outline" size="sm" onClick={() => downloadAirReport(record, sensitivity, loadSensitivity)} disabled={loadPending || sensitivityPending}>
@@ -255,12 +256,15 @@ function ResultView({ record, sensitivity, sensitivityPending, onRunSensitivity,
       <div className="mt-2 text-sm text-ink-2">导体温限 {rated.conductor_limit_c.toFixed(1)} °C · 环境 {rated.ambient_temperature_c.toFixed(1)} °C · 额定边界表面温度 {rated.surface_temperature_c.toFixed(1)} °C</div>
       {operating && <div className="mt-3 border-t border-line pt-3 text-sm">
         {operating.status === 'within_limit'
-          ? <span>保存负荷 {operating.current_a.toFixed(1)} A：导体温度约 {operating.conductor_temperature_c?.toFixed(1)} °C，温度裕度 {operating.temperature_margin_k?.toFixed(1)} K。</span>
+          ? airOperatingSupported(record) && typeof operating.conductor_temperature_c === 'number' && typeof operating.temperature_margin_k === 'number'
+            ? <span>保存负荷 {operating.current_a.toFixed(1)} A：导体温度约 {operating.conductor_temperature_c.toFixed(1)} °C，温度裕度 {operating.temperature_margin_k.toFixed(1)} K。</span>
+            : <span>此记录没有可用的负荷温度估算，请用当前方法重新计算。</span>
           : operating.status === 'above_limit'
             ? <span className="text-danger">保存负荷 {operating.current_a.toFixed(1)} A 超过该工况允许电流；未给出超限温度估算。</span>
             : <span>零负荷；仍可能存在介质损耗，本次未给出导体温度估算。</span>}
       </div>}
     </div>
+    <AirBoundarySection record={record} />
     <div className="grid grid-cols-2 gap-x-5 sm:grid-cols-3">
       {metric('外部空气热阻 T₄', rated.t4_air_k_m_w.toFixed(4), 'K·m/W')}
       {metric('内部热阻 T₁', rated.t1_k_m_w.toFixed(4), 'K·m/W')}
@@ -277,6 +281,7 @@ function ResultView({ record, sensitivity, sensitivityPending, onRunSensitivity,
     </div>
     {rated.history?.length ? <ConvergenceChart history={rated.history} /> : <p className="m-0 text-xs text-ink-2">历史记录未保存迭代点。</p>}
     {!record.model.content_sha256 && <p className="m-0 text-xs text-ink-2">历史记录缺少型号摘要；仍可查看和导出。重新计算基准工况后可扫描负荷。</p>}
+    {!airOperatingSupported(record) && <p className="m-0 text-xs text-ink-2">旧版负荷温升需要重新计算基准工况后再扫描。</p>}
     {loadSensitivity.length > 0 && <section className="grid gap-2">
       <LoadTemperatureChart rows={loadSensitivity} />
       {loadSensitivity.some(row => row.status === 'refused') && <div className="rounded-lg border border-line p-3 text-xs text-ink-2">
@@ -440,7 +445,7 @@ export function AirRatingPage() {
             source: source.slice(0, 900) + ` · 负荷温升扫描 ${current.toFixed(1)} A`,
           });
           const operating = made.result.operating;
-          if (operating?.status === 'within_limit' && typeof operating.conductor_temperature_c === 'number'
+          if (airOperatingSupported(made) && operating?.status === 'within_limit' && typeof operating.conductor_temperature_c === 'number'
               && Number.isFinite(operating.conductor_temperature_c)) {
             rows.push({ current_a: current, conductor_temperature_c: operating.conductor_temperature_c,
               temperature_margin_k: operating.temperature_margin_k ?? undefined, run_id: made.id, status: 'succeeded' });

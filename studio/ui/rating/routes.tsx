@@ -8,8 +8,9 @@ export function ratingRoutes<Parent extends AnyRoute>(parent: Parent) {
   const entry = createRoute({
     getParentRoute: () => parent,
     path: '/workbench',
-    validateSearch: (search: Record<string, unknown>): { model?: string; new?: true; list?: true } => ({
+    validateSearch: (search: Record<string, unknown>): { model?: string; layout?: string; new?: true; list?: true } => ({
       ...(typeof search.model === 'string' && search.model ? { model: search.model } : {}),
+      ...(typeof search.layout === 'string' && /^[a-z0-9_]{1,50}$/.test(search.layout) ? { layout: search.layout } : {}),
       ...(search.new === true || search.new === 'true' ? { new: true as const } : {}),
       ...(search.list === true || search.list === 'true' ? { list: true as const } : {}),
     }),
@@ -30,11 +31,16 @@ export function ratingRoutes<Parent extends AnyRoute>(parent: Parent) {
     path: '/emergency-rating',
     component: lazyRouteComponent(() => import('./emergency-rating-page'), 'EmergencyRatingPage'),
   });
+  const scenarios = createRoute({
+    getParentRoute: () => parent,
+    path: '/scenarios',
+    component: lazyRouteComponent(() => import('./scenario-index'), 'ScenarioIndex'),
+  });
   const project = createRoute({
     getParentRoute: () => parent,
     path: '/p/$projectId',
     validateSearch: validateProjectSearch,
     component: lazyRouteComponent(() => import('./project-page'), 'ProjectPage'),
   });
-  return [entry, air, periodic, emergency, project] as const;
+  return [entry, air, periodic, emergency, scenarios, project] as const;
 }

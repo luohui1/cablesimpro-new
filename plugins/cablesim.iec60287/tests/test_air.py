@@ -1,6 +1,8 @@
 from math import pi, sqrt
 
-from cablesim_iec60287.air import AirRating, calculate
+import pytest
+
+from cablesim_iec60287.air import AirRating, _solve_at_limit, calculate
 
 
 def example(*, solar=False):
@@ -89,3 +91,26 @@ def test_free_air_table_three_and_rating_balance_match_independent_substitution(
     )
     expected_current = sqrt(numerator / denominator)
     assert abs(rated["ampacity_a"] - expected_current) <= max(1e-7, expected_current * 1e-9)
+
+
+@pytest.mark.parametrize("solar", [False, True])
+def test_free_air_operating_temperature_inverts_forward_capacity(solar):
+    rating = example(solar=solar)
+    rated = calculate(rating)["rating"]["ampacity_a"]
+    previous = rating.ambient_temperature_c
+    for fraction in (0.05, 0.25, 0.5, 0.75, 0.9, 1.0):
+        current = fraction * rated
+        point = calculate(rating, current)["operating"]
+        temperature = point["conductor_temperature_c"]
+        assert point["status"] == "within_limit"
+        assert previous < temperature <= rating.max_conductor_temperature_c
+        assert point["temperature_margin_k"] == pytest.approx(rating.max_conductor_temperature_c - temperature)
+        # The returned upper bound carries the load; at higher loads the
+        # inverse reaches the nameplate temperature instead of ambient.
+        assert _solve_at_limit(rating, temperature)["ampacity_a"] >= current
+        if fraction >= 0.25:
+            assert _solve_at_limit(rating, temperature - 0.01)["ampacity_a"] < current
+        previous = temperature
+    assert previous == pytest.approx(rating.max_conductor_temperature_c, abs=0.01)
+    assert calculate(rating, rated + 1)["operating"]["status"] == "above_limit"
+    assert calculate(rating, 0)["operating"]["conductor_temperature_c"] is None

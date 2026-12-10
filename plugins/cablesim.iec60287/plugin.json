@@ -1,7 +1,7 @@
 {
   "schema": "cablesim.plugin/2",
   "id": "cablesim.iec60287",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "name": "IEC 60287 载流量",
   "description": "按声明适用边界计算 IEC 60287 地下稳态与空气敷设载流量，并提供 IEC 60853 给定阶跃响应的应急/周期温升子集；缺少数据或超出方法范围时明确拒算。",
   "icon": "assets/icon.svg",
@@ -3177,7 +3177,7 @@
       "solver": "local",
       "id": "air-rating",
       "title": "空气自由敷设稳态载流量（IEC 60287-1-1 / 2-1:2023）",
-      "method_version": "1.0.0",
+      "method_version": "1.0.1",
       "analysis": "steady",
       "input_schema": "cablesim.domain/1",
       "outputs": [
@@ -8231,8 +8231,8 @@
     },
     {
       "path": "src/cablesim_iec60287/air.py",
-      "sha256": "7064147de33555ff04072dde6bdd56ce3183601bee98920479ab91c447c6f136",
-      "size_bytes": 20186
+      "sha256": "c9fd7a5cf8a1628b90a35795bf80a2ff5bb26f89c66a8dda49cb5043ce80c9af",
+      "size_bytes": 21469
     },
     {
       "path": "src/cablesim_iec60287/armour.py",
@@ -8306,8 +8306,8 @@
     },
     {
       "path": "src/cablesim_iec60287/main.py",
-      "sha256": "170d6e28ac5d08e5db5c967322f0dc94ee267da1adb37b1ef1e4969dce6ddd58",
-      "size_bytes": 29326
+      "sha256": "3be02cc2ad93012aa1e3289018839c511618fa3a49767ab31cc105c60b616435",
+      "size_bytes": 29394
     },
     {
       "path": "src/cablesim_iec60287/method.py",

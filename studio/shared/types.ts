@@ -462,7 +462,15 @@ export interface RatingRow {
   verification_passed?: boolean | null; ac_resistance_ohm_m?: number | null; warnings?: string[]; error?: Issue;
 }
 export interface RatingCondition { id: string; layout: string; depth_m: number; ambient_temperature_c: number; soil_thermal_resistivity: number }
+export interface ShortCircuitCurve {
+  schema: 'cablesim.short-circuit-curve/1';
+  time_unit: 's'; current_unit: 'A'; axis: 'log';
+  times_s: number[];
+  selected_time_s?: number | null;
+  series: { row_id: string; title: string; model: 'adiabatic' | 'nonadiabatic'; values_a: (number | null)[]; statuses: string[] }[];
+}
 export interface ProductResult {
+  curve?: ShortCircuitCurve;
   kind: ResultKind;
   created: string;
   by: string;
