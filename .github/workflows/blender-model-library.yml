@@ -2,27 +2,6 @@ name: Blender cable model library
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - feature/blender-model-library
-    paths:
-      - '.github/workflows/blender-model-library.yml'
-      - 'studio/scripts/build_blender_library.py'
-      - 'studio/scripts/blender/**'
-      - 'studio/scripts/blender_model_common.py'
-      - 'studio/core/studio_core/geometry.py'
-      - 'plugins/cablesim.cable-geometry/**'
-  pull_request:
-    paths:
-      - '.github/workflows/blender-model-library.yml'
-      - 'studio/scripts/build_blender_library.py'
-      - 'studio/scripts/blender/**'
-      - 'studio/scripts/blender_model_common.py'
-      - 'studio/tests/test_blender_model_common.py'
-      - 'studio/core/studio_core/geometry.py'
-      - 'studio/host/library.ts'
-      - 'backend/kernel/catalogue_core/**'
-      - 'plugins/cablesim.cable-geometry/**'
 
 permissions:
   contents: read
@@ -54,7 +33,7 @@ jobs:
       - name: Install Blender
         run: |
           sudo apt-get update
-          sudo apt-get install --yes blender
+          sudo apt-get install --yes blender libegl1 libgl1 libxrender1
           blender --version
 
       - name: Install host dependencies
