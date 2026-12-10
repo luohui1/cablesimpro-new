@@ -95,6 +95,40 @@ async function assets() {
   writeFileSync(join(RESOURCES, 'brand', 'app.ico'), await pngToIco(pngs));
   writeFileSync(join(RESOURCES, 'brand', 'app-256.png'), pngs[pngs.length - 1]);
   console.log('icon sizes', sizes.join(' / '));
+
+  // Shown by the portable launcher while it unpacks the application, before Electron's own splash appears.
+  const width = 520, height = 320;
+  const logo = await sharp(svg, { density: 300 }).resize(96, 86, { fit: 'contain', background: { r: 255, g: 255, b: 255, alpha: 0 } }).png().toBuffer();
+  const text = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#ffffff"/>
+    <text x="260" y="205" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei UI, sans-serif" font-size="32" font-weight="600" fill="#12283a">Cable<tspan fill="#0064bc">Sim</tspan>Pro</text>
+    <text x="260" y="245" text-anchor="middle" font-family="Microsoft YaHei UI, Microsoft YaHei, sans-serif" font-size="14" fill="#4d6274">正在启动…</text></svg>`);
+  const { data, info } = await sharp(text).composite([{ input: logo, top: 72, left: 212 }]).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  writeFileSync(join(RESOURCES, 'brand', 'portable-splash.bmp'), bmp(data, info.width, info.height));
+}
+
+/** 24-bit bottom-up BMP from RGB rows (the portable launcher accepts only BMP). */
+function bmp(rgb, width, height) {
+  const row = Math.ceil((width * 3) / 4) * 4;
+  const out = Buffer.alloc(54 + row * height);
+  out.write('BM', 0, 'ascii');
+  out.writeUInt32LE(out.length, 2);
+  out.writeUInt32LE(54, 10);
+  out.writeUInt32LE(40, 14);
+  out.writeInt32LE(width, 18);
+  out.writeInt32LE(height, 22);
+  out.writeUInt16LE(1, 26);
+  out.writeUInt16LE(24, 28);
+  out.writeUInt32LE(row * height, 34);
+  for (let y = 0; y < height; y++) {
+    const target = 54 + (height - 1 - y) * row;
+    for (let x = 0; x < width; x++) {
+      const source = (y * width + x) * 3;
+      out[target + x * 3] = rgb[source + 2];
+      out[target + x * 3 + 1] = rgb[source + 1];
+      out[target + x * 3 + 2] = rgb[source];
+    }
+  }
+  return out;
 }
 
 // ---- pinned toolchain ---------------------------------------------------------------------------------------

@@ -71,7 +71,9 @@ function createSplash() {
   } catch { /* the splash still works without the mark */ }
   const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'splash.html'), 'utf8').replace('@MARK@', mark);
   splash.once('ready-to-show', () => splash?.show());
-  splash.on('closed', () => { splash = null; });
+  splash.on('closed', () => { log('[splash] closed'); splash = null; });
+  splash.webContents.on('render-process-gone', (_e, details) => log('[splash] renderer gone: ' + details.reason + ' ' + details.exitCode));
+  splash.webContents.on('did-fail-load', (_e, code, description) => log(`[splash] load failed ${code} ${description}`));
   void splash.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
 }
 
@@ -325,7 +327,9 @@ async function main() {
   }
 }
 
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => { log('[quit] all windows closed'); app.quit(); });
+app.on('render-process-gone', (_e, _contents, details) => log('[app] renderer gone: ' + details.reason));
+app.on('child-process-gone', (_e, details) => log(`[app] ${details.type} process gone: ${details.reason} ${details.exitCode}`));
 app.on('before-quit', event => {
   if (quitting || !host) return;
   event.preventDefault();

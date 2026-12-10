@@ -27,7 +27,12 @@ module.exports = {
     requestedExecutionLevel: 'asInvoker',
     signAndEditExecutable: true,
   },
-  portable: { artifactName: 'CableSimPro-Desktop-x64.exe', requestExecutionLevel: 'user' },
+  portable: {
+    artifactName: 'CableSimPro-Desktop-x64.exe',
+    requestExecutionLevel: 'user',
+    // Visible from the first second after a double-click, while the launcher unpacks the application.
+    splashImage: path.join(stage, 'resources', 'brand', 'portable-splash.bmp'),
+  },
   electronFuses: {
     runAsNode: false,
     enableCookieEncryption: true,
