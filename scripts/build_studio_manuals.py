@@ -115,7 +115,7 @@ def note(text, accent=BLUE):
     return t
 
 def bullets(items):
-    return [P("• " + x, "BodyManual") for x in items]
+    return [P("- " + x, "BodyManual") for x in items]
 
 def img_path(rel):
     p = ASSETS / rel
@@ -246,7 +246,7 @@ def cover(title, english, subtitle):
 
 def build_user():
     s = cover("用户使用手册","USER MANUAL",
-              "应用操作指南  /  登录与本机模式 · 型号设计 · 载流量研究 · Agent · 工程交付")
+              "应用操作指南  /  登录与本机模式 / 型号设计 / 载流量研究 / Agent / 工程交付")
 
     s += [
         H1("01  使用范围与工作主线"),
@@ -278,7 +278,7 @@ def build_user():
             "npm ci",
             "npm run build",
             "npm start",
-            "浏览器访问 http://127.0.0.1:8200/"
+            "Open http://127.0.0.1:8200/"
         ]),
         *bullets([
             "源码运行需要 Python 3.11+、Node.js 22.19+ 和 Git。",
@@ -415,7 +415,7 @@ def build_user():
 
 def build_technical():
     s = cover("技术手册","TECHNICAL MANUAL",
-              "技术实现说明  /  软件分层 · 数据契约 · 计算插件 · 方法范围 · 验证证据")
+              "技术实现说明  /  软件分层 / 数据契约 / 计算插件 / 方法范围 / 验证证据")
 
     s += [
         H1("01  产品技术定位与代码分层"),
