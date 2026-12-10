@@ -7,12 +7,12 @@ from . import CoreError, runner
 _building = Lock()
 
 
-def build(entry, reference_detail=False):
+def build(entry, reference_detail=False, length_m=.18):
     payload = entry['payload']
     cable = payload['cable_type']
     document = {'schema_version': 'cablesim.domain/1', 'materials': payload['materials'],
                 'cable_types': [cable], 'circuits': [], 'sections': []}
-    result = _build(document, 'product')
+    result = _build(document, 'product', length_m)
     if reference_detail:
         from .cad_detail import refine_prismatic_layers
         try:
@@ -51,9 +51,9 @@ def build_design_example():
             'content_sha256': runner.digest(document), 'step_sha256': sha256(model['step_text'].encode('utf-8')).hexdigest()}
 
 
-def _build(document, case_id):
+def _build(document, case_id, length_m=.18):
     case = {'case_id': case_id, 'input': document,
-            'parameters': {'cable_type_id': document['cable_types'][0]['id'], 'length_m': .18, 'include_exact': True}}
+            'parameters': {'cable_type_id': document['cable_types'][0]['id'], 'length_m': length_m, 'include_exact': True}}
     # Native CAD work is serialized; nothing substitutes for a refused model.
     with _building:
         result = runner.run('cablesim.cable-geometry', 'concentric-model', [case])
