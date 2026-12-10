@@ -58,7 +58,7 @@ def latest_entries(database: Path):
         source.close()
     try:
         rows = snapshot.execute("""
-            SELECT v.spec_id, v.number, v.entry
+            SELECT v.spec_id, v.number, v.content_sha256, v.entry
             FROM version AS v
             JOIN (SELECT spec_id, MAX(number) AS latest_number FROM version GROUP BY spec_id) AS latest
               ON latest.spec_id=v.spec_id AND latest.latest_number=v.number
@@ -67,10 +67,10 @@ def latest_entries(database: Path):
     finally:
         snapshot.close()
     entries = []
-    for spec_id, version, encoded in rows:
+    for spec_id, version, content_sha256, encoded in rows:
         entry = json.loads(encoded)
         if isinstance(entry, dict) and isinstance(entry.get("payload"), dict):
-            entry["id"], entry["version"] = spec_id, str(version)
+            entry["id"], entry["version"], entry["content_sha256"] = spec_id, str(version), content_sha256
             entries.append(entry)
     return entries
 
