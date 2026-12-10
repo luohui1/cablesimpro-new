@@ -6,6 +6,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { fieldModel, fieldNotice } from '@/canvas/field-model';
+import { buildScene } from '@/canvas/scene';
+import { SectionCanvas } from '@/canvas/section-canvas';
 import { SweepCurve } from '@/canvas/sweep-curve';
 import { Icon } from '@/kit/icon';
 import { TierMark, VerdictMark, type Tier } from '@/kit/marks';
@@ -14,7 +17,7 @@ import { DataTable } from '@/kit/workbench/data-table';
 import { Panel } from '@/kit/workbench/page';
 import { api } from '@/state/api';
 import { compact, fixed, KIND_NAMES } from '@shared/format';
-import type { Candidate, ProjectView, RunHeader, RunRecord } from '@shared/types';
+import { TEMPERATURE_FIELD, type Candidate, type DomainDocument, type ProjectView, type RunHeader, type RunRecord } from '@shared/types';
 import { messageOf } from './edit';
 import { FormDialog, NumberField, parseNumber, textOf } from './fields';
 import { EmptyState } from '@/kit/workbench/premise';
@@ -157,27 +160,52 @@ export function RunsDialog({ runs, shown, current, onOpen, onClose }: { runs: Ru
 
 export function SweepView({ record }: { record: RunRecord }) {
   const sweep = record.sweep as NonNullable<RunRecord['sweep']>;
-  const [active, setActive] = useState<number>();
+  const [active, setActive] = useState(0);
+  const [display, setDisplay] = useState<'curve' | 'field'>('curve');
   const loads = record.inputs.conditions.currents_a;
   // The saved load is drawn against the curve when the sweep leaves it alone and every circuit carries the same.
   const load = sweep.variable !== 'current_a' && loads.every(value => value === loads[0]) ? loads[0] : undefined;
   const rows = sweep.points.map((point, index) => ({ ...point, index }));
   const reasons = reasonsOf(sweep.points.map(point => point.error?.message ?? point.operating_error?.message));
   const computed = sweep.points.some(point => typeof point.ampacity_a === 'number');
-  return <div className="flex min-h-0 flex-1">
-    <Panel title={`${sweep.label}变化时的允许电流`} className="min-w-0 flex-1" bodyClassName="relative bg-canvas">
-      {!computed && <EmptyState icon="status/warning" title="没有一个点算得出" description={reasons[0] ?? '方法没有给出结果。'} />}
-      <SweepCurve points={sweep.points.map(point => ({ value: point.value, ampacity: point.ampacity_a ?? null }))} xLabel={`${sweep.label} ${sweep.unit}`} load={load} active={active} />
+  const shown = rows[active];
+  const caseResults = new Map(record.result.cases.map(result => [result.case_id, result]));
+  const saved = shown && caseResults.get(shown.case_id);
+  const document = (shown && record.request.cases.find(item => item.case_id === shown.case_id)?.input) as DomainDocument | undefined;
+  const field = display === 'field' ? fieldModel(record, shown?.case_id, document ?? null) : null;
+  const scene = display === 'field' && document?.sections?.[0] && document.cable_types?.[0] ? buildScene(document, undefined, undefined) : null;
+  const title = shown ? `${sweep.label} ${compact(shown.value)} ${sweep.unit}` : '未选工况';
+  return <div className="flex min-h-0 flex-1 flex-col overflow-auto lg:flex-row lg:overflow-hidden">
+    <Panel title={display === 'curve' ? `${sweep.label}变化时的允许电流` : `土壤温度场 · ${title}`} className="min-h-96 min-w-0 flex-1 lg:min-h-0"
+      bodyClassName="relative flex flex-col bg-canvas" tools={<ToggleGroup aria-label="工况结果视图" value={[display]} onValueChange={next => {
+        if (next[0] === 'curve' || next[0] === 'field') setDisplay(next[0]);
+      }}>
+        <ToggleGroupItem value="curve">载流量曲线</ToggleGroupItem>
+        <ToggleGroupItem value="field">土壤温度场</ToggleGroupItem>
+      </ToggleGroup>}>
+      {display === 'field'
+        ? field && scene
+          ? <SectionCanvas scene={scene} field={field} result={false} notice={null} edit={null}
+              status={<><span>保存负荷 · IEC 解析土壤温度场（非有限元）</span><span>网格最高 {fixed(field.hottest)} °C</span></>} />
+          : <EmptyState icon="status/warning" title="该工况没有可显示的土壤温度场"
+              description={shown?.error?.message ?? shown?.operating_error?.message ?? fieldNotice(saved)} />
+        : <>
+          {!computed && <EmptyState icon="status/warning" title="没有一个点算得出" description={reasons[0] ?? '方法没有给出结果。'} />}
+          <SweepCurve points={sweep.points.map(point => ({ value: point.value, ampacity: point.ampacity_a ?? null }))} xLabel={`${sweep.label} ${sweep.unit}`} load={load} active={active} />
+        </>}
     </Panel>
-    <Panel title={`${sweep.points.length} 个点`} className="w-112 flex-none border-l border-line">
-      <DataTable rowKey={row => row.case_id} rows={rows} selected={active === undefined ? undefined : rows[active]?.case_id} onSelect={row => setActive(row.index)} columns={[
+    <Panel title={`${sweep.points.length} 个工况 · 选一行查看`} className="w-full flex-none border-t border-line lg:w-112 lg:border-t-0 lg:border-l">
+      <DataTable rowKey={row => row.case_id} rows={rows} selected={shown?.case_id} onSelect={row => setActive(row.index)} columns={[
         { key: 'value', header: sweep.label, unit: sweep.unit, numeric: true, width: 'w-32', cell: row => compact(row.value) },
         { key: 'ampacity', header: '允许电流', unit: 'A', numeric: true, width: 'w-28', cell: row => <span className="font-medium">{fixed(row.ampacity_a)}</span> },
         { key: 'hottest', header: '最热导体', unit: '°C', numeric: true, width: 'w-28', cell: row => (row.operating_error ? '无稳态解' : fixed(row.hottest_conductor_c)) },
-        { key: 'note', header: '说明', cell: row => {
+        { key: 'note', header: '温度场 / 状态', cell: row => {
           const message = row.error?.message ?? row.operating_error?.message;
           if (message) return <span title={message} className="inline-flex items-center gap-1 text-attention-ink"><Icon name="status/warning" />{row.error ? '算不出' : '无稳态解'}</span>;
-          return row.within_limit === false ? <span className="inline-flex items-center gap-1 text-attention-ink"><Icon name="status/warning" />保存负荷超温限</span> : null;
+          const available = Boolean(caseResults.get(row.case_id)?.artifacts[TEMPERATURE_FIELD]);
+          return <span className="flex flex-wrap items-center gap-1">{available ? '有场图' : '未发布'}
+            {row.within_limit === false && <span title="保存负荷超温限" className="inline-flex items-center gap-1 text-attention-ink"><Icon name="status/warning" />超温限</span>}
+          </span>;
         } },
       ]} />
       <Reasons list={reasons} />

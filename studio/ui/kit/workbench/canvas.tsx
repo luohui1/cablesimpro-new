@@ -51,9 +51,9 @@ export function CanvasTool({ icon, label, ...props }: { icon: string; label: str
 }
 
 /** A layer that stays on or off: the temperature field, isotherms, dimensions. */
-export function CanvasLayer({ icon, label, pressed, onPressedChange }: { icon: string; label: string; pressed: boolean; onPressedChange?: (pressed: boolean) => void }) {
+export function CanvasLayer({ icon, label, pressed, onPressedChange, disabled }: { icon: string; label: string; pressed: boolean; disabled?: boolean; onPressedChange?: (pressed: boolean) => void }) {
   return <Tooltip>
-    <TooltipTrigger render={<Toolbar.Button render={<Toggle size="default" aria-label={label} pressed={pressed} onPressedChange={onPressedChange} />} />}>
+    <TooltipTrigger render={<Toolbar.Button disabled={disabled} render={<Toggle size="default" aria-label={label} pressed={pressed} onPressedChange={onPressedChange} />} />}>
       <Icon name={icon} />
     </TooltipTrigger>
     <TooltipContent side="bottom">{label}</TooltipContent>

@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { createApp } from '../host/server.ts';
-import type { ProjectView, RunRecord } from '../shared/types.ts';
+import { TEMPERATURE_FIELD, type ProjectView, type RunRecord } from '../shared/types.ts';
 import { probe } from './probe.ts';
 
 /** The cable the walk starts from: a public three-core 3×240 that comes with the software. */
@@ -176,7 +176,22 @@ export async function walkRating(browser: Browser, base: string, out: string, pr
     const sweep = (await view()).runs.find(run => run.kind === 'sweep')!;
     assert.equal(await page.locator('table tbody tr').count(), points, 'one row for each point of the sweep');
     await check('sweep');
-    assert.ok(sweep.id);
+    const sweepRecord = await get<RunRecord>(`/api/projects/${projectId()}/runs/${sweep.id}`);
+    const fieldCases = sweepRecord.result.cases.filter(item => item.artifacts[TEMPERATURE_FIELD]);
+    assert.equal(fieldCases.length, points, 'the three-core example saved a field for each sweep point');
+    assert.equal(new Set(fieldCases.map(item => item.artifact_digests[TEMPERATURE_FIELD])).size, points);
+    await page.getByRole('button', { name: '土壤温度场', exact: true }).click();
+    for (const index of [0, points - 1]) {
+      await page.locator('table tbody tr').nth(index).click();
+      await page.locator('[data-soil-field]').waitFor();
+      const row = sweepRecord.sweep!.points[index];
+      await page.getByRole('heading', { name: new RegExp(`^土壤温度场 · 土壤热阻率 ${row.value} `) }).waitFor();
+      await check(`sweep-field-${index}`);
+    }
+    await page.getByRole('button', { name: '温度场', exact: true }).click();
+    await page.locator('[data-soil-field]').waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: '温度场', exact: true }).click();
+    await page.locator('[data-soil-field]').waitFor();
 
     // 6. Choose a section for a target current.
     await action();
@@ -235,7 +250,12 @@ export async function walkRating(browser: Browser, base: string, out: string, pr
       const saved = await get<ProjectView>(`/api/projects/${id}`);
       const states = (await get<RunRecord>(`/api/projects/${id}/runs/${saved.runs[0].id}`)).summary!.operating!.cables;
       assert.equal(await page.locator('[data-cable]').count(), states.length, 'a cable is drawn for each state of the run');
-      if (label === 'trefoil') await page.getByRole('row', { name: /A 相/ }).waitFor();
+      if (label === 'trefoil') {
+        await page.getByRole('row', { name: /A 相/ }).waitFor();
+        assert.equal(await page.getByRole('button', { name: '温度场', exact: true }).isDisabled(), true);
+        assert.equal(await page.locator('[data-soil-field]').count(), 0);
+        await page.getByText(/不发布均匀土壤场/).waitFor();
+      }
       // The allowed current of several circuits is the one they have together: no margin is claimed beside it.
       if (label === 'row' || label === 'mixed') assert.equal(await page.getByText('余量').count(), 0, `${label}: a margin beside the allowed current of all circuits`);
       if (label === 'mixed') {

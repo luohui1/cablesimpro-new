@@ -5,7 +5,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { type InputSection } from '@/agent/preflight-input';
-import { fieldModel } from '@/canvas/field-model';
+import { fieldModel, fieldNotice } from '@/canvas/field-model';
 import { buildScene } from '@/canvas/scene';
 import { SectionCanvas } from '@/canvas/section-canvas';
 import { useView } from '@/canvas/view';
@@ -187,7 +187,7 @@ export function ProjectScreen({ projectId, runId, input, expectedRevision }: {
   else if (unknown) {
     body = <EmptyState icon="status/warning" title="没有这条运行记录" description="地址里的记录不在这个工程里。从页头的“运行记录”选一条，或回到现在。"
       action={<Button variant="outline" onClick={toNow}>回到现在</Button>} />;
-  } else if (readable && record.kind === 'sweep') body = <SweepView record={record} />;
+  } else if (readable && record.kind === 'sweep') body = <SweepView key={record.id} record={record} />;
   else if (readable) body = <SelectionView record={record} cable={view.parts.cable.id} adopting={history.busy} onAdopt={model => edited(applyEdit('cable.set', { model_id: model }))} />;
   else if (opened && !record && !loaded.error) body = <EmptyState icon="status/pending" title="正在读取运行记录" description="请稍等。" />;
   else {
@@ -212,7 +212,7 @@ export function ProjectScreen({ projectId, runId, input, expectedRevision }: {
     body = <div className="flex min-h-0 flex-1 flex-col overflow-auto lg:flex-row lg:overflow-hidden">
       <div className="flex min-h-96 min-w-0 flex-1 lg:min-h-0">
         {scene
-          ? <SectionCanvas scene={scene} field={field} result={drawsResult} notice={drawsResult && !field ? '这种敷设形式不发布土壤温度场' : null} status={status}
+          ? <SectionCanvas scene={scene} field={field} result={drawsResult} notice={drawsResult ? field ? null : fieldNotice(record?.result.cases.find(item => item.case_id === 'main')) : '没有可显示的温度场，请运行校核或打开已保存的运行记录。'} status={status}
             edit={(opened && !current) || !view.preview ? null : { depth: view.parts.installation.depth_m, spacing: view.preview.layout.spacing, circuitEdit, commit: fields => edited(applyEdit('installation.set', fields)) }} />
           : showSavedGeometry ? <EmptyState icon="status/warning" title="这条记录没有可显示的断面"
             description={loaded.error ? messageOf(loaded.error) : '未保存敷设断面，不用当前工程替代。'}
