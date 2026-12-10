@@ -51,6 +51,7 @@ jobs:
         run: |
           npm --prefix studio ci
           python scripts/prepare_plugin_environment.py cablesim.cable-geometry
+          .venv/bin/python -m py_compile studio/scripts/blender_model_common.py studio/scripts/build_blender_library.py studio/scripts/blender/build_cable_scene.py
           .venv/bin/python studio/tests/test_blender_model_common.py
 
       - name: Seed the product library
