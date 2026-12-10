@@ -92,6 +92,25 @@ npm run workspace -- restore --home ../.data/studio --source /path/to/snapshots/
 
 异常退出后的锁只能显式清理：`npm run workspace -- unlock --home PATH --confirm-unlock` 只处理本机已经退出的持有进程。若恢复恰好中断在目录替换期间，启动和普通解锁都会拒绝；使用 `npm run workspace -- recover-restore --home PATH --confirm-recover`，根据持久化记录回到原工作区，或核对新目录与原快照完全一致后完成恢复。状态不明确时保留全部目录并报告位置，不会静默创建空工作区。发行包对应使用 `start.sh workspace` / `start.cmd workspace` 前缀。
 
+## Blender 三维模型资产库
+
+Blender 资产库从产品库每个规格的**最新版本**批量生成。工程几何仍由封签的 `cablesim.cable-geometry`（CadQuery / OpenCASCADE）构造；Blender 只负责材质、场景组织、分层展示、预览渲染及 GLB 导出，不替代 STEP/B-Rep，也不参与载流量或有限元计算。
+
+先启动过一次 Cable Studio，确保 `CABLE_STUDIO_HOME/library.sqlite` 已完成随附型号库初始化；然后在已准备几何插件环境的 Python 中执行：
+
+```sh
+python scripts/prepare_plugin_environment.py cablesim.cable-geometry
+.venv/bin/python studio/scripts/build_blender_library.py \
+  --home .data/studio \
+  --output .data/studio/blender-model-library \
+  --blender blender \
+  --length 0.5
+```
+
+Windows 将 Python 路径换成 `.venv\\Scripts\\python.exe`，并将 `--blender` 指向 Blender 的 `blender.exe`。也可以设置 `CABLE_STUDIO_HOME`、`CABLE_STUDIO_PYTHON` 和 `BLENDER_BIN`。构建器通过 SQLite 只读快照读取型号，不改写产品库；默认处理每个规格的最新版本，包括草稿。输出目录包含每个成功规格的 `.blend`、`.glb`、三维预览、端面断面预览、源几何 JSON 和覆盖清单，旁边另生成 ZIP。单个规格被 CAD 内核拒绝时会记录失败并继续其他规格，不用虚构尺寸补模型。
+
+`--prepare-only` 只生成 Blender 输入 JSON，适合检查 CAD 覆盖；`--only <规格 ID>` 可单独重建一个规格，`--limit N` 可做小批量冒烟。清单会标出使用包络或未明确制造构造的层；这些模型可以用于结构查看，但不会被标成精确制造模型。
+
 ## 结构
 
 | 目录 | 内容 |
