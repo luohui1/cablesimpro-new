@@ -1,20 +1,20 @@
 // Shared workspace shell built with the existing shadcn Base Nova Sidebar in both modes.
 import { Link, Outlet, useRouter, useRouterState } from '@tanstack/react-router';
-import { ChevronDown, FilePlus2, FolderPlus, Moon, Plus, Settings2, Sun, Upload } from 'lucide-react';
-import { useEffect } from 'react';
+import { ChevronDown, FilePlus2, FolderPlus, Plus, Upload } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AccountDialog, type AccountSection } from '@/account/account-dialog';
+import { AccountAuthProvider } from '@/account/auth';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLink, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
 import { Toaster } from '@/components/ui/sonner';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { AgentIconScope, WorkspaceIcon } from '@/kit/icon';
 import { cn } from '@/lib/utils';
-import { useStatus } from '@/state/queries';
-import { useTheme } from '@/state/theme';
 import { AgentSide, WorkbenchSide } from '@/types/side';
 import { StudioBrand } from './brand';
+import { NavUser } from './nav-user';
 import { lastPlace, modeOf, remember, type Mode } from './modes';
 
 function CreateMenu({ mode }: { mode: Mode }) {
@@ -47,27 +47,18 @@ function CreateMenu({ mode }: { mode: Mode }) {
   </DropdownMenu>;
 }
 
-function LocalSettings({ agent }: { agent: boolean }) {
-  const { theme, toggle } = useTheme();
-  const status = useStatus();
-  return <Popover>
-    <PopoverTrigger render={<Button variant="ghost" className={cn('w-full justify-start group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0', agent && 'h-9 rounded-nav px-2 text-ink-2 hover:bg-hover hover:text-ink')} aria-label="本机用户" />}>
-      <WorkspaceIcon name="nav/settings" fallback={<Settings2 size={16} />} /><span className="group-data-[collapsible=icon]:hidden">本机用户</span>
-      <WorkspaceIcon name="action/chevron-down" className={cn('ml-auto group-data-[collapsible=icon]:hidden', !agent && 'size-3.5')} fallback={<ChevronDown className="ml-auto group-data-[collapsible=icon]:hidden" size={14} />} />
-    </PopoverTrigger>
-    <PopoverContent side="top" align="start">
-      <PopoverHeader><PopoverTitle>工作区设置</PopoverTitle></PopoverHeader>
-      <Button variant="ghost" className="justify-start" onClick={toggle}>{theme === 'light' ? <WorkspaceIcon name="nav/theme-dark" fallback={<Moon />} /> : <WorkspaceIcon name="nav/theme-light" fallback={<Sun />} />}
-        {theme === 'light' ? '切换深色' : '切换浅色'}
-      </Button>
-      <p className="m-0 px-2 text-sm text-ink-2">{status.data?.agent?.configured ? `Agent · ${status.data.agent.model ?? '已配置模型'}` : status.data ? 'Agent 模型未配置' : '模型状态未载入'}</p>
-    </PopoverContent>
-  </Popover>;
-}
-
-function WorkspaceFrame({ mode, path, onModeChange }: { mode: Mode; path: string; onModeChange: (mode: Mode) => void }) {
+function WorkspaceFrame({ mode, path, accountLink, onModeChange }: { mode: Mode; path: string; accountLink: boolean; onModeChange: (mode: Mode) => void }) {
+  const router = useRouter();
   const { setOpenMobile } = useSidebar();
+  const returnFocus = useRef<HTMLButtonElement>(null);
+  const [accountOpen, setAccountOpen] = useState(accountLink);
+  const [section, setSection] = useState<AccountSection>('account');
   useEffect(() => { setOpenMobile(false); }, [mode, setOpenMobile]);
+  useEffect(() => { if (accountLink) { setSection('account'); setAccountOpen(true); } }, [accountLink]);
+  const changeAccountOpen = (open: boolean) => {
+    setAccountOpen(open);
+    if (!open && accountLink) void router.navigate({ to: '/library', hash: '', replace: true });
+  };
   const agent = mode === 'agent';
   return <div className="flex h-full min-h-0 w-full">
     <Sidebar variant="inset" collapsible="icon" aria-label="工程侧栏" className={cn(agent ? 'w-70' : 'w-60', 'border-0 data-[collapsible=icon]:w-14')}>
@@ -93,9 +84,11 @@ function WorkspaceFrame({ mode, path, onModeChange }: { mode: Mode; path: string
       </SidebarContent>
       <SidebarFooter className={cn('gap-2 px-3 group-data-[collapsible=icon]:px-1', agent && 'group-data-[collapsible=icon]:px-2')}>
         <Separator />
-        <LocalSettings agent={agent} />
+        <NavUser active={accountOpen} triggerRef={returnFocus} onOpenSection={next => { setSection(next); setAccountOpen(true); }} />
       </SidebarFooter>
     </Sidebar>
+    <AccountDialog open={accountOpen} onOpenChange={changeAccountOpen} current={section} onSectionChange={setSection}
+      returnFocus={returnFocus} onLeaveForLogin={() => setOpenMobile(false)} />
     <SidebarInset aria-label={mode === 'agent' ? 'Agent' : '工作台'} className="md:my-2 md:mr-2 md:rounded-sheet">
       <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-line px-2 md:hidden">
         <SidebarTrigger />
@@ -111,9 +104,21 @@ function WorkspaceFrame({ mode, path, onModeChange }: { mode: Mode; path: string
 export function Shell() {
   const router = useRouter();
   const location = useRouterState({ select: state => state.location });
-  useEffect(() => remember(location.pathname, location.searchStr), [location.pathname, location.searchStr]);
+  useEffect(() => {
+    if (location.pathname !== '/auth/callback' && location.pathname !== '/login') remember(location.pathname, location.searchStr);
+  }, [location.pathname, location.searchStr]);
   const mode = modeOf(location.pathname);
-  return <AgentIconScope enabled={mode === 'agent'}><SidebarProvider>
-    <WorkspaceFrame path={location.pathname} mode={mode} onModeChange={next => { if (next !== mode) router.history.push(lastPlace(next)); }} />
-  </SidebarProvider></AgentIconScope>;
+  const switchMode = (next: Mode) => {
+    if (next === mode) return;
+    const remembered = lastPlace(next);
+    const page = remembered.split(/[?#]/, 1)[0];
+    router.history.push(page === '/auth/callback' || page === '/login' ? '/library' : remembered);
+  };
+  const authScreen = location.pathname === '/' || location.pathname === '/login' || location.pathname === '/auth/callback';
+  return <AccountAuthProvider>{authScreen
+    ? <div className="flex h-dvh min-h-0 w-full flex-col bg-canvas"><Outlet /><Toaster position="top-right" /></div>
+    : <AgentIconScope enabled={mode === 'agent'}><SidebarProvider>
+        <WorkspaceFrame path={location.pathname} mode={mode} accountLink={location.pathname === '/library' && location.hash === 'account'} onModeChange={switchMode} />
+      </SidebarProvider></AgentIconScope>}
+  </AccountAuthProvider>;
 }

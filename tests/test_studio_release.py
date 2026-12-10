@@ -93,6 +93,13 @@ def test_runtime_environment_binds_paths_and_keeps_only_explicit_model_credentia
         "CABLE_STUDIO_MODEL_API_KEY": "test-key", "CABLE_STUDIO_MODEL_ID": "chosen-model",
         "DEEPSEEK_API_KEY": "second-test-key", "UNRELATED_PROVIDER_KEY": "not-forwarded",
         "HTTPS_PROXY": "http://proxy:8080", "LD_LIBRARY_PATH": "/donor/libs",
+        "CABLESIM_CONTROL_PLANE_URL": "https://control.example/api",
+        "CABLESIM_OIDC_ISSUER": "https://auth.example",
+        "CABLESIM_OIDC_CLIENT_ID": "workbench",
+        "CABLESIM_OIDC_AUDIENCE": "workbench",
+        "CABLESIM_OIDC_SCOPE": "openid profile",
+        "CABLESIM_OIDC_REDIRECT_URI": "http://127.0.0.1:8300/auth/callback",
+        "CABLESIM_OIDC_CLIENT_SECRET": "never-forward",
     })
     assert environment["CABLE_STUDIO_HOME"] == str(home)
     assert environment["CABLE_STUDIO_PORT"] == "8300"
@@ -101,6 +108,10 @@ def test_runtime_environment_binds_paths_and_keeps_only_explicit_model_credentia
     assert environment["DEEPSEEK_API_KEY"] == "second-test-key"
     assert environment["HTTPS_PROXY"] == "http://proxy:8080"
     assert environment["PIP_NO_INDEX"] == "1"
+    assert support.ACCOUNT_ENVIRONMENT <= environment.keys()
+    assert environment["CABLESIM_CONTROL_PLANE_URL"] == "https://control.example/api"
+    assert environment["CABLESIM_OIDC_REDIRECT_URI"] == "http://127.0.0.1:8300/auth/callback"
+    assert "CABLESIM_OIDC_CLIENT_SECRET" not in environment
     assert not {"NODE_OPTIONS", "NODE_PATH", "PYTHONHOME", "CABLESIM_DB", "UNRELATED_PROVIDER_KEY", "LD_LIBRARY_PATH"} & environment.keys()
     with pytest.raises(RuntimeError, match="端口"):
         support.runtime_environment(root, home, 0)

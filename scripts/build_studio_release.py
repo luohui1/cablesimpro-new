@@ -22,7 +22,8 @@ from scripts.studio_release_support import ENTRY, FORMAT, MAINTENANCE, METADATA,
 SOURCE_ROOTS = {"backend", "cablesim_sdk", "plugin-spec", "plugins"}
 SUPPORT = ("run_studio_release.py", "studio_release_support.py", "release_support.py", "release_python_runtime.py",
            "python_runtime.lock.json", "release_node_runtime.py", "node_runtime.lock.json", "release_python.sh")
-DATA_PREFIXES = ("studio/core/", "studio/skills/")
+DATA_PREFIXES = ("studio/core/", "studio/skills/", "studio/docs/")
+LEGACY_MAINTENANCE = {"studio/scripts/legacy_migration.py", "studio/scripts/legacy_project.py"}
 
 
 def studio_sources(root: Path, *, evidence_files: list[str] | None = None) -> tuple[list[str], set[str]]:
@@ -39,6 +40,7 @@ def studio_sources(root: Path, *, evidence_files: list[str] | None = None) -> tu
                  (name.split("/")[0] in SOURCE_ROOTS or name.startswith(DATA_PREFIXES)
                   or name.startswith("studio/host/") and name.endswith(".json")))
     names.update("scripts/" + name for name in SUPPORT)
+    names.update(LEGACY_MAINTENANCE & tracked)
     names.add("studio/README.md")
     names.add("design/tokens.css")
     for name in evidence_files or []:

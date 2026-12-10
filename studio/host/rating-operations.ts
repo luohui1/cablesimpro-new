@@ -45,6 +45,7 @@ type PeriodicRatingRecord = {
   id: string; created: string;
   run: Record<string, unknown>; case: Record<string, any>;
   input: Record<string, unknown>; result: Record<string, any>;
+  assessment?: { ambient_temperature_c: number; conductor_limit_c: number; source: string };
 };
 const periodicRoot = (home: string) => join(home, 'periodic-ratings');
 function listPeriodicRatings(home: string): PeriodicRatingRecord[] {
@@ -187,6 +188,9 @@ export function ratingOperations(studio: Studio): Operation[] {
         }), { minItems: 1, maxItems: 100 }),
         response_source: str({ minLength: 1, maxLength: 1000, description: '阶跃响应的计算、试验或厂家资料来源' }),
         source: str({ minLength: 1, maxLength: 1000, description: '回路、参考电流、材料电阻比和负荷周期的来源' }),
+        ambient_temperature_c: num({ minimum: -20, maximum: 80, description: '阶跃响应基准环境温度，°C；用于周期峰值绝对温度评估，不参与插件温升计算' }),
+        conductor_limit_c: num({ exclusiveMinimum: -20, maximum: 250, description: '电缆导体允许温度上限，°C；须与型号和绝缘材料一致' }),
+        temperature_limit_source: str({ minLength: 1, maxLength: 1000, description: '导体温限的型号、标准或项目来源' }),
       }),
       description: '对用户提供且可追溯的单位阶跃温升响应进行周期线性叠加，输出周期稳态峰值和分段峰值。响应必须从(0 s, 0 K)开始并达到声明稳态温升；不自动生成热网络，不输出周期载流量或过负荷许可。',
       execute: async (params: {
@@ -195,9 +199,17 @@ export function ratingOperations(studio: Studio): Operation[] {
         rated_response: { time_s: number; rise_k: number }[];
         load_cycle: { duration_s: number; current_a: number }[];
         response_source: string; source: string;
+        ambient_temperature_c: number; conductor_limit_c: number; temperature_limit_source: string;
       }): Promise<PeriodicRatingRecord> => {
+        if (!Number.isFinite(params.ambient_temperature_c) || params.ambient_temperature_c < -20 || params.ambient_temperature_c > 80
+            || !Number.isFinite(params.conductor_limit_c) || params.conductor_limit_c <= params.ambient_temperature_c
+            || params.conductor_limit_c > 250 || !params.temperature_limit_source.trim()) {
+          throw new StudioError({ code: 'PERIODIC_TEMPERATURE_LIMIT_INVALID', message: '环境温度、导体温限或温限来源无效；必须满足环境温度低于导体温限并提供可追溯来源。' }, 422);
+        }
+        const { ambient_temperature_c, conductor_limit_c, temperature_limit_source, ...calculation } = params;
         const input = {
-          schema_version: 'cablesim.iec60853-periodic/1', ...params,
+          schema_version: 'cablesim.iec60853-periodic/1', ...calculation,
+          scope: 'thermally_isolated_circuit',
           rated_response: params.rated_response.map(row => ({ ...row })),
           load_cycle: params.load_cycle.map(row => ({ ...row })),
           response_source: params.response_source.trim(), source: params.source.trim(),
@@ -207,12 +219,58 @@ export function ratingOperations(studio: Studio): Operation[] {
           const error = computed.case?.error ?? { code: 'PERIODIC_RATING_FAILED', message: '周期响应计算失败；未保存结果。' };
           throw new StudioError({ code: error.code ?? 'PERIODIC_RATING_FAILED', message: error.message ?? '周期响应计算失败。', ...(error.path ? { path: error.path } : {}) }, 422);
         }
-        if (!computed.result || !Number.isFinite(computed.result.peak_temperature_rise_k)) {
-          throw new StudioError({ code: 'PERIODIC_ARTIFACT_MISSING', message: '插件未返回有效的周期温升工件；未保存结果。' }, 500);
+        const curve = computed.result?.cycle_temperature_curve;
+        const period = computed.result?.period_s;
+        const boundaryGap = computed.result?.cycle_boundary_difference_k;
+        const segmentPeaks = computed.result?.segment_peaks;
+        const expectedPeriod = params.load_cycle.reduce((sum, row) => sum + row.duration_s, 0);
+        const temperatureTolerance = 1e-7 * Math.max(params.steady_joule_rise_k, 1);
+        const curvePeak = Array.isArray(curve) && curve.length
+          ? Math.max(...curve.map((row: any) => row?.temperature_rise_k)) : Number.NaN;
+        const measuredBoundaryGap = Array.isArray(curve) && curve.length >= 2
+          ? Math.abs(curve[0]?.temperature_rise_k - curve[curve.length - 1]?.temperature_rise_k) : Number.NaN;
+        let segmentOffset = 0;
+        const segmentPeaksValid = Array.isArray(segmentPeaks) && segmentPeaks.length === params.load_cycle.length
+          && segmentPeaks.every((row: any, index: number) => {
+            const expected = params.load_cycle[index];
+            const start = segmentOffset;
+            segmentOffset += expected.duration_s;
+            return row?.segment === index + 1
+              && row?.duration_s === expected.duration_s
+              && row?.current_a === expected.current_a
+              && Number.isFinite(row?.peak_time_in_cycle_s)
+              && row.peak_time_in_cycle_s >= start - 1e-9
+              && row.peak_time_in_cycle_s <= segmentOffset + 1e-9
+              && Number.isFinite(row?.temperature_rise_k)
+              && row.temperature_rise_k >= 0
+              && row.temperature_rise_k <= curvePeak + temperatureTolerance;
+          });
+        if (!computed.result || computed.result.periodic_steady_state !== true
+            || computed.result.engineering_approval !== false
+            || !Number.isInteger(computed.result.converged_cycles) || computed.result.converged_cycles < 1
+            || !Number.isFinite(computed.result.peak_temperature_rise_k)
+            || !Number.isFinite(computed.result.peak_time_in_cycle_s)
+            || computed.result.peak_time_in_cycle_s < 0 || computed.result.peak_time_in_cycle_s > expectedPeriod
+            || !Number.isFinite(period) || period <= 0 || Math.abs(period - expectedPeriod) > 1e-9 * Math.max(period, 1)
+            || !Array.isArray(curve) || curve.length < 2 || curve[0]?.time_s !== 0 || curve[curve.length - 1]?.time_s !== period
+            || curve.some((row: any, index: number) => !Number.isFinite(row?.time_s)
+              || !Number.isFinite(row?.temperature_rise_k) || row.temperature_rise_k < 0
+              || index > 0 && row.time_s <= curve[index - 1].time_s)
+            || !Number.isFinite(curvePeak)
+            || Math.abs(curvePeak - computed.result.peak_temperature_rise_k) > temperatureTolerance
+            || !Number.isFinite(boundaryGap) || boundaryGap < 0
+            || !Number.isFinite(measuredBoundaryGap) || Math.abs(boundaryGap - measuredBoundaryGap) > temperatureTolerance
+            || boundaryGap > temperatureTolerance || !segmentPeaksValid) {
+          throw new StudioError({ code: 'PERIODIC_ARTIFACT_INVALID', message: '插件周期工件的时间曲线、峰值、周期闭合或分段极值不一致；未保存结果。' }, 500);
         }
         return savePeriodicRating(studio.home, {
           schema: 'cablesim.studio.periodic-rating-run/1',
           run: computed.run, case: computed.case, input: computed.input, result: computed.result,
+          assessment: {
+            ambient_temperature_c,
+            conductor_limit_c,
+            source: temperature_limit_source.trim(),
+          },
         });
       } },
 

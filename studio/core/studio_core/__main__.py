@@ -12,6 +12,7 @@ import threading
 from backend.kernel.catalogue_core import mainstream, mainstream_lv, mainstream_lv_mixed, mainstream_mv_pilot
 
 from . import CoreError
+from . import calculation_export, fem_plan
 from . import catalogue, correction, designation, geometry, layouts, library, methods, product, proposal, rating_preflight, scene, specification, structure, study, tables, air_rating, periodic_rating, emergency_rating
 
 _library_lock = threading.Lock()
@@ -87,6 +88,7 @@ HANDLERS = {
     'product.validate_component_revision': _validate_component_product,
     'cad.example.geometry': geometry.build_design_example,
     'specification.render': specification.render,
+    'report.download': calculation_export.render,
     'layouts.list': _layouts,
     'methods.list': methods.catalogue,
     'scene.preview': lambda scene: study.preview(scene),
@@ -95,6 +97,7 @@ HANDLERS = {
     'periodic-rating.run': periodic_rating.run,
     'emergency-rating.run': emergency_rating.run,
     'study.preflight': rating_preflight.preflight,
+    'fem-plan.prepare': fem_plan.prepare,
     'study.sweep': lambda scene, variable, values: study.sweep(scene, variable, values),
     'study.select': lambda scene, candidates, target_current_a: study.select(scene, candidates, target_current_a),
     'sweeps.list': lambda: study.SWEEPS,

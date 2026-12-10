@@ -14,10 +14,12 @@ import { MAINSTREAM_PACKS, type Library, type MainstreamSeriesSeed } from './lib
 import { productOperations } from './products.ts';
 import { componentOperations } from './component-library.ts';
 import { renderReport } from './report.ts';
+import { calculationDownload, type CalculationFormat, type CalculationMetadata } from './calculation-download.ts';
 import { inputsDigest, type Store } from './store.ts';
 import { attachTypeCards } from './type-cards.ts';
 import { typeOperations } from './type-operations.ts';
 import { ratingOperations } from './rating-operations.ts';
+import { femPlanOperation } from './fem-plan-operation.ts';
 import { designCadOperation } from './cad-examples.ts';
 import { visualizationOperations } from './agent-visualization.ts';
 import { runComparisonCad } from './run-comparison-cad.ts';
@@ -136,7 +138,7 @@ export class Studio {
     for (const operation of this.agentOperations()) {
       if (operation.kind === 'write' && !operation.review && !operation.plan) throw new Error(`操作 ${operation.id} 是写操作，但没有审阅说明。`);
     }
-    for (const operation of [...ratingOperations(this), designCadOperation(this)]) this.operations.set(operation.id, operation);
+    for (const operation of [...ratingOperations(this), designCadOperation(this), femPlanOperation(this)]) this.operations.set(operation.id, operation);
   }
 
   /** An empty product library starts with the structures that come with the software. */
@@ -724,6 +726,13 @@ export class Studio {
         card: (params: { project: string }, result: { run: string; url: string }): CardRef => ({ kind: 'file', url: result.url, type: 'html',
           title: `计算书 · ${store.run(params.project, result.run).title}`, href: `/p/${params.project}?run=${result.run}` }),
         notes: () => ['计算书已保存，可打印，浏览器里可另存为 PDF'] },
+      { id: 'report.download', title: '下载保存计算的交付物', kind: 'read', human_only: true,
+        description: '从保存运行直接生成未签发的 PDF 工程计算书、CSV、XLSX 或含原始记录与 HTML 的追溯 ZIP。不会运行求解器或更改工程。',
+        parameters: obj({ project, run: str(), format: oneOf(['pdf', 'csv', 'xlsx', 'zip']),
+          metadata: opt(obj({ organization: opt(str({ maxLength: 120 })), document_number: opt(str({ maxLength: 120 })),
+            revision: opt(str({ maxLength: 120 })) })) }),
+        execute: async (params: { project: string; run: string; format: CalculationFormat; metadata?: CalculationMetadata }) =>
+          calculationDownload(this.core, store.run(params.project, params.run), params.format, params.metadata) },
       { id: 'workbench.open', tool: 'open_in_workbench', title: '在工作台打开', kind: 'read',
         description: '让工程师在工作台打开固定页面（型号库、导入、运行记录索引、交付文件、计算方法、CAD 样例入口）或存在的对象（系列、规格、工程、运行记录）。工程对话只支持本工程或其运行，以及型号库、计算方法和 CAD 样例入口。结果是可点击按钮；不接受任意地址。',
         parameters: obj({

@@ -510,7 +510,7 @@ export function AirRatingPage() {
             <div><h2 className="m-0 text-base font-semibold">输入来源</h2><p className="mt-1 text-sm text-ink-2">记录 ks/kp、接地方式、敷设几何、环境温度和日照参数的依据。</p></div>
             <div className="grid gap-2"><Label htmlFor="air-source">参数及工况来源</Label><Input id="air-source" value={source} onChange={event => setSource(event.target.value)} placeholder="厂家资料、现场测量、标准表格或设计条件编号" /></div>
             <div className="flex flex-wrap items-center gap-3">
-              <Button type="submit" disabled={busy}>{mutation.isPending ? <><Icon name="status/pending" />正在计算</> : <><Icon name="action/play" />运行 IEC 空气载流量</>}</Button>
+              <Button type="submit" disabled={busy}>{mutation.isPending ? <><Icon name="status/pending" />正在计算</> : <><Icon name="run/run" />运行 IEC 空气载流量</>}</Button>
               <span className="text-xs text-ink-2">运行记录不可修改；未通过输入边界时明确拒算。</span>
             </div>
           </section>

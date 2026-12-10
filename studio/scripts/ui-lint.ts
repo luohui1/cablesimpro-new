@@ -54,6 +54,14 @@ function bracketValues(source: string): string[] {
 
 const RULES: Rule[] = [
   {
+    id: 'missing-icon',
+    text: 'Icon 的静态名称必须对应设计库里的 SVG；WorkspaceIcon 允许显式回退',
+    applies: file => file.endsWith('.tsx'),
+    find: source => [...source.matchAll(/<Icon\s+name\s*=\s*["']([\w-]+\/[\w-]+)["']/g)]
+      .map(match => match[1])
+      .filter(name => !existsSync(join(root, '..', 'design', 'icons', `${name}.svg`))),
+  },
+  {
     id: 'colour',
     text: '颜色只在主题里定义：不写色值，不用 Tailwind 自带色板，不用变量绕开主题',
     applies: file => !inTheme(file),

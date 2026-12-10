@@ -26,6 +26,28 @@ npm start         # http://127.0.0.1:8200/ ，只监听本机；首页是工作�
 
 密钥只从环境变量读取，不写入磁盘（会话文件、日志里都没有）。没有配置模型时 Agent 模式显示“模型未配置”，工作台照常可用。
 
+### 云账号与超算
+
+打开程序根地址时，启动动画等待全屏登录页就绪再淡出。登录页使用 shadcn/ui Base UI 的官方 `login-03`，左下角「我的」使用官方 `sidebar-13`（侧栏弹窗）；保留组件结构，替换了品牌、文案和真实账号连接。
+不登录可直接点「进入本机工作台」。已打开的工程链接不另行跳转登录，普通本地计算不依赖账号。
+
+
+Studio 的「我的」复用已有登录服务和控制面。未配置时仍可用本地工作台；不会生成示例账号、额度或超算结果。
+开发或独立安装时，把以下公开配置传给 Studio 宿主，不要配置客户端密钥：
+
+| 变量 | 用途 |
+| --- | --- |
+| `CABLESIM_CONTROL_PLANE_URL` | 已部署控制面 API 根地址，如 `https://control.example.com/api` |
+| `CABLESIM_OIDC_ISSUER` | 已登记的 OIDC issuer，使用 HTTPS |
+| `CABLESIM_OIDC_CLIENT_ID` / `CABLESIM_OIDC_AUDIENCE` | 公共客户端 ID 与访问令牌受众 |
+| `CABLESIM_OIDC_SCOPE` | 默认 `openid profile email offline_access` |
+| `CABLESIM_OIDC_REDIRECT_URI` | 与实际浏览器地址及身份服务登记**完全一致**的回调，如 `http://127.0.0.1:8100/auth/callback` |
+
+发行版启动端口用 `--port` 指定；源码版用 `CABLE_STUDIO_PORT`。启动器只监听本机，回调地址不得使用宿主未监听的端口。账号只由管理员在控制中心创建；Studio 不内置密码、客户端密钥或服务端凭据。用户需从「我的」主动登录后查看状态与额度。
+
+Linux 联网试用包运行 `./start-studio-trial.sh --connect-cloud` 时启用已登记的 8100 回调；浏览器应使用终端打印的 `127.0.0.1` 地址。如果 8100 被占用，先停止当前工作台，或使用 `TRIAL_PORT=8040`。不带该开关，按本地试用方式启动；未注入云配置时不会访问远程服务。
+
+
 ### 独立发行包
 
 `scripts/build_studio_release.py` 打包 Cable Studio 自身的界面、宿主、计算核心和维护命令。包内包含锁定的 Node.js、CPython、生产 Node 依赖和 Python wheelhouse；保留核心实际依赖的 `backend/kernel/catalogue_core/` 及封签公共源码。方法页引用且本机存在的证据文件也随包保存，打包只读取文件，不执行其中的测试或求解器。构建时用随包 Node 实际打开 SQLite，并在离线安装环境中加载 Python 核心，任一步失败都不生成成品包。

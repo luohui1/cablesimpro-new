@@ -1,11 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { reportFailure } from '@/components/notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -13,22 +11,35 @@ import { PageHeader } from '@/kit/workbench/page';
 import { EmptyState } from '@/kit/workbench/premise';
 import { Icon } from '@/kit/icon';
 import { ApiError, api } from '@/state/api';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { parseFemRatingImport, readFemRatingFile } from '@shared/fem-rating-import';
+import { downloadEmergencyReport, secondsText, type EmergencyCurvePoint, type EmergencyRatingRecord } from '@shared/rating-print-report';
 import { RatingFrame } from './frame';
-import { downloadEmergencyReport, type EmergencyCurvePoint, type EmergencyRatingRecord, secondsText } from '@shared/rating-print-report';
 
 type ResponsePoint = { time_s: string; rise_k: string };
-
 const numeric = (value: string) => value.trim() === '' ? null : Number(value);
 const dateText = (value: string) => {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 };
+function sameEmergencyThermalReference(a: EmergencyRatingRecord, b: EmergencyRatingRecord) {
+  return a.input.circuit_id === b.input.circuit_id
+    && a.input.reference_current_a === b.input.reference_current_a
+    && a.input.initial_current_a === b.input.initial_current_a
+    && a.input.initial_to_reference_resistance_ratio === b.input.initial_to_reference_resistance_ratio
+    && a.input.steady_joule_rise_k === b.input.steady_joule_rise_k
+    && JSON.stringify(a.input.rated_response) === JSON.stringify(b.input.rated_response)
+    && a.input.response_source === b.input.response_source
+    && a.input.source === b.input.source
+    && a.run.plugin_version === b.run.plugin_version
+    && a.run.method_version === b.run.method_version;
+}
 
 function NumberField({ id, label, unit, value, onChange, placeholder }: {
   id: string; label: string; unit: string; value: string; onChange: (value: string) => void; placeholder?: string;
 }) {
-  return <div className="grid min-w-0 flex-1 gap-2">
+  return <div className="grid gap-2">
     <Label htmlFor={id}>{label} <span className="font-normal text-ink-2">({unit})</span></Label>
     <Input id={id} type="number" inputMode="decimal" step="any" value={value}
       placeholder={placeholder ?? '请输入'} onChange={event => onChange(event.target.value)} />
@@ -103,8 +114,8 @@ function EmergencyStepResponseChart({ rows }: { rows: EmergencyRatingRecord['inp
 
 function EmergencySummary({ record }: { record: EmergencyRatingRecord }) {
   const result = record.result, duration = result.duration;
-  const curve = result.current_curve ?? [];
-  const headline = curve[0];
+  const headline = result.current_curve?.[0];
+  const overload = record.input.overload_current_a;
   return <section className="grid min-w-0 gap-4">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div><h2 className="m-0 text-base font-semibold">应急电流校核结果</h2><p className="mt-1 text-sm text-ink-2">{record.input.circuit_id} · {dateText(record.created)}</p></div>
@@ -115,8 +126,9 @@ function EmergencySummary({ record }: { record: EmergencyRatingRecord }) {
     </div>
     <div className="rounded-xl border border-line bg-surface p-4">
       <div className="text-sm text-ink-2">首个已提供响应节点的允许应急电流</div>
-      <div className="mt-1 text-4xl font-semibold tabular-nums">{headline.permissible_current_a.toFixed(1)} <span className="text-lg font-normal text-ink-2">A</span></div>
-      <div className="mt-2 text-sm text-ink-2">{secondsText(headline.time_s)} · 参考电流 {record.input.reference_current_a.toFixed(1)} A · 额定温升 {headline.rated_rise_k.toFixed(2)} K</div>
+      <div className="mt-1 text-4xl font-semibold tabular-nums">{headline?.permissible_current_a.toFixed(1) ?? '—'} <span className="text-lg font-normal text-ink-2">A</span></div>
+      <div className="mt-2 text-sm text-ink-2">{headline ? secondsText(headline.time_s) : '历史记录未保存电流曲线'} · 参考电流 {record.input.reference_current_a.toFixed(1)} A · 额定温升 {headline?.rated_rise_k.toFixed(2) ?? '—'} K</div>
+      {headline && typeof overload === 'number' && <div className="mt-2 text-sm text-ink-2">待校核 {overload.toFixed(1)} A · 首节点电流裕度 {(headline.permissible_current_a - overload).toFixed(1)} A</div>}
     </div>
     {duration && <div className="rounded-lg border border-line p-3">
       <h3 className="m-0 text-sm font-semibold">应急持续时间判断</h3>
@@ -127,29 +139,32 @@ function EmergencySummary({ record }: { record: EmergencyRatingRecord }) {
           : <p className="mt-2 mb-0 text-sm text-ink-2">在已提供响应范围内未达到阈值；只记录观察范围 {secondsText(duration.observed_duration_s ?? 0)}，不对响应尾部外推。</p>}
     </div>}
     <EmergencyStepResponseChart rows={record.input.rated_response} />
-    {!curve.length && <p className="m-0 text-xs text-ink-2">历史记录未保存电流曲线。</p>}
-    <EmergencyCurve rows={curve} />
+    <EmergencyCurve rows={result.current_curve ?? []} />
     <div className="overflow-x-auto rounded-lg border border-line">
       <Table className="w-full min-w-105 text-sm">
-        <TableHeader className="bg-subtle/60 text-left text-xs text-ink-2"><TableRow><TableHead className="px-3 py-2">时间</TableHead><TableHead className="px-3 py-2">额定温升</TableHead><TableHead className="px-3 py-2">允许应急电流</TableHead></TableRow></TableHeader>
-        <TableBody>{curve.map(row => <TableRow key={row.time_s} className="border-t border-line">
+        <TableHeader className="bg-subtle/60 text-left text-xs text-ink-2"><TableRow><TableHead className="px-3 py-2">时间</TableHead><TableHead className="px-3 py-2">额定温升</TableHead><TableHead className="px-3 py-2">允许应急电流</TableHead>{typeof overload === 'number' && <><TableHead className="px-3 py-2">待校核电流</TableHead><TableHead className="px-3 py-2">电流裕度</TableHead></>}</TableRow></TableHeader>
+        <TableBody>{(result.current_curve ?? []).map(row => <TableRow key={row.time_s} className="border-t border-line">
           <TableCell className="px-3 py-2 tabular-nums">{secondsText(row.time_s)}</TableCell>
           <TableCell className="px-3 py-2 tabular-nums">{row.rated_rise_k.toFixed(3)} K</TableCell>
           <TableCell className="px-3 py-2 font-semibold tabular-nums">{row.permissible_current_a.toFixed(2)} A</TableCell>
+          {typeof overload === 'number' && <>
+            <TableCell className="px-3 py-2 tabular-nums">{overload.toFixed(2)} A</TableCell>
+            <TableCell className="px-3 py-2 font-semibold tabular-nums">{(row.permissible_current_a - overload).toFixed(2)} A</TableCell>
+          </>}
         </TableRow>)}</TableBody>
       </Table>
     </div>
     <Collapsible className="rounded-lg border border-line p-3">
-      <CollapsibleTrigger render={<Button type="button" variant="ghost" size="sm" />}>方法依据与适用限制</CollapsibleTrigger>
-      <CollapsibleContent className="px-2">
-        <p className="mt-2 text-sm text-ink-2">插件 {record.run.plugin_version ?? '—'} · 方法 {record.run.method_version ?? '—'}</p>
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-2">{result.clauses.map(item => <li key={item}>{item}</li>)}</ul>
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-2">{result.limitations.map(item => <li key={item}>{item}</li>)}</ul>
-        <p className="mt-3 text-xs font-medium text-ink-2">明确未覆盖</p>
-        <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-ink-2">{result.not_covered.map(item => <li key={item}>{item}</li>)}</ul>
-        <p className="mt-2 text-sm text-ink-2">阶跃响应来源：{record.input.response_source}；工况来源：{record.input.source}</p>
-        <p className="mt-2 text-xs text-ink-2">工程批准状态：{result.engineering_approval ? '已批准' : '未批准；须由工程师独立复核'}</p>
-      </CollapsibleContent>
+      <CollapsibleTrigger render={<Button variant="ghost" size="sm" />}>方法依据与适用限制</CollapsibleTrigger>
+      <CollapsibleContent>
+      <p className="mt-2 text-sm text-ink-2">插件 {record.run.plugin_version ?? '—'} · 方法 {record.run.method_version ?? '—'}</p>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-2">{result.clauses.map(item => <li key={item}>{item}</li>)}</ul>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-2">{result.limitations.map(item => <li key={item}>{item}</li>)}</ul>
+      <p className="mt-3 text-xs font-medium text-ink-2">明确未覆盖</p>
+      <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-ink-2">{result.not_covered.map(item => <li key={item}>{item}</li>)}</ul>
+      <p className="mt-2 text-sm text-ink-2">阶跃响应来源：{record.input.response_source}；工况来源：{record.input.source}</p>
+      <p className="mt-2 text-xs text-ink-2">工程批准状态：{result.engineering_approval ? '已批准' : '未批准；须由工程师独立复核'}</p>
+    </CollapsibleContent>
     </Collapsible>
   </section>;
 }
@@ -167,13 +182,22 @@ export function EmergencyRatingPage() {
   const [source, setSource] = useState('');
   const [femArtifactText, setFemArtifactText] = useState('');
   const [record, setRecord] = useState<EmergencyRatingRecord | null>(null);
+  const [selectedCompareIds, setSelectedCompareIds] = useState<string[]>([]);
   const history = useQuery({ queryKey: ['emergency-rating-runs'], queryFn: () => api.op<EmergencyRatingRecord[]>('emergency-rating.list', {}) });
+  const comparisonRecords = useMemo(
+    () => (history.data ?? []).filter(item => selectedCompareIds.includes(item.id)),
+    [history.data, selectedCompareIds],
+  );
+  const comparisonComparable = comparisonRecords.length >= 2
+    && comparisonRecords.slice(1).every(item => sameEmergencyThermalReference(comparisonRecords[0], item));
   const mutation = useMutation({
     mutationFn: () => {
       const reference = numeric(referenceCurrent), initial = numeric(initialCurrent);
       const ratio = numeric(resistanceRatio), rise = numeric(steadyRise), overload = numeric(overloadCurrent);
-      if (!circuitId.trim() || reference === null || reference <= 0 || initial === null || initial < 0
-          || ratio === null || ratio <= 0 || ratio > 1 || rise === null || rise <= 0
+      if (!circuitId.trim() || reference === null || !Number.isFinite(reference) || reference <= 0
+          || initial === null || !Number.isFinite(initial) || initial < 0
+          || ratio === null || !Number.isFinite(ratio) || ratio <= 0 || ratio > 1
+          || rise === null || !Number.isFinite(rise) || rise <= 0
           || !responseSource.trim() || !source.trim()) {
         throw new Error('请填写回路标识、参考电流、初始电流、电阻比、稳态焦耳温升和全部来源。');
       }
@@ -187,8 +211,9 @@ export function EmergencyRatingPage() {
         throw new Error('每个阶跃响应节点都必须填写正的有限时间和温升。');
       }
       const rated = points as { time_s: number; rise_k: number }[];
-      if (rated.some((row, index) => index > 0 && (row.time_s <= rated[index - 1].time_s
-          || row.rise_k < rated[index - 1].rise_k)) || rated.some(row => row.rise_k > rise)) {
+      if (rated.some((row, index) => !Number.isFinite(row.time_s) || !Number.isFinite(row.rise_k)
+          || (index > 0 && (row.time_s <= rated[index - 1].time_s || row.rise_k < rated[index - 1].rise_k))
+          || row.rise_k > rise)) {
         throw new Error('阶跃响应时间必须严格递增、温升不得下降，且任何节点不得超过声明稳态焦耳温升。');
       }
       return api.op<EmergencyRatingRecord>('emergency-rating.run', {
@@ -216,16 +241,18 @@ export function EmergencyRatingPage() {
   const importFemArtifact = () => {
     try {
       const value = parseFemRatingImport(femArtifactText, 'emergency');
+      const steady = value.steady_joule_rise_k;
+      const rated = value.rated_response;
       setRecord(null);
-      setCircuitId(value.circuit_id);
+      setCircuitId(value.circuit_id as string);
       setReferenceCurrent(String(value.reference_current_a));
       setInitialCurrent(String(value.initial_current_a));
       setResistanceRatio(String(value.initial_to_reference_resistance_ratio));
       setSteadyRise(String(value.steady_joule_rise_k));
-      setResponse(value.rated_response.map(point => ({ time_s: String(point.time_s), rise_k: String(point.rise_k) })));
+      setResponse(rated.map(point => ({ time_s: String(point.time_s), rise_k: String(point.rise_k) })));
       setOverloadCurrent(typeof value.overload_current_a === 'number' ? String(value.overload_current_a) : '');
-      setResponseSource(value.response_source);
-      setSource(value.source);
+      setResponseSource(value.response_source as string);
+      setSource(value.source as string);
     } catch (error) {
       reportFailure(error instanceof Error ? error : new Error(String(error)));
     }
@@ -241,16 +268,14 @@ export function EmergencyRatingPage() {
           <section className="grid gap-3 border-b border-line pb-5">
             <div>
               <h2 className="m-0 text-base font-semibold">导入 FEM 热响应工件</h2>
-              <p className="mt-1 text-sm text-ink-2">将 cablesim.simulation 的 x-cablesim.emergency-input 工件上传或粘贴到这里，自动载入有来源的阶跃响应和热状态；本页不会伪造或自动生成 FEM 数据。</p>
+              <p className="mt-1 text-sm text-ink-2">将 cablesim.simulation 的 x-cablesim.emergency-input 工件粘贴到这里，自动载入有来源的阶跃响应和热状态；本页不会伪造或自动生成 FEM 数据。</p>
             </div>
             <div className="grid gap-2">
               <Label htmlFor="emergency-fem-file">直接选择 FEM 导出的 JSON 文件</Label>
               <Input id="emergency-fem-file" type="file" accept=".json,application/json"
                 onChange={event => {
                   const file = event.target.files?.[0];
-                  event.target.value = '';
-                  if (!file) return;
-                  void readFemRatingFile(file).then(setFemArtifactText).catch(error =>
+                  if (file) void readFemRatingFile(file).then(setFemArtifactText).catch(error =>
                     reportFailure(error instanceof Error ? error : new Error(String(error))));
                 }} />
             </div>
@@ -285,7 +310,7 @@ export function EmergencyRatingPage() {
             <div><h2 className="m-0 text-base font-semibold">工况来源与计算</h2><p className="mt-1 text-sm text-ink-2">初始状态、电阻比、稳态温升和应急电流均须有来源；输入曲线以外不作时间外推。</p></div>
             <div className="grid gap-2"><Label htmlFor="emergency-source">工况及参数来源</Label><Input id="emergency-source" value={source} onChange={event => setSource(event.target.value)} placeholder="项目编号、材料温度模型、标准算例或试验报告" /></div>
             <div className="flex flex-wrap items-center gap-3">
-              <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? <><Icon name="status/pending" />正在计算</> : <><Icon name="action/play" />计算应急电流响应</>}</Button>
+              <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? <><Icon name="status/pending" />正在计算</> : <><Icon name="run/run" />计算应急电流响应</>}</Button>
               <span className="text-xs text-ink-2">仅输出已提供响应节点上的结果；不自动批准过负荷。</span>
             </div>
           </section>
@@ -303,15 +328,59 @@ export function EmergencyRatingPage() {
           </div>}
           <div className="grid gap-2">
             <div className="flex items-center justify-between"><h2 className="m-0 text-sm font-semibold">最近应急计算</h2><Button variant="ghost" size="sm" onClick={() => void history.refetch()}>刷新</Button></div>
-            {(history.data ?? []).slice(0, 8).map(item => <Button key={item.id} type="button" onClick={() => setRecord(item)}
-              variant="outline" className="h-auto w-full justify-between gap-3 whitespace-normal rounded-lg px-3 py-2 text-left">
-              <span className="min-w-0"><span className="block truncate text-sm font-medium">{item.input.circuit_id}</span><span className="block text-xs text-ink-2">{dateText(item.created)}</span></span>
-              <span className="shrink-0 text-sm font-semibold tabular-nums">{item.result.current_curve?.[0]?.permissible_current_a.toFixed(1) ?? '—'} A</span>
-            </Button>)}
+            {(history.data ?? []).slice(0, 8).map(item => {
+              const selected = selectedCompareIds.includes(item.id);
+              return <div key={item.id} className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2">
+                <Button type="button" onClick={() => setRecord(item)} className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left">
+                  <span className="min-w-0"><span className="block truncate text-sm font-medium">{item.input.circuit_id}</span><span className="block text-xs text-ink-2">{dateText(item.created)}</span></span>
+                  <span className="shrink-0 text-sm font-semibold tabular-nums">{item.result.current_curve?.[0]?.permissible_current_a.toFixed(1) ?? '—'} A</span>
+                </Button>
+                <Button type="button" size="sm" variant={selected ? 'secondary' : 'ghost'}
+                  disabled={!selected && selectedCompareIds.length >= 4}
+                  onClick={() => setSelectedCompareIds(ids => selected ? ids.filter(id => id !== item.id) : [...ids, item.id])}>
+                  {selected ? '已加入' : '对比'}
+                </Button>
+              </div>;
+            })}
             {history.error && <p role="status" className="m-0 text-sm text-ink-2">{history.error instanceof ApiError && history.error.status === 404
               ? '当前本地服务不支持读取这类历史记录；请升级客户端。' : '历史记录暂不可用，请重试。'}</p>}
             {!history.error && !history.data?.length && <p className="m-0 text-sm text-ink-2">暂无保存的应急计算记录。</p>}
           </div>
+          {comparisonRecords.length > 0 && <section className="grid gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="m-0 text-sm font-semibold">应急方案对比</h2>
+              <div className="flex items-center gap-2">
+                <Badge variant="secondary">{comparisonRecords.length}/4</Badge>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedCompareIds([])}>清空</Button>
+              </div>
+            </div>
+            {comparisonRecords.length >= 2 && <Badge variant={comparisonComparable ? 'success' : 'attention'}>
+              {comparisonComparable ? '同一额定阶跃响应，可比较应急电流' : '热响应/初始状态不同，不可直接排名'}
+            </Badge>}
+            <div className="overflow-x-auto rounded-lg border border-line">
+              <Table className="w-full min-w-170 text-xs">
+                <TableHeader className="bg-subtle/60 text-left text-ink-2"><TableRow>
+                  <TableHead className="px-3 py-2">记录 / 回路</TableHead><TableHead className="px-3 py-2">待校核电流</TableHead>
+                  <TableHead className="px-3 py-2">首个节点允许电流</TableHead><TableHead className="px-3 py-2">持续时间判断</TableHead>
+                </TableRow></TableHeader>
+                <TableBody>{comparisonRecords.map(item => {
+                  const duration = item.result.duration;
+                  const durationText = !item.input.overload_current_a || !duration ? '未计算'
+                    : duration.status === 'within_reference_continuous_rating' ? '参考连续额定范围内'
+                      : duration.status === 'bracketed_by_supplied_response'
+                        ? `安全下界 ${secondsText(duration.safe_duration_s ?? 0)} · 估计 ${secondsText(duration.estimated_time_s ?? 0)}`
+                        : `阈值未达到 · 已观测 ${secondsText(duration.observed_duration_s ?? 0)}`;
+                  return <TableRow key={item.id} className="border-t border-line">
+                    <TableCell className="px-3 py-2"><span className="block font-medium">{item.input.circuit_id}</span><span className="text-ink-2">{item.id.slice(0, 18)}</span></TableCell>
+                    <TableCell className="px-3 py-2 tabular-nums">{item.input.overload_current_a?.toFixed(1) ?? '未输入'} A</TableCell>
+                    <TableCell className="px-3 py-2 font-semibold tabular-nums">{item.result.current_curve?.[0]?.permissible_current_a.toFixed(1) ?? '—'} A</TableCell>
+                    <TableCell className="px-3 py-2">{durationText}</TableCell>
+                  </TableRow>;
+                })}</TableBody>
+              </Table>
+            </div>
+            <p className="m-0 text-xs text-ink-2">对比仅读取不可变记录。只有回路、参考电流、初始状态、阶跃响应来源和完整响应节点一致时，才适合比较不同应急电流；持续时间仅在各自输入响应覆盖范围内有效。</p>
+          </section>}
         </aside>
       </div>
     </div>

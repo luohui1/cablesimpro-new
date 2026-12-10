@@ -19,6 +19,11 @@ MODEL_ENVIRONMENT = frozenset({
     "DEEPSEEK_API_KEY", "CABLE_STUDIO_MODEL_BASE_URL", "CABLE_STUDIO_MODEL_ID",
     "CABLE_STUDIO_MODEL_API_KEY", "CABLE_STUDIO_MODEL_THINKING", "CABLE_STUDIO_USER",
 })
+# Studio is an OIDC public client. Forward only its exact non-secret settings.
+ACCOUNT_ENVIRONMENT = frozenset({
+    "CABLESIM_CONTROL_PLANE_URL", "CABLESIM_OIDC_ISSUER", "CABLESIM_OIDC_CLIENT_ID",
+    "CABLESIM_OIDC_AUDIENCE", "CABLESIM_OIDC_SCOPE", "CABLESIM_OIDC_REDIRECT_URI",
+})
 CONNECTION_ENVIRONMENT = frozenset({
     "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR",
     "NODE_EXTRA_CA_CERTS",
@@ -57,7 +62,7 @@ def runtime_environment(root: Path, home: Path, port: int, inherited: dict[str, 
     source = os.environ if inherited is None else inherited
     environment = release_node_runtime.isolated_environment(source)
     environment.update({key: value for key, value in source.items()
-                        if key in MODEL_ENVIRONMENT or key.upper() in CONNECTION_ENVIRONMENT})
+                        if key in MODEL_ENVIRONMENT or key in ACCOUNT_ENVIRONMENT or key.upper() in CONNECTION_ENVIRONMENT})
     python = python_path(root)
     environment.update({"CABLE_STUDIO_HOME": str(home), "CABLE_STUDIO_PORT": str(port),
                         "CABLE_STUDIO_PYTHON": str(python), "CABLESIM_PLUGIN_PYTHON": str(python),

@@ -38,7 +38,7 @@ export function WorkbenchSide() {
   const current = projects.data?.find(item => path === '/p/' + item.id);
   const { setOpenMobile } = useSidebar();
   const close = () => setOpenMobile(false);
-  const otherActive = path === '/runs' || path === '/methods';
+  const otherActive = path === '/runs' || path === '/methods' || path === '/legacy-history' || path === '/remote-results' || path === '/fem-plan';
   return <nav aria-label="工作台导航" className="flex flex-col gap-2">
     <SidebarMenu>
       <Entry workbench name="型号库" icon={<Layers3 />} active={path === '/library' || /^\/library\/(?!new$|import$)/.test(path)} render={<Link to="/library" />} />
@@ -57,6 +57,9 @@ export function WorkbenchSide() {
           <DropdownMenuContent className="w-44" sideOffset={6} aria-label="更多工具">
             <DropdownMenuLink aria-current={path === '/runs' ? 'page' : undefined} render={<Link to="/runs" onClick={close} />}><History className="size-4 text-ink-2" />运行记录</DropdownMenuLink>
             <DropdownMenuLink aria-current={path === '/methods' ? 'page' : undefined} render={<Link to="/methods" onClick={close} />}><Lightbulb className="size-4 text-ink-2" />计算方法</DropdownMenuLink>
+            <DropdownMenuLink aria-current={path === '/fem-plan' ? 'page' : undefined} render={<Link to="/fem-plan" onClick={close} />}><Layers3 className="size-4 text-ink-2" />FEM 工况计划</DropdownMenuLink>
+            <DropdownMenuLink aria-current={path === '/remote-results' ? 'page' : undefined} render={<Link to="/remote-results" onClick={close} />}><Files className="size-4 text-ink-2" />超算结果回执</DropdownMenuLink>
+            <DropdownMenuLink aria-current={path === '/legacy-history' ? 'page' : undefined} render={<Link to="/legacy-history" onClick={close} />}><Files className="size-4 text-ink-2" />旧工程存档</DropdownMenuLink>
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>

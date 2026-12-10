@@ -5,6 +5,7 @@ import { Download, Ellipsis, ExternalLink, FileCode2, FileText, RefreshCw, Searc
 import { useState } from 'react';
 import { REVIEW_NAMES } from '@shared/format';
 import type { DeliveryIndexEntry } from '@shared/types';
+import { CalculationDownloads } from '@/components/calculation-download';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -95,7 +96,10 @@ function DeliveryRow({ row, checked, disabled, onCheck }: {
         <PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`更多：${title}`} />}><Ellipsis /></PopoverTrigger>
         <PopoverContent align="end" className="w-52 gap-1 p-2">
           <span className="px-2 pb-2 pt-1 text-xs text-ink-2">{Number.isNaN(Date.parse(created)) ? '时间未记录' : <time dateTime={created}>{date.format(new Date(created))}</time>}</span>
-          {calculation ? <Link to="/p/$projectId" params={{ projectId: row.project.id }} search={{ run: row.run }} className={sourceLink}>打开运行记录 #{row.sequence}</Link> : <>
+          {calculation ? <>
+            <Link to="/p/$projectId" params={{ projectId: row.project.id }} search={{ run: row.run }} className={sourceLink}>打开运行记录 #{row.sequence}</Link>
+            <CalculationDownloads project={row.project.id} run={row.run} />
+          </> : <>
             {row.series && <Link to="/library/$seriesId" params={{ seriesId: row.series }} search={{ spec: row.report.spec, version: row.report.version }}
               className={sourceLink}>查看型号版本</Link>}
             <a className={sourceLink} href={`${href}/snapshot`} download><ShieldCheck />下载来源快照</a>

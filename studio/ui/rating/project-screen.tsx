@@ -9,6 +9,7 @@ import { fieldModel } from '@/canvas/field-model';
 import { buildScene } from '@/canvas/scene';
 import { SectionCanvas } from '@/canvas/section-canvas';
 import { useView } from '@/canvas/view';
+import { CalculationDownloads } from '@/components/calculation-download';
 import { reportFailure } from '@/components/notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -258,6 +259,7 @@ export function ProjectScreen({ projectId, runId, input, expectedRevision }: {
             <Button variant="ghost" className="justify-start" disabled={!view.preview} onClick={() => openTool('select')}><Icon name="calc/selection" data-icon="inline-start" />选截面</Button>
             <Button variant="ghost" className="justify-start" onClick={() => openTool('correction')}>GB 50217 校正</Button>
             {opened && current && <Button variant="ghost" className="justify-start" onClick={() => { setTools(false); toNow(); }}><Icon name="action/arrow-left" data-icon="inline-start" />回到当前视图</Button>}
+            {exportable && shown && <CalculationDownloads project={projectId} run={shown.id} />}
             {exportable && !current && shown && <Button variant="ghost" className="justify-start" disabled={sheet.isPending} onClick={() => { setTools(false); sheet.mutate(shown.id); }}><Icon name="result/report" data-icon="inline-start" />导出计算书</Button>}
           </PopoverContent>
         </Popover>

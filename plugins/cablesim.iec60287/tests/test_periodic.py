@@ -1,3 +1,5 @@
+import pytest
+
 from cablesim_iec60287.periodic import calculate
 
 
@@ -128,3 +130,36 @@ def test_periodic_startup_is_forgotten_only_after_last_transition_reaches_platea
     # before the initial state can be discarded.
     assert abs(result["peak_temperature_rise_k"] - (2000.0 / 31.0)) < 1e-6
     assert result["converged_cycles"] == 4
+
+def test_periodic_temperature_time_curve_shows_post_load_recovery_and_closes_cycle():
+    value = {
+        "schema_version": "cablesim.iec60853-periodic/1",
+        "circuit_id": "circuit/test",
+        "scope": "thermally_isolated_circuit",
+        "reference_current_a": 100.0,
+        "initial_current_a": 0.0,
+        "initial_to_reference_resistance_ratio": 1.0,
+        "steady_joule_rise_k": 100.0,
+        "rated_response": [
+            {"time_s": 0.0, "rise_k": 0.0},
+            {"time_s": 10.0, "rise_k": 60.0},
+            {"time_s": 20.0, "rise_k": 90.0},
+            {"time_s": 40.0, "rise_k": 100.0},
+        ],
+        "load_cycle": [
+            {"duration_s": 10.0, "current_a": 100.0},
+            {"duration_s": 30.0, "current_a": 0.0},
+        ],
+        "response_source": "analytical piecewise-linear step-response fixture",
+        "source": "independent pulse-and-recovery superposition check",
+    }
+    result = calculate(value)
+    curve = result["cycle_temperature_curve"]
+    assert curve[0]["time_s"] == 0.0
+    assert curve[-1]["time_s"] == result["period_s"] == 40.0
+    assert result["cycle_boundary_difference_k"] < 1e-9
+    by_time = {row["time_s"]: row["temperature_rise_k"] for row in curve}
+    assert by_time[10.0] == pytest.approx(60.0)
+    assert by_time[20.0] == pytest.approx(30.0)
+    assert by_time[30.0] == pytest.approx(5.0)
+    assert by_time[40.0] == pytest.approx(by_time[0.0])

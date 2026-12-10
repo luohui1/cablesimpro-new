@@ -24,6 +24,13 @@ export function parseFemRatingImport(text: string, mode: 'periodic' | 'emergency
       || texts.some(name => typeof value[name] !== 'string' || !value[name].trim())) {
     throw new Error('FEM 工件缺少有效的参考电流、初始状态、稳态温升或来源字段。');
   }
+  const reference = value.reference_current_a as number;
+  const initial = value.initial_current_a as number;
+  const ratio = value.initial_to_reference_resistance_ratio as number;
+  if (reference <= 0 || initial < 0 || ratio <= 0 || ratio > 1 || (initial / reference) ** 2 * ratio >= 1
+      || (value.overload_current_a != null && (!finite(value.overload_current_a) || value.overload_current_a <= 0))) {
+    throw new Error('FEM 工件的参考电流、初始电流、电阻比或待校核电流超出适用范围。');
+  }
   const raw: unknown = value.rated_response;
   if (!Array.isArray(raw) || !raw.every(row => {
     const point = object(row);

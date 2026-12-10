@@ -49,6 +49,7 @@ export type AirLoadPoint = {
 export type PeriodicRatingRecord = {
   schema: string; id: string; created: string;
   run: { plugin_version?: string; method_version?: string };
+  assessment?: { ambient_temperature_c: number; conductor_limit_c: number; source: string };
   input: {
     circuit_id: string; reference_current_a: number; initial_current_a: number;
     initial_to_reference_resistance_ratio: number; steady_joule_rise_k: number;
@@ -59,13 +60,13 @@ export type PeriodicRatingRecord = {
   result: {
     method: string; period_s: number; periodic_steady_state: boolean; converged_cycles: number;
     peak_temperature_rise_k: number; peak_time_in_cycle_s: number;
-    segment_peaks?: { segment: number; duration_s: number; current_a: number; peak_time_in_cycle_s: number; temperature_rise_k: number }[];
+    cycle_temperature_curve?: { time_s: number; temperature_rise_k: number }[];
+    cycle_boundary_difference_k?: number;
+    segment_peaks: { segment: number; duration_s: number; current_a: number; peak_time_in_cycle_s: number; temperature_rise_k: number }[];
     limitations: string[]; engineering_approval: boolean;
   };
 };
-
 export type EmergencyCurvePoint = { time_s: number; rated_rise_k: number; permissible_current_a: number };
-
 export type EmergencyDuration = {
   status: string;
   safe_duration_s?: number | null;
@@ -73,7 +74,6 @@ export type EmergencyDuration = {
   bracket_s?: [number, number] | null;
   observed_duration_s?: number | null;
 };
-
 export type EmergencyRatingRecord = {
   schema: string; id: string; created: string;
   run: { plugin_version?: string; method_version?: string; manifest_sha256?: string };
@@ -84,7 +84,7 @@ export type EmergencyRatingRecord = {
     overload_current_a?: number | null; response_source: string; source: string;
   };
   result: {
-    current_curve?: EmergencyCurvePoint[]; duration?: EmergencyDuration | null;
+    current_curve: EmergencyCurvePoint[]; duration?: EmergencyDuration | null;
     clauses: string[]; limitations: string[]; not_covered: string[]; engineering_approval: boolean;
   };
 };
@@ -185,12 +185,27 @@ export function downloadPeriodicReport(record: PeriodicRatingRecord) {
   const loadRows = input.load_cycle.map((row, index) =>
     `<tr><td>${index + 1}</td><td>${row.duration_s.toFixed(3)} s</td><td>${row.current_a.toFixed(3)} A</td></tr>`).join('');
   const peakRows = (result.segment_peaks ?? []).map(row =>
-    `<tr><td>${escapeHtml(row.segment)}</td><td>${row.current_a.toFixed(2)} A</td><td>${row.temperature_rise_k.toFixed(3)} K</td><td>${row.peak_time_in_cycle_s.toFixed(3)} s</td></tr>`).join('');
+    `<tr><td>${row.segment}</td><td>${row.current_a.toFixed(2)} A</td><td>${row.temperature_rise_k.toFixed(3)} K</td><td>${row.peak_time_in_cycle_s.toFixed(3)} s</td></tr>`).join('');
+  const cycleRows = (result.cycle_temperature_curve ?? []).map(row =>
+    `<tr><td>${row.time_s.toFixed(3)} s</td><td>${row.temperature_rise_k.toFixed(4)} K</td>${record.assessment ? `<td>${(record.assessment.ambient_temperature_c + row.temperature_rise_k).toFixed(3)} °C</td>` : ''}</tr>`).join('');
+  const cycleAbsoluteHeader = record.assessment ? '<th>导体绝对温度</th>' : '';
+  const cycleResponseNote = typeof result.cycle_boundary_difference_k === 'number'
+    ? `周期首末边界差：${result.cycle_boundary_difference_k.toExponential(3)} K；仅列出实际叠加采样节点。`
+    : '此历史记录创建于周期温升—时间工件上线之前，未保存完整周期曲线。';
   const limitations = result.limitations.map(item => `<li>${escapeHtml(item)}</li>`).join('');
   const html = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>IEC 60853 周期负荷温升计算书 · ${escapeHtml(input.circuit_id)}</title>
-<style>${PRINT_STYLES}</style></head><body><main class="sheet">
+<style>
+:root{color-scheme:light;font-family:Arial,"Microsoft YaHei",sans-serif;color:#24343a;background:#f4f6f5}
+body{margin:0;padding:32px}.sheet{max-width:980px;margin:auto;background:#fff;padding:42px 48px;box-shadow:0 8px 32px #18353b12}
+h1{font-size:26px;margin:0 0 8px}h2{font-size:16px;margin:30px 0 10px;border-bottom:1px solid #dce5e1;padding-bottom:8px}
+.muted{color:#66777a;font-size:12px}.notice{padding:12px 14px;background:#fff5df;border-left:4px solid #d79b39;margin:18px 0;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0 18px}th,td{text-align:left;padding:9px 11px;border-bottom:1px solid #e8eeeb}th{font-weight:600;color:#53686b;background:#f7f9f8}
+li{margin:7px 0;font-size:13px;line-height:1.55}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f8f7;padding:14px;font-size:11px;line-height:1.5}
+button{border:0;background:#2d7f80;color:#fff;padding:10px 16px;border-radius:7px;cursor:pointer;margin-bottom:18px}
+@media print{body{padding:0;background:#fff}.sheet{box-shadow:none;padding:12mm;max-width:none}button{display:none}h2{break-after:avoid}table,pre{break-inside:avoid}}
+</style></head><body><main class="sheet">
 <button onclick="window.print()">打印 / 另存为 PDF</button>
 <h1>IEC 60853 周期负荷温升计算书</h1>
 <p class="muted">响应方法：给定额定阶跃响应的有限记忆线性叠加 · 记录：${escapeHtml(record.id)} · ${escapeHtml(record.created)}</p>
@@ -201,29 +216,45 @@ export function downloadPeriodicReport(record: PeriodicRatingRecord) {
 <tr><th>周期长度</th><td>${result.period_s.toFixed(3)} s</td></tr>
 <tr><th>峰值温升</th><td><strong>${result.peak_temperature_rise_k.toFixed(3)} K</strong></td></tr>
 <tr><th>峰值时刻</th><td>${result.peak_time_in_cycle_s.toFixed(3)} s</td></tr>
-<tr><th>收敛周期数</th><td>${escapeHtml(result.converged_cycles)}</td></tr>
+<tr><th>收敛周期数</th><td>${result.converged_cycles}</td></tr>
 <tr><th>参考电流 / 初始电流</th><td>${input.reference_current_a.toFixed(3)} A / ${input.initial_current_a.toFixed(3)} A</td></tr>
 <tr><th>参考稳态焦耳温升</th><td>${input.steady_joule_rise_k.toFixed(3)} K</td></tr>
+${record.assessment ? `<tr><th>环境温度</th><td>${record.assessment.ambient_temperature_c.toFixed(2)} °C</td></tr>
+<tr><th>导体温限</th><td>${record.assessment.conductor_limit_c.toFixed(2)} °C</td></tr>
+<tr><th>周期峰值绝对温度</th><td>${(record.assessment.ambient_temperature_c + result.peak_temperature_rise_k).toFixed(2)} °C</td></tr>
+<tr><th>温度裕度</th><td>${(record.assessment.conductor_limit_c - record.assessment.ambient_temperature_c - result.peak_temperature_rise_k).toFixed(2)} K</td></tr>
+<tr><th>温限来源</th><td>${escapeHtml(record.assessment.source)}</td></tr>` : '<tr><th>温限校核</th><td>未记录；本记录仅为温升响应</td></tr>'}
 <tr><th>插件 / 方法版本</th><td>${escapeHtml(record.run.plugin_version ?? '未记录')} / ${escapeHtml(record.run.method_version ?? '未记录')}</td></tr>
 </tbody></table>
 <h2>二、周期负荷分段</h2>
 <table><thead><tr><th>分段</th><th>持续时间</th><th>电流</th></tr></thead><tbody>${loadRows}</tbody></table>
-<h2>三、分段峰值温升</h2>
-<table><thead><tr><th>分段</th><th>电流</th><th>峰值温升</th><th>周期内时刻</th></tr></thead><tbody>${peakRows || '<tr><td colspan="4">历史记录未保存分段峰值。</td></tr>'}</tbody></table>
-<h2>四、额定阶跃响应</h2>
+<h2>三、周期温升—时间响应与恢复过程</h2>
+<p class="muted">${cycleResponseNote}</p>
+${cycleRows ? `<table><thead><tr><th>周期内时刻</th><th>周期稳态温升</th>${cycleAbsoluteHeader}</tr></thead><tbody>${cycleRows}</tbody></table>` : '<p class="muted">无历史周期温度时间序列。</p>'}
+<h2>四、分段峰值温升</h2>
+<table><thead><tr><th>分段</th><th>电流</th><th>峰值温升</th><th>周期内时刻</th></tr></thead><tbody>${peakRows}</tbody></table>
+<h2>五、额定阶跃响应</h2>
 <table><thead><tr><th>时间</th><th>温升</th></tr></thead><tbody>${responseRows}</tbody></table>
 <p class="muted">阶跃响应来源：${escapeHtml(input.response_source)}；工况来源：${escapeHtml(input.source)}</p>
-<h2>五、适用限制</h2><ul>${limitations}</ul>
-<h2>六、完整输入快照</h2><pre>${escapeHtml(JSON.stringify(input, null, 2))}</pre>
+<h2>六、适用限制</h2><ul>${limitations}</ul>
+<h2>七、完整输入快照</h2><pre>${escapeHtml(JSON.stringify(input, null, 2))}</pre>
 <p class="muted">本报告由 CableSimPro Studio 根据不可变运行记录生成。输入响应必须与参考电流、热对象和损耗口径一致，并由工程师独立复核。</p>
 </main></body></html>`;
-  downloadHtml(`periodic-rating-${record.id}.html`, html);
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `periodic-rating-${record.id}.html`;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function downloadEmergencyReport(record: EmergencyRatingRecord) {
   const input = record.input, result = record.result;
+  const hasOverload = typeof input.overload_current_a === 'number';
   const curveRows = (result.current_curve ?? []).map(row =>
-    `<tr><td>${secondsText(row.time_s)}</td><td>${row.rated_rise_k.toFixed(3)} K</td><td><strong>${row.permissible_current_a.toFixed(2)} A</strong></td></tr>`).join('');
+    `<tr><td>${secondsText(row.time_s)}</td><td>${row.rated_rise_k.toFixed(3)} K</td><td><strong>${row.permissible_current_a.toFixed(2)} A</strong></td>${hasOverload ? `<td>${input.overload_current_a!.toFixed(2)} A</td><td>${(row.permissible_current_a - input.overload_current_a!).toFixed(2)} A</td>` : ''}</tr>`).join('');
+  const overloadHeaders = hasOverload ? '<th>待校核电流</th><th>该节点电流裕度</th>' : '';
   const responseRows = input.rated_response.map(row =>
     `<tr><td>${secondsText(row.time_s)}</td><td>${row.rise_k.toFixed(3)} K</td></tr>`).join('');
   const duration = result.duration ? JSON.stringify(result.duration, null, 2) : '未提供应急电流，未计算持续时间。';
@@ -232,7 +263,16 @@ export function downloadEmergencyReport(record: EmergencyRatingRecord) {
   const html = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>IEC 60853 应急负荷校核 · ${escapeHtml(input.circuit_id)}</title>
-<style>${PRINT_STYLES}</style></head><body><main class="sheet">
+<style>
+:root{color-scheme:light;font-family:Arial,"Microsoft YaHei",sans-serif;color:#24343a;background:#f4f6f5}
+body{margin:0;padding:32px}.sheet{max-width:980px;margin:auto;background:#fff;padding:42px 48px;box-shadow:0 8px 32px #18353b12}
+h1{font-size:26px;margin:0 0 8px}h2{font-size:16px;margin:30px 0 10px;border-bottom:1px solid #dce5e1;padding-bottom:8px}
+.muted{color:#66777a;font-size:12px}.notice{padding:12px 14px;background:#fff5df;border-left:4px solid #d79b39;margin:18px 0;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0 18px}th,td{text-align:left;padding:9px 11px;border-bottom:1px solid #e8eeeb}th{font-weight:600;color:#53686b;background:#f7f9f8}
+li{margin:7px 0;font-size:13px;line-height:1.55}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f8f7;padding:14px;font-size:11px;line-height:1.5}
+button{border:0;background:#2d7f80;color:#fff;padding:10px 16px;border-radius:7px;cursor:pointer;margin-bottom:18px}
+@media print{body{padding:0;background:#fff}.sheet{box-shadow:none;padding:12mm;max-width:none}button{display:none}h2{break-after:avoid}table,pre{break-inside:avoid}}
+</style></head><body><main class="sheet">
 <button onclick="window.print()">打印 / 另存为 PDF</button>
 <h1>IEC 60853 应急负荷校核计算书</h1>
 <p class="muted">IEC 60853-2 §8.1 / AMD1:2008 Annex F.6.2 已实现子集 · 记录：${escapeHtml(record.id)} · ${escapeHtml(record.created)}</p>
@@ -247,7 +287,8 @@ export function downloadEmergencyReport(record: EmergencyRatingRecord) {
 <tr><th>插件 / 方法版本</th><td>${escapeHtml(record.run.plugin_version ?? '未记录')} / ${escapeHtml(record.run.method_version ?? '未记录')}</td></tr>
 </tbody></table>
 <h2>二、允许应急电流响应</h2>
-<table><thead><tr><th>时间</th><th>额定温升响应</th><th>允许应急电流</th></tr></thead><tbody>${curveRows || '<tr><td colspan="3">历史记录未保存电流曲线。</td></tr>'}</tbody></table>
+<table><thead><tr><th>时间</th><th>额定温升响应</th><th>允许应急电流</th>${overloadHeaders}</tr></thead><tbody>${curveRows}</tbody></table>
+<p class="muted">节点电流裕度 = 允许应急电流 − 待校核电流；负值表示该响应节点不满足电流条件。持续时间仍以单独的安全下界/括区判断为准。</p>
 <h2>三、持续时间括区</h2><pre>${escapeHtml(duration)}</pre>
 <h2>四、额定阶跃响应输入</h2>
 <table><thead><tr><th>时间</th><th>温升</th></tr></thead><tbody>${responseRows}</tbody></table>
@@ -257,5 +298,11 @@ export function downloadEmergencyReport(record: EmergencyRatingRecord) {
 <h2>七、完整输入快照</h2><pre>${escapeHtml(JSON.stringify(input, null, 2))}</pre>
 <p class="muted">本报告只记录插件返回的计算结果，不构成工程审批、产品认证或运行许可。</p>
 </main></body></html>`;
-  downloadHtml(`emergency-rating-${record.id}.html`, html);
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `emergency-rating-${record.id}.html`;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

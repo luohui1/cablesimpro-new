@@ -122,6 +122,11 @@ def calculate(value):
         cycle_rows.append((local_time, rise))
 
     peak_time, peak = max(cycle_rows, key=lambda item: item[1])
+    if not cycle_rows or cycle_rows[0][0] != 0.0 or cycle_rows[-1][0] != period:
+        raise ValueError('周期温度曲线缺少完整的0至周期末端点；拒绝输出不闭合曲线。')
+    boundary_gap = abs(cycle_rows[0][1] - cycle_rows[-1][1])
+    if boundary_gap > 1e-7 * max(p.steady_joule_rise_k, 1.0):
+        raise ValueError('周期温度曲线首末边界未闭合；拒绝将未收敛周期伪装为稳态。')
     temperatures = []
     for i, row in enumerate(p.load_cycle):
         start, end = offsets[i], offsets[i] + row.duration_s
@@ -137,6 +142,11 @@ def calculate(value):
         'converged_cycles': cycle_index,
         'peak_temperature_rise_k': peak,
         'peak_time_in_cycle_s': peak_time,
+        'cycle_temperature_curve': [
+            {'time_s': time_s, 'temperature_rise_k': rise_k}
+            for time_s, rise_k in cycle_rows
+        ],
+        'cycle_boundary_difference_k': boundary_gap,
         'segment_peaks': temperatures,
         'method': 'finite_memory_linear_superposition_of_supplied_step_response',
         'scope': 'thermally_isolated_circuit_with_supplied_rated_response',

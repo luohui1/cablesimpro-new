@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ChatAttachment, DeliveryIndexEntry, StudioEvent } from '../shared/types.ts';
+import { accountBridge, isAccountRequest } from './account-bridge.ts';
 import { AgentService, type ModelConfig } from './agent.ts';
 import { parseProjectScope } from './agent-scope.ts';
 import { cadCoverage } from './cad-coverage.ts';
@@ -229,9 +230,12 @@ function createLockedApp(options: AppOptions, lock: WorkspaceLock): App {
 
   const server = createServer((request, response) => {
     if (stopping) return send(response, 503, { error: { code: 'HOST_STOPPING', message: 'Studio 正在停止，请稍后重新启动。' } });
-    const url = new URL(request.url ?? '/', 'http://local');
-    if (!url.pathname.startsWith('/api/')) return asset(response, url.pathname);
-    const task = api(request, response, url.pathname.slice(5).split('/').filter(Boolean)).catch(error => {
+    const account = isAccountRequest(request);
+    let pathname: string;
+    try { pathname = new URL(request.url ?? '/', 'http://local').pathname; }
+    catch { return send(response, 400, { error: { code: 'REQUEST_INVALID', message: '无效的请求地址。' } }); }
+    if (!account && !pathname.startsWith('/api/')) return asset(response, pathname);
+    const task = (account ? accountBridge(request, response) : api(request, response, pathname.slice(5).split('/').filter(Boolean))).catch(error => {
       if (response.headersSent) { response.end(); return; }
       if (error instanceof StudioError) return send(response, error.status, { error: error.issue() });
       console.error(error);
