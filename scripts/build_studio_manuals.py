@@ -411,7 +411,7 @@ def build_user():
         ]),
         note("推荐每次正式交付前复核：型号版本、材料和尺寸来源、工况输入、方法适用范围、验证等级、运行状态和交付文件来源。",GREEN)
     ]
-    ManualDoc(USER_PDF,"CableSimPro 用户使用手册").build(s)
+    ManualDoc(str(USER_PDF),"CableSimPro 用户使用手册").build(s)
 
 def build_technical():
     s = cover("技术手册","TECHNICAL MANUAL",
@@ -579,7 +579,7 @@ def build_technical():
         P("本机工作台可以不登录使用。云账号通过 OIDC 与 Control Plane 接入；未配置时不生成示例账号、额度或超算结果。AI 密钥从环境变量读取，不写入工程文件或日志。HPC 任务由管理员配置的 Slurm 连接和插件发行锁驱动；没有真实调度器回执和资源计量，不得宣称已完成云端结算。"),
         note("本手册区分代码中已实现的能力、插件声明的适用子集、验证等级和外部部署依赖。正式工程使用前，应核对当前发行包、方法版本和项目输入。",GREEN)
     ]
-    ManualDoc(TECH_PDF,"CableSimPro 技术手册").build(s)
+    ManualDoc(str(TECH_PDF),"CableSimPro 技术手册").build(s)
 
 def main():
     if not LOGO_SVG.exists():
